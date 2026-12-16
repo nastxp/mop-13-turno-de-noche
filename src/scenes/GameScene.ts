@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { DEPTH, sortDepth, TILE, WORLD_H, WORLD_W, SHIFT_START_HOUR, SHIFT_HOURS, SHIFT_SECONDS, DEBUG } from '../config';
+import { DEPTH, sortDepth, TILE, WORLD_H, WORLD_W, shiftTime, DEBUG } from '../config';
 import { bus } from '../core/EventBus';
 import { Rng, seedFromString, randomSeedString } from '../core/Rng';
 import { fmtTime, tpl } from '../core/util';
@@ -13,6 +13,7 @@ import { TOOL_ORDER } from '../data/tools';
 import { HD, propTextureKey, genPlayerTexture, refreshPlayerIcon } from '../gfx/sprites';
 import { playerLook } from '../data/crew';
 import { drawShipCanvas, layoutDecor, makePlanet, makeSpaceBackground, type Decor } from '../gfx/tiles';
+import { DeckView } from '../gfx/deck/DeckView';
 import { ShipMap, type Door } from '../world/ShipMap';
 import { Navigation } from '../world/Navigation';
 import { Player } from '../entities/Player';
@@ -65,8 +66,10 @@ export class GameScene extends Phaser.Scene {
   missions!: MissionManager;
   stats!: ShiftStats;
   humor!: HumorSystem;
-  lighting!: Lighting;
-  /** vista «Bloques isométricos» (null = clásica) */
+  lighting: Lighting | null = null;
+  deck: DeckView | null = null;
+  /** La vista se fija al empezar. Las opciones de pausa rigen desde el próximo turno. */
+  view: typeof saves.data.settings.view = 'deck';
   iso: IsoView | null = null;
   fx!: Fx;
   interaction!: Interaction;
@@ -139,11 +142,15 @@ export class GameScene extends Phaser.Scene {
   stableObjs = new Map<string, any>();
   private localDepth = 0;
   private respawns: { p: Player; at: number }[] = [];
-  private netInteract = false;
 
   constructor() { super('Game'); }
 
   init(data: ShiftConfig) {
+    this.view = saves.data.settings.view;
+    this.interactLock = false;
+    this.mouseMovedAt = this.causedMsgT = this.artWarnT = -99;
+    this.hudT = 0;
+    this.memoryFoamResist = this.memoryMoldResist = false;
     this.cfg = data && data.mode ? data : { mode: 'attract', night: 1, seed: randomSeedString(), difficulty: 0.6, duration: null };
     this.crew = [];
     this.creatures = [];
@@ -204,6 +211,7 @@ export class GameScene extends Phaser.Scene {
     // el vestuario cambia la textura del conserje entre turnos
     const lookKey = JSON.stringify(saves.data.look);
     if (this.registry.get('lookKey') !== lookKey) {
+      if (this.textures.exists('iso_char_player')) this.textures.remove('iso_char_player');
       genPlayerTexture(this.textures, playerLook(saves.data.look.uniform, saves.data.look.hat));
       refreshPlayerIcon(this.textures);
       ui.refreshIcons();
@@ -214,16 +222,20 @@ export class GameScene extends Phaser.Scene {
     this.setupRules();
     this.upg = this.attract ? {} : { ...saves.data.upgrades };
     this.spec = this.attract ? null : saves.data.spec;
-    this.map = new ShipMap(this.rng, { secretLocker: !this.attract && this.rng.chance(0.3) });
+    this.map = new ShipMap(this.rng, { secretLocker: !this.attract && this.rng.chance(0.3) && !this.rules.has('sin_agua') && !this.rules.has('solo_fregona') });
     this.nav = new Navigation(this.map);
     if (this.textures.exists('shipmap')) this.textures.remove('shipmap');
     this.decor = layoutDecor(this.map, seedNum);
+    this.deck = DeckView.open(this);
+    if (!this.deck && (this.view === 'deck' || this.view === 'pov')) this.view = 'classic';
     if (!this.textures.exists('bg_space')) this.textures.addCanvas('bg_space', makeSpaceBackground(1337));
     if (!this.textures.exists('bg_planet')) this.textures.addCanvas('bg_planet', makePlanet());
     this.netLocal(() => {
+      if (this.deck) return;
       this.add.tileSprite(-420, -320, WORLD_W + 840, WORLD_H + 640, 'bg_space').setOrigin(0).setScrollFactor(0.25).setDepth(-20).setTileScale(HD, HD);
       this.add.image(WORLD_W - 40, -36, 'bg_planet').setScrollFactor(0.12).setDepth(-19).setScale(HD);
-      this.textures.addCanvas('shipmap', drawShipCanvas(this.map, seedNum, this.decor));
+      const floor = drawShipCanvas(this.map, seedNum, this.decor, { iso: this.view === 'iso' });
+      this.textures.addCanvas('shipmap', floor);
       this.add.image(0, 0, 'shipmap').setOrigin(0).setDepth(DEPTH.floor).setScale(HD);
     });
 
@@ -246,7 +258,7 @@ export class GameScene extends Phaser.Scene {
     this.createProps();
     this.createFixtures();
     this.createDoors();
-    this.netLocal(() => this.createDecor());
+    if (!this.deck) this.netLocal(() => this.createDecor());
 
     const client = this.netRole === 'client';
     if (!this.attract && !client) this.applyMemory();
@@ -262,10 +274,13 @@ export class GameScene extends Phaser.Scene {
       this.seedDirt();
       this.secrets.setup();
     }
-    this.lighting = this.netLocal(() => new Lighting(this));
+    this.lighting = this.deck ? null : this.netLocal(() => new Lighting(this));
     this.setupCamera();
-    this.iso = saves.data.settings.view === 'iso' ? this.netLocal(() => new IsoView(this)) : null;
-    ui.labels.project = this.iso ? (x: number, y: number) => this.iso!.worldToScreen(x, y) : null;
+    this.iso = this.view === 'iso' ? this.netLocal(() => new IsoView(this)) : null;
+    const projection = this.deck ?? this.iso;
+    ui.labels.project = projection ? (x, y) => projection.worldToScreen(x, y) : null;
+    ui.labels.projectHeight = this.deck ? (x, y, h) => this.deck!.worldToScreen(x, y, h) : null;
+    this.cameras.main.setVisible(!this.deck);
     this.setupInput();
     this.setupBus();
     if (this.rules.has('gravedad_cero')) this.ship.gravity = false;
@@ -476,14 +491,14 @@ export class GameScene extends Phaser.Scene {
       const room = this.map.room(g.room);
       const light = this.ship.roomLight(g.room);
       let a = g.base * light;
-      if (room.panel?.broken) a *= Math.random() < 0.15 ? 1.2 : 0.15;
+      if (room.panel?.broken && !this.fx.reduced) a *= Math.random() < 0.15 ? 1.2 : 0.15;
       g.img.setAlpha(a);
     }
-    for (const n of this.navGlows) n.img.setAlpha(Math.sin(t * 2.2 + n.phase) > 0.6 ? 0.95 : 0.12);
+    for (const n of this.navGlows) n.img.setAlpha(this.fx.reduced ? 0.36 : Math.sin(t * 2.2 + n.phase) > 0.6 ? 0.95 : 0.12);
     const N = this.runwayGlows.length;
     this.runwayGlows.forEach((img, i) => {
       const k = ((t * 8 - i) % N + N) % N;
-      img.setAlpha((k < 1.5 ? 0.85 : 0.18) * (this.ship.power / 100));
+      img.setAlpha((!this.fx.reduced && k < 1.5 ? 0.85 : 0.18) * (this.ship.power / 100));
     });
     this.steamT -= dt;
     if (this.steamT <= 0) {
@@ -560,13 +575,13 @@ export class GameScene extends Phaser.Scene {
     if (!this.attract) cam.startFollow(this.player.sprite, true, 0.14, 0.14);
     cam.fadeIn(400, 5, 4, 12);
     // viñeta sutil para dar profundidad (solo WebGL)
-    (cam as any).postFX?.addVignette?.(0.5, 0.5, 0.95, 0.28);
+    if (!this.deck) (cam as any).postFX?.addVignette?.(0.5, 0.5, 0.95, 0.28);
   }
 
   /** Zoom par (2, 4, 6…) para que cada téxel HD ocupe un número entero de píxeles. */
   private applyZoom() {
     const h = this.scale.height;
-    const z = Math.max(2, Math.round(h / 290 / 2) * 2);
+    const z = this.deck ? Math.max(2, h / 132) : Math.max(2, Math.round(h / 290 / 2) * 2);
     this.cameras.main.setZoom(z);
     // con zoom múltiplo de 1/HD cada téxel ocupa píxeles enteros (nítido); si no, se suaviza para no titilar
     const crisp = Math.abs(z * HD - Math.round(z * HD)) < 0.01 && z * HD >= 1;
@@ -588,7 +603,6 @@ export class GameScene extends Phaser.Scene {
   private setupInput() {
     const kb = this.input.keyboard!;
     this.keys = kb.addKeys('W,A,S,D,UP,DOWN,LEFT,RIGHT,E,SPACE,SHIFT,Q,ONE,TWO,THREE,FOUR,FIVE,SIX,SEVEN,EIGHT', false) as Record<string, Phaser.Input.Keyboard.Key>;
-    kb.addCapture([Phaser.Input.Keyboard.KeyCodes.SPACE, Phaser.Input.Keyboard.KeyCodes.UP, Phaser.Input.Keyboard.KeyCodes.DOWN, Phaser.Input.Keyboard.KeyCodes.LEFT, Phaser.Input.Keyboard.KeyCodes.RIGHT]);
     const can = () => this.started && !this.over && !this.attract && !ui.modal;
     kb.on('keydown-Q', () => { if (can()) this.player.cycleTool(); });
     ['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT'].forEach((k, i) => kb.on(`keydown-${k}`, () => {
@@ -639,13 +653,13 @@ export class GameScene extends Phaser.Scene {
   /** Herramientas disponibles según nivel, mejoras, misión y reglas del desafío. */
   availableTools(): ToolId[] {
     if (this.attract || this.rules.has('solo_fregona')) return ['fregona'];
+    if (this.rules.has('sin_agua')) return ['aspiradora', 'desinfectante', 'crio'];
     const lv = saves.data.level;
     const out = new Set<ToolId>(['fregona', 'espuma', 'aspiradora']);
     if (lv >= TOOL_UNLOCK_LEVEL.desinfectante || this.rules.has('epidemia') || this.rules.has('moho') || this.spec === 'sanitario') out.add('desinfectante');
     if (lv >= TOOL_UNLOCK_LEVEL.crio || this.mission?.boss === 'glorp' || this.rules.has('inundacion')) out.add('crio');
     if (lv >= TOOL_UNLOCK_LEVEL.trampa || this.rules.has('plaga') || this.spec === 'plagas') out.add('trampa');
     if (this.upg.dron) out.add('robot');
-    if (this.rules.has('sin_agua')) { out.delete('fregona'); out.add('desinfectante'); out.add('crio'); }
     return TOOL_ORDER.filter((t) => out.has(t));
   }
 
@@ -1188,11 +1202,11 @@ export class GameScene extends Phaser.Scene {
       // en compañía el mundo no se detiene: solo deja de responder tu conserje
       this.inputBlocked = p;
       this.mouseDown = false;
-      if (p) this.cleaning.stopLoops();
+      if (p) this.releaseInput();
       return;
     }
     if (p) {
-      this.mouseDown = false;
+      this.releaseInput();
       this.cleaning.stopLoops();
       audio.stopLoops();
       this.scene.pause();
@@ -1208,27 +1222,34 @@ export class GameScene extends Phaser.Scene {
 
   // ───────────────────────── bucle ─────────────────────────
 
+  private readInteraction(hasTarget: boolean) {
+    const e = this.keys.E.isDown || this.touch.interact;
+    const space = this.keys.SPACE.isDown;
+    if (!e && !space) this.interactLock = false;
+    // En 3D Espacio siempre acciona la herramienta, incluso al pasar junto a una consola.
+    // Las cámaras anteriores conservan la interacción contextual con Espacio.
+    const context = !this.deck && hasTarget;
+    const enabled = !this.interactLock && !this.inputBlocked;
+    this.spaceUse = enabled && space && !context;
+    return enabled && (e || (space && context));
+  }
+
   update(_time: number, delta: number) {
     const dt = Math.min(delta, 50) / 1000;
     if (this.netRole === 'client') { this.updateClient(dt); return; }
     if (this.netRole === 'host') this.inputBlocked = !!ui.modal;
     if (!this.started || this.over) {
-      this.netLocal(() => this.lighting.update(dt));
+      this.netLocal(() => this.lighting?.update(dt));
       this.hostSync?.tick(dt);
       return;
     }
     this.t += dt;
     const cam = this.cameras.main;
     const ptr = this.input.activePointer;
-    const wp = this.iso ? this.iso.screenToWorld(ptr.x, ptr.y) : cam.getWorldPoint(ptr.x, ptr.y);
+    const wp = (this.deck ?? this.iso)?.screenToWorld(ptr.x, ptr.y) ?? cam.getWorldPoint(ptr.x, ptr.y);
     this.aimWorld = { x: wp.x, y: wp.y };
 
-    const k = this.keys;
-    const eDown = k.E.isDown || this.touch.interact;
-    if (this.interactLock && !eDown && !k.SPACE.isDown) this.interactLock = false;
-    const hasTarget = !!this.interaction.current;
-    const holdE = !this.interactLock && (eDown || (k.SPACE.isDown && hasTarget));
-    this.spaceUse = k.SPACE.isDown && !hasTarget && !this.interactLock;
+    const holdE = this.readInteraction(!!this.interaction.current);
 
     if (this.bossAt > 0 && this.t >= this.bossAt && this.mission?.boss) { this.bossAt = -1; this.bosses.spawn(this.mission.boss); }
 
@@ -1275,7 +1296,7 @@ export class GameScene extends Phaser.Scene {
     }
     this.updateDoors(dt);
     if (this.hostSync) this.hostSync.quiet(() => this.updateDecor(dt)); else this.updateDecor(dt);
-    this.netLocal(() => this.lighting.update(dt));
+    this.netLocal(() => this.lighting?.update(dt));
     this.updateNameLabels();
     this.hostSync?.tick(dt);
     audio.setIntensity(Math.min(1, this.emerg.threatLoad() / 4 + (this.bosses.active ? 0.4 : 0)));
@@ -1306,20 +1327,15 @@ export class GameScene extends Phaser.Scene {
     this.inputBlocked = !!ui.modal;
     const cam = this.cameras.main;
     const ptr = this.input.activePointer;
-    const wp = this.iso ? this.iso.screenToWorld(ptr.x, ptr.y) : cam.getWorldPoint(ptr.x, ptr.y);
+    const wp = (this.deck ?? this.iso)?.screenToWorld(ptr.x, ptr.y) ?? cam.getWorldPoint(ptr.x, ptr.y);
     this.aimWorld = { x: wp.x, y: wp.y };
-    const k = this.keys;
-    const eDown = k.E.isDown || this.touch.interact;
-    if (this.interactLock && !eDown && !k.SPACE.isDown) this.interactLock = false;
-    const hasTarget = !!cs.prompt;
-    const holdE = !this.interactLock && !this.inputBlocked && (eDown || (k.SPACE.isDown && hasTarget));
-    this.spaceUse = k.SPACE.isDown && !hasTarget && !this.interactLock;
+    const holdE = this.readInteraction(!!cs.prompt);
     if (this.started && !this.over) this.player.update(dt);
     cs.update(dt, holdE);
     this.dirt.update(dt);
     this.cleaning.update(dt);
     this.updateDecor(dt);
-    this.lighting.update(dt);
+    this.lighting?.update(dt);
     this.updateNameLabels();
     if (this.started && !this.over) {
       this.hudT -= dt;
@@ -1404,9 +1420,6 @@ export class GameScene extends Phaser.Scene {
   /** parte del HUD común a todos los conserjes (el anfitrión se la manda a los invitados) */
   sharedHud() {
     const dur = this.cfg.duration;
-    const gameMin = dur ? (this.t / dur) * SHIFT_HOURS * 60 : (this.t / SHIFT_SECONDS) * SHIFT_HOURS * 60;
-    const hh = Math.floor(SHIFT_START_HOUR + gameMin / 60) % 24;
-    const mm = Math.floor(gameMin % 60);
     const s = this.stats;
     const clean = this.ship.hygiene;
     const base = dur ? 100 * Math.min(1, this.t / dur) : (this.t / 60) * 14;
@@ -1416,7 +1429,7 @@ export class GameScene extends Phaser.Scene {
     const b = this.bosses;
     return {
       modeLabel: this.modeLabel(),
-      timeStr: `${hh.toString().padStart(2, '0')}:${mm.toString().padStart(2, '0')}`,
+      timeStr: shiftTime(this.t, dur),
       subStr: dur ? `quedan ${fmtTime(dur - this.t)}` : `llevas ${fmtTime(this.t)}`,
       progress: dur ? this.t / dur : (this.t % 60) / 60,
       credits,
@@ -1469,6 +1482,7 @@ export class GameScene extends Phaser.Scene {
   private onPostRender() {
     if (!this.sys.isActive() && !this.sys.isPaused()) return;
     const cam = this.cameras.main;
+    this.deck?.render();
     ui.labels.update(cam.worldView, cam.zoom);
   }
 
@@ -1476,7 +1490,8 @@ export class GameScene extends Phaser.Scene {
     if (this.over && reason !== 'destroyed') return;
     if (this.stats.timeSurvived > 0) return;
     this.over = true;
-    this.missions.finish(reason === 'time');
+    const won = reason === 'time' || (reason === 'quit' && !this.cfg.duration);
+    this.missions.finish(won);
     this.stats.timeSurvived = Math.max(1, this.t);
     this.cleaning.stopLoops();
     audio.stopLoops();
@@ -1487,7 +1502,6 @@ export class GameScene extends Phaser.Scene {
     const d = saves.data;
     d.credits = Math.max(0, d.credits + report.total);
     d.shifts++;
-    const won = reason === 'time' || (reason === 'quit' && !this.cfg.duration);
     if (this.cfg.mode === 'historia' && reason === 'time') d.night = Math.max(d.night, this.cfg.night + 1);
     if (this.mission && reason === 'time' && !d.missionsDone.includes(this.mission.id)) d.missionsDone.push(this.mission.id);
     if (this.cfg.mode === 'desafio' && won && this.cfg.challenge && !d.missionsDone.includes(`c_${this.cfg.challenge}`)) d.missionsDone.push(`c_${this.cfg.challenge}`);
@@ -1512,6 +1526,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   private cleanup() {
+    this.deck?.destroy();
+    this.deck = null;
+    ui.labels.projectHeight = null;
     this.iso?.destroy();
     this.iso = null;
     ui.labels.project = null;

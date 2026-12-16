@@ -20,7 +20,7 @@ async function boot() {
   audio.setVolumes({ master: s.master, music: s.music, sfx: s.sfx });
   try {
     await Promise.race([
-      Promise.all([document.fonts.load('16px "Press Start 2P"'), document.fonts.load('20px "VT323"')]),
+      Promise.all([document.fonts.load('700 16px "Chakra Petch"'), document.fonts.load('500 16px "Barlow"')]),
       new Promise((r) => setTimeout(r, 2500)),
     ]);
   } catch { /* sin fuentes web: se usa monospace */ }
@@ -76,19 +76,20 @@ async function boot() {
       if (ses?.code && ses.isHost) cfg.netRole = 'host';
       else if (ses?.code) leaveSession();
       ui.close();
-      gameScene().scene.restart(cfg);
+      game.scene.start('Game', cfg);
     },
     toMenu: () => {
       ui.close();
       const ses = mp.session;
       if (ses?.code && !ses.isHost) { ui.handlers.leaveRoom(); return; }
       if (ses?.code && ses.isHost) ses.sendTo('all', { k: 'lobby' });
-      toAttract();
+      stopShift();
       if (ses?.code) ui.showLobby(); else ui.showMenu();
     },
     mpCreate: async (name) => {
       const ses = newSession();
-      await ses.create(name, saves.data.look);
+      try { await ses.create(name, saves.data.look); }
+      catch (e) { leaveSession(); throw e; }
       ui.showLobby();
     },
     mpJoin: async (code, name) => {
@@ -100,12 +101,17 @@ async function boot() {
     leaveRoom: () => {
       leaveSession();
       ui.close();
-      toAttract();
+      stopShift();
       ui.showMenu();
     },
   };
 
-  const toAttract = () => gameScene().scene.restart({ mode: 'attract', night: 1, seed: randomSeedString(), difficulty: 0.6, duration: null });
+  // La portada es autónoma. No simulamos tripulantes ni cargamos un mapa oculto.
+  function stopShift() {
+    if (ui.scene) game.scene.stop('Game');
+    ui.scene = null;
+    ui.showHud(false);
+  }
 
   function leaveSession() {
     const ses = mp.session;
@@ -161,10 +167,8 @@ async function boot() {
       if (mp.session !== ses) return;
       leaveSession();
       ui.close();
-      toAttract();
-      ui.showMenu();
-      ui.message(reason, 3);
-      ui.toast(reason, 'task');
+      stopShift();
+      ui.showMultiplayer('', reason);
     };
     // mensajes del anfitrión hacia este invitado (inicio de turno, vuelta a la sala, instantáneas…)
     routeGuestMessages(ses, {
@@ -174,12 +178,12 @@ async function boot() {
         audio.init();
         audio.startMusic();
         ui.close();
-        gameScene().scene.restart({ ...cfg, netRole: 'client' });
+        game.scene.start('Game', { ...cfg, netRole: 'client' });
       },
       lobby: () => {
         if (ses.isHost) return;
         ui.close();
-        toAttract();
+        stopShift();
         ui.showLobby();
       },
     });

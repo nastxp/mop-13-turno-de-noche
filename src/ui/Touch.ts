@@ -11,7 +11,6 @@ export class TouchControls {
   enabled = false;
   private left: Stick;
   private right: Stick;
-  private R = 48;
 
   constructor(root: HTMLElement, private scene: () => GameScene | null, private actions: { map: () => void; pause: () => void }) {
     this.el = document.createElement('div');
@@ -20,11 +19,12 @@ export class TouchControls {
     this.el.innerHTML = `
       <div class="stick l"><div class="ring"></div><div class="knob"></div><span>MOVER</span></div>
       <div class="stick r"><div class="ring"></div><div class="knob"></div><span>APUNTAR · USAR</span></div>
-      <button class="tb e" data-t="e">E</button>
-      <button class="tb q" data-t="q">⟳</button>
+      <button class="tb e" data-t="e" aria-label="Interactuar">E</button>
+      <button class="tb q" data-t="q" aria-label="Cambiar herramienta">⟳</button>
+      <button class="tb use" data-t="use">USAR</button>
       <button class="tb run" data-t="run">CORRER</button>
       <button class="tb map" data-t="map">MAPA</button>
-      <button class="tb pause" data-t="pause">II</button>`;
+      <button class="tb pause" data-t="pause" aria-label="Pausa">II</button>`;
     root.appendChild(this.el);
     const mk = (sel: string): Stick => {
       const el = this.el.querySelector<HTMLElement>(sel)!;
@@ -44,7 +44,7 @@ export class TouchControls {
       const len = Math.hypot(dx, dy);
       t.aimActive = held && len > 0.15;
       if (len > 0.15) { t.ax = dx / len; t.ay = dy / len; }
-      t.use = held && len > 0.4;
+      if (!this.scene()?.deck?.pov) t.use = held && len > 0.4;
     });
     const hold = (sel: string, set: (v: boolean) => void) => {
       const b = this.el.querySelector<HTMLElement>(sel)!;
@@ -55,6 +55,7 @@ export class TouchControls {
       b.addEventListener('lostpointercapture', off);
     };
     hold('[data-t="e"]', (v) => { const t = this.scene()?.touch; if (t) t.interact = v; });
+    hold('[data-t="use"]', (v) => { const t = this.scene()?.touch; if (t) t.use = v; });
     hold('[data-t="run"]', (v) => { const t = this.scene()?.touch; if (t) t.run = v; });
     const tap = (sel: string, fn: () => void) => this.el.querySelector<HTMLElement>(sel)!.addEventListener('pointerdown', (e) => { e.preventDefault(); fn(); });
     tap('[data-t="q"]', () => { const s = this.scene(); if (s && s.started && !s.over) s.player.cycleTool(); });
@@ -63,11 +64,12 @@ export class TouchControls {
   }
 
   private bindStick(s: Stick, cb: (dx: number, dy: number, held: boolean) => void) {
+    let radius = 48;
     const move = (e: PointerEvent) => {
-      let dx = (e.clientX - s.cx) / this.R, dy = (e.clientY - s.cy) / this.R;
+      let dx = (e.clientX - s.cx) / radius, dy = (e.clientY - s.cy) / radius;
       const len = Math.hypot(dx, dy);
       if (len > 1) { dx /= len; dy /= len; }
-      s.knob.style.transform = `translate(${dx * this.R}px, ${dy * this.R}px)`;
+      s.knob.style.transform = `translate(${dx * radius}px, ${dy * radius}px)`;
       cb(dx, dy, true);
     };
     s.el.addEventListener('pointerdown', (e) => {
@@ -76,6 +78,7 @@ export class TouchControls {
       s.id = e.pointerId;
       try { s.el.setPointerCapture(e.pointerId); } catch { /* puntero sintético */ }
       const r = s.el.getBoundingClientRect();
+      radius = r.width * 0.35;
       s.cx = r.left + r.width / 2;
       s.cy = r.top + r.height / 2;
       s.el.classList.add('on');

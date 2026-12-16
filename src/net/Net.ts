@@ -61,9 +61,16 @@ export class NetSession {
   }
 
   private async connectPoll() {
-    const r = await fetch(url('./mp/open'), { method: 'POST' });
-    if (!r.ok) throw new Error('No hay servidor multijugador');
-    this.sid = (await r.json()).sid;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    try {
+      const r = await fetch(url('./mp/open'), { method: 'POST', signal: controller.signal });
+      if (!r.ok) throw new Error();
+      const { sid } = await r.json();
+      if (typeof sid !== 'string' || !sid) throw new Error();
+      this.sid = sid;
+    } catch { throw new Error('No se pudo conectar al servidor multijugador.'); }
+    finally { clearTimeout(timeout); }
     this.recvLoop();
   }
 
@@ -86,7 +93,11 @@ export class NetSession {
     this.open = false;
     this.ws = null;
     this.sid = '';
-    if (wasOpen && !this.closedByUs) this.onClosed?.('Se ha perdido la conexión con el servidor.');
+    const reason = 'Se ha perdido la conexión con el servidor.';
+    if (this.pending) {
+      this.pending.reject(new Error(reason));
+      this.pending = null;
+    } else if (wasOpen && !this.closedByUs) this.onClosed?.(reason);
   }
 
   private raw(obj: unknown) {
@@ -143,9 +154,15 @@ export class NetSession {
 
   private request(msg: object): Promise<RoomInfo> {
     return new Promise((resolve, reject) => {
-      this.pending = { resolve, reject };
+      const timer = setTimeout(() => {
+        this.pending = null;
+        reject(new Error('El servidor no responde.'));
+      }, 8000);
+      this.pending = {
+        resolve: room => { clearTimeout(timer); resolve(room); },
+        reject: error => { clearTimeout(timer); reject(error); },
+      };
       this.raw(msg);
-      setTimeout(() => { if (this.pending) { this.pending = null; reject(new Error('El servidor no responde.')); } }, 8000);
     });
   }
 
@@ -164,6 +181,7 @@ export class NetSession {
     try { this.raw({ t: 'bye' }); } catch { /* */ }
     if (this.ws) { try { this.ws.close(); } catch { /* */ } }
     else if (this.sid) { const sid = this.sid; this.flush().then(() => fetch(url(`./mp/close?sid=${sid}`), { method: 'POST' }).catch(() => {})); }
+    clearTimeout(this.flushTimer);
     this.ws = null;
     this.sid = '';
     this.open = false;

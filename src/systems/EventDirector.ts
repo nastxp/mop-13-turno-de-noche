@@ -27,10 +27,14 @@ export class EventDirector {
     return alive < (this.w.rules.has('caos') ? 4 : 3) && this.w.t > 40;
   }
 
+  private allowedInMode(e: EventDef) {
+    return !this.w.rules.has('zen') || (e.sev < 2 && e.cat !== 'invasion');
+  }
+
   /** El inodoro profético revela el próximo suceso… y el destino se encarga de cumplirlo. */
   prophesy(): string | null {
     const w = this.w;
-    const pool = EVENTS.filter((e) => e.sev >= 1 && e.sev <= 2 && (!e.cond || e.cond(w)) && !(e.once && this.fired.has(e.id)) && (this.cooldowns.get(e.id) ?? 0) <= w.t + 30);
+    const pool = EVENTS.filter((e) => this.allowedInMode(e) && e.sev >= 1 && e.sev <= 2 && (!e.cond || e.cond(w)) && !(e.once && this.fired.has(e.id)) && (this.cooldowns.get(e.id) ?? 0) <= w.t + 30);
     if (!pool.length) return null;
     const e = w.rng.pick(pool);
     this.prophecy = { id: e.id, at: w.t + 30 };
@@ -54,7 +58,7 @@ export class EventDirector {
 
   private eligible(e: EventDef, budget: number, severeActive: number): boolean {
     const w = this.w;
-    if (w.rules.has('zen') && (e.sev >= 2 || e.cat === 'invasion')) return false;
+    if (!this.allowedInMode(e)) return false;
     if (w.attract && (e.id === 'inspector' || e.sev === 3)) return false;
     if (w.t < e.minTime / Math.max(0.6, w.cfg.difficulty)) return false;
     if ((this.cooldowns.get(e.id) ?? 0) > w.t) return false;
@@ -80,6 +84,7 @@ export class EventDirector {
 
   trigger(e: EventDef): boolean {
     const w = this.w;
+    if (!this.allowedInMode(e)) return false;
     const ok = e.run(w);
     if (!ok) return false;
     this.cooldowns.set(e.id, w.t + e.cooldown);

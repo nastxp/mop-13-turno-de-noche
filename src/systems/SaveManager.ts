@@ -1,5 +1,5 @@
-import type { SpecId, UpgradeId } from '../data/upgrades';
-import type { HatStyle } from '../data/crew';
+import { UPGRADES, SPECIALIZATIONS, type SpecId, type UpgradeId } from '../data/upgrades';
+import { UNIFORM_COLORS, type HatStyle } from '../data/crew';
 
 export interface SaveData {
   version: 2;
@@ -11,7 +11,7 @@ export interface SaveData {
   bestInfinite: number;
   upgrades: Partial<Record<UpgradeId, number>>;
   achievements: string[];
-  settings: { master: number; music: number; sfx: number; reduceFx: boolean; uiScale: number; autoPause: boolean; touch: 'auto' | 'on' | 'off'; view: 'classic' | 'iso'; viewSet: boolean };
+  settings: { master: number; music: number; sfx: number; reduceFx: boolean; uiScale: number; autoPause: boolean; touch: 'auto' | 'on' | 'off'; view: 'classic' | 'iso' | 'deck' | 'pov'; viewSet: boolean };
   lastSeed: string;
   history: { date: string; mode: string; grade: string; credits: number; night: number }[];
   spec: SpecId | null;
@@ -27,12 +27,48 @@ const KEY = 'mop13-save-v1';
 
 const fresh = (): SaveData => ({
   version: 2, credits: 0, xp: 0, level: 1, night: 1, shifts: 0, bestInfinite: 0, upgrades: {}, achievements: [],
-  settings: { master: 0.8, music: 0.45, sfx: 0.8, reduceFx: false, uiScale: 1, autoPause: true, touch: 'auto', view: 'iso', viewSet: false },
+  settings: { master: 0.8, music: 0.45, sfx: 0.8, reduceFx: false, uiScale: 1, autoPause: true, touch: 'auto', view: 'deck', viewSet: false },
   lastSeed: '', history: [], spec: null, look: { uniform: 'amarillo', hat: 'cap' },
   secrets: { notes: [], socks: 0, prophecies: 0, conspiracy: [], eternalCleans: 0, lockers: 0 },
   memory: { roomClean: {}, foam: [], disinfect: [], helped: {} },
   bosses: [], missionsDone: [],
 });
+
+/** Recupera cada campo de forma independiente para conservar los avances válidos. */
+function normalize(d: SaveData, defaults: SaveData) {
+  const s = d.settings;
+  if (!s.viewSet || !['classic', 'iso', 'deck', 'pov'].includes(s.view)) s.view = 'deck';
+  if (!['auto', 'on', 'off'].includes(s.touch)) s.touch = 'auto';
+  for (const key of ['master', 'music', 'sfx', 'uiScale'] as const) {
+    const [min, max] = key === 'uiScale' ? [.8, 1.4] : [0, 1];
+    if (!Number.isFinite(s[key]) || s[key] < min || s[key] > max) s[key] = defaults.settings[key];
+  }
+  for (const key of ['level', 'night', 'shifts', 'credits', 'xp'] as const) {
+    if (!Number.isSafeInteger(d[key]) || d[key] < defaults[key]) d[key] = defaults[key];
+  }
+  if (d.xp >= 100 + (d.level - 1) * 80) d.xp = 0;
+  if (!Number.isFinite(d.bestInfinite) || d.bestInfinite < 0) d.bestInfinite = 0;
+  if (!Object.prototype.hasOwnProperty.call(UNIFORM_COLORS, d.look.uniform)) d.look.uniform = 'amarillo';
+  if (!Object.prototype.hasOwnProperty.call(SPECIALIZATIONS, d.spec ?? '')) d.spec = null;
+  const levels = d.upgrades;
+  d.upgrades = {};
+  for (const u of UPGRADES) {
+    const lv = levels?.[u.id] ?? 0;
+    if (Number.isInteger(lv) && lv > 0) d.upgrades[u.id] = Math.min(lv,u.costs.length);
+  }
+  for (const key of ['bosses', 'achievements', 'missionsDone'] as const) {
+    d[key] = Array.isArray(d[key]) ? d[key].filter(x => typeof x === 'string') : [];
+  }
+  d.history = Array.isArray(d.history) ? d.history.slice(-20) : [];
+  const numbers = (a: unknown) => Array.isArray(a) ? a.filter(Number.isFinite) : [];
+  const m = d.memory;
+  m.foam = numbers(m.foam).slice(-5);
+  m.disinfect = numbers(m.disinfect).slice(-5);
+  m.roomClean = Object.fromEntries(Object.entries(m.roomClean ?? {}).map(([k, a]) => [k, numbers(a).slice(-5)]));
+  m.helped = Object.fromEntries(Object.entries(m.helped ?? {}).filter(([, n]) => Number.isFinite(n)));
+  d.secrets.notes = numbers(d.secrets.notes);
+  d.secrets.conspiracy = numbers(d.secrets.conspiracy);
+}
 
 /** Guardado en localStorage (tolerante a navegadores que lo bloquean). */
 class SaveManager {
@@ -46,8 +82,8 @@ class SaveManager {
         const f = fresh();
         this.data = { ...f, ...old, version: 2, settings: { ...f.settings, ...(old.settings ?? {}) }, look: { ...f.look, ...(old.look ?? {}) },
           secrets: { ...f.secrets, ...(old.secrets ?? {}) }, memory: { ...f.memory, ...(old.memory ?? {}) } };
-        // la vista de bloques es la inicial: solo se respeta la clásica si se eligió a mano en Opciones
-        if (!this.data.settings.viewSet) this.data.settings.view = 'iso';
+        // La elección manual de las versiones anteriores tiene prioridad.
+        normalize(this.data, f);
       }
     } catch { /* almacenamiento no disponible */ }
     return this.data;

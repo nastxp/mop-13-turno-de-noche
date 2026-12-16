@@ -315,18 +315,28 @@ export class Player extends Actor {
     this.invertT -= dt;
 
     let ix = 0, iy = 0;
-    if (k.A.isDown || k.LEFT.isDown) ix -= 1;
-    if (k.D.isDown || k.RIGHT.isDown) ix += 1;
-    if (k.W.isDown || k.UP.isDown) iy -= 1;
-    if (k.S.isDown || k.DOWN.isDown) iy += 1;
+    const pov = w.deck?.pov;
+    if (k.A.isDown || (!pov && k.LEFT.isDown)) ix -= 1;
+    if (k.D.isDown || (!pov && k.RIGHT.isDown)) ix += 1;
+    if (k.W.isDown || (!pov && k.UP.isDown)) iy -= 1;
+    if (k.S.isDown || (!pov && k.DOWN.isDown)) iy += 1;
     if (w.touch.active) { ix += w.touch.dx; iy += w.touch.dy; }
+    const input = pov ? w.deck!.firstPersonInput(ix, iy, dt) : null;
+    if (input) { ix = input.dx; iy = input.dy; }
     if (w.iso) { const r = IsoView.remap(ix, iy); ix = r.x; iy = r.y; }
     if (w.inputBlocked) { ix = 0; iy = 0; }
     if (this.invertT > 0) { ix = -ix; iy = -iy; }
     const inp = norm(ix, iy);
 
     const hx = this.x, hy = this.y - 6;
-    if (w.touch.active && w.touch.aimActive) this.aim = { x: w.touch.ax, y: w.touch.ay };
+    if (input) this.aim = input.aim;
+    else if (w.touch.active && w.touch.aimActive) {
+      // La proyección isométrica comprime el eje vertical a la mitad.
+      const { ax, ay } = w.touch;
+      const v = w.iso ? IsoView.remap(ax, ay * 2) : { x: ax, y: ay };
+      const a = norm(v.x, v.y);
+      this.aim = { x: a.x, y: a.y };
+    }
     else if (w.mouseActive()) {
       const a = norm(w.aimWorld.x - hx, w.aimWorld.y - hy);
       if (a.len > 2) this.aim = { x: a.x, y: a.y };

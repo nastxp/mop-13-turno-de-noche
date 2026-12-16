@@ -1,0 +1,189 @@
+#overlay .screen:has(.title-screen) { padding: 0; background: #03090d; }
+.title-screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  overflow: auto;
+  padding: clamp(18px, 5vh, 68px) 0 clamp(16px, 4vh, 54px) 6.7vw;
+  background: linear-gradient(90deg, #02080dc9, #03090d85 29%, transparent 57%),
+    url(./art/turno.webp) 62% 24% / cover no-repeat;
+}
+.title-content {
+  margin-block: auto;
+  width: clamp(350px, 30vw, 540px);
+  max-width: 90vw;
+  font: 700 clamp(13px, 1.02vw, 19px)/1.2 var(--px);
+  text-transform: uppercase;
+  container-type: inline-size;
+}
+.title-content h1 {
+  margin: 0 0 0 -.044em;
+  font: 700 29cqw/.87 var(--px);
+  letter-spacing: -.075em;
+  color: #f0f3ef;
+  text-shadow: 0 2px 3px #01060e;
+  transform: skewX(-5deg);
+}
+.title-content h1 span { color: var(--yellow); }
+.night-title {
+  color: #d7ecf2;
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  font-size: 4.12cqw;
+  letter-spacing: .42em;
+  margin: .85em 0 clamp(22px, 5vh, 64px);
+  white-space: nowrap;
+}
+.night-title::after {
+  content: "";
+  flex: 1;
+  height: .52em;
+  background: repeating-linear-gradient(-60deg, #e1a234 0 .25em, transparent .3em .53em);
+}
+.title-content nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(7px, 1.1vh, 16px) .75em; }
+.title-content button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: .86em;
+  text-align: left;
+  border: 1px solid #485961;
+  background: linear-gradient(115deg,#182830dd,#091216cb);
+  color: #e0ecf0;
+  font: inherit;
+  font-size: .99em;
+  letter-spacing: .055em;
+  padding: .8em 1.15em;
+  min-height: clamp(44px, 6vh, 70px);
+  transition: transform .12s,filter .12s;
+}
+.title-content svg { width: 1.11em; flex: none; color: #aed2db; }
+.title-content button:is([data-act=story], [data-act=mp]) {
+  grid-column: 1 / -1;
+  font-size: 1.48em;
+  letter-spacing: .08em;
+  gap: .88em;
+  min-height: clamp(69px, 9.3vh, 103px);
+  padding: .56em 2.3em .56em 1em;
+  border-left: 4px solid var(--cyan);
+}
+.title-content button small {
+  display: block;
+  font: 500 .75em/1.18 var(--body);
+  text-transform: none;
+  letter-spacing: .015em;
+  margin-top: .12em;
+  color: #c1d9e2;
+}
+.title-content button.primary {
+  background: linear-gradient(115deg,#ffc254,#ef9e15);
+  border-color: #ffce66;
+  border-left-color: #fff1be;
+  color: #0e1617;
+}
+.title-content button.primary small, .title-content button.primary svg { color: inherit; }
+.title-content button:is([data-act=story], [data-act=mp])::after {
+  content: "";
+  position: absolute;
+  right: 1.25em;
+  width: .44em;
+  height: .44em;
+  border: solid currentColor;
+  border-width: .106em .106em 0 0;
+  transform: rotate(45deg);
+}
+.title-content button:hover, .title-content button:focus-visible {
+  border-color: white;
+  filter: brightness(1.14);
+  transform: translateX(4px);
+}
+.title-content :focus-visible { outline: 2px solid #abf8ff; outline-offset: 3px; }
+.title-content button:active { transform: translateY(2px); }
+.flight { display: grid; grid-template-columns: 1.3fr 1fr; gap: .8em; margin-block: clamp(15px, 2.4vh, 32px); }
+.flight label { color: #a4bbc2; font-size: .85em; letter-spacing: .15em; }
+.flight input, .flight select {
+  display: block;
+  color: var(--text);
+  font: 500 1.25em/1.12 var(--body);
+  margin: .22em 0 0;
+  width: 100%;
+  min-width: 0;
+  height: 2.55em;
+  padding: 0 .63em;
+  border: 1px solid #40565e;
+  border-radius: 0;
+  background: #091216bf;
+}
+.flight select { cursor: pointer; }
+.flight option { background: #091216; }
+.flight input { text-transform: uppercase; }
+.flight input::placeholder { color: #a9b5b7; text-transform: none; }
+.title-content footer {
+  display: flex;
+  align-items: center;
+  gap: .8em;
+  font-size: .91em;
+  letter-spacing: .04em;
+  color: #b0c5ca;
+  padding-block: 1.12em .25em;
+  border-top: 1px solid #c0e0e44d;
+}
+.title-content footer span { color: #ecf4f4; }
+.title-content footer b { margin-left: auto; color: var(--yellow); }
+.title-content progress {
+  appearance: none;
+  height: .32em;
+  width: 24%;
+  background: #30434e;
+  border: none;
+}
+.title-content progress::-webkit-progress-bar { background: #30434e; }
+.title-content progress::-webkit-progress-value { background: var(--cyan); }
+.title-content progress::-moz-progress-bar { background: var(--cyan); }
+#ui:has(#hud.hidden) #overlay .screen.dim {
+  background: linear-gradient(#02090dcc, #02090dea), url(./art/turno.webp) 62% 24% / cover;
+}
+@media (max-aspect-ratio: 6/5) {
+  .title-screen {
+    padding: max(25vh, 118px) 5vw 16px;
+    align-items: center;
+    background: linear-gradient(transparent 8vh, #03090d20 22vh, #03090d 52vh),
+      url(./art/turno.webp) 83% top / auto max(56vh, 66vw) no-repeat, #03090d;
+  }
+  .title-content { width: min(460px, 100%); font-size: clamp(12px, 3.2vw, 15px); }
+  .title-content h1 { font-size: 23cqw; }
+  .night-title { margin: .5em 0 1.3em; font-size: 3.75cqw; }
+  .title-content button:is([data-act=story], [data-act=mp]) { min-height: 60px; }
+  .flight { margin-block: 14px; }
+}
+@media (max-height: 700px) {
+  .title-screen { padding-block: 14px; }
+  .title-content { font-size: 12px; }
+  .title-content h1 { font-size: min(23cqw, 12vh); }
+  .night-title { margin: .5em 0 1em; }
+  .title-content button:is([data-act=story], [data-act=mp]) { min-height: 54px; padding-block: .48em; }
+  .title-content button { min-height: 40px; }
+  .flight { margin: 9px 0; }
+  .title-content footer { padding-block: .85em .3em; }
+}
+@media (max-height: 700px) and (orientation: portrait) {
+  .title-screen { padding-top: 19vh; }
+}
+@media (max-height: 460px) and (orientation: landscape) {
+  .title-screen { padding: 10px 0 10px 3vw; }
+  .title-content { width: min(338px, 52vw); font-size: 11px; }
+  .title-content h1 { margin-bottom: 12px; }
+  .title-content button:is([data-act=story], [data-act=mp]) { font-size: 14px; min-height: 42px; }
+  .title-content button small { font-size: 12px; }
+  .title-content nav { gap: 6px; }
+  .title-content button { min-height: 36px; }
+  .title-content .night-title, .title-content footer { display: none; }
+  .flight { margin: 8px 0 0; }
+}
+@media (max-width: 370px) {
+  .title-content button { padding-inline: .65em; gap: .5em; }
+  .title-content footer { gap: .6em; }
+}

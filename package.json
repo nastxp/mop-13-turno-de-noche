@@ -3,19 +3,25 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "MOP-13 — Turno de noche en el espacio. Simulador de conserje espacial en pixel art.",
+  "description": "MOP-13 — Turno de noche en el espacio. Simulador de conserje espacial en 3D y pixel art.",
   "scripts": {
     "dev": "vite --port 5173",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test tests/game.test.mjs tests/world.test.mjs",
     "preview": "vite preview --port 4173",
     "deploy:prepare": "npm run build && node scripts/prepare-deploy.mjs",
     "start": "node deploy/server.js"
   },
   "dependencies": {
-    "phaser": "3.90.0"
+    "@fontsource/barlow": "5.3.1",
+    "@fontsource/chakra-petch": "5.3.1",
+    "phaser": "3.90.0",
+    "three": "0.187.0"
   },
   "devDependencies": {
+    "@types/three": "0.187.0",
+    "playwright": "1.66.0",
     "typescript": "5.8.3",
     "vite": "6.3.5"
   }

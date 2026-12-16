@@ -1,12 +1,10 @@
 import Phaser from 'phaser';
 import { MAP_W, TILE } from '../config';
-import { seedFromString } from '../core/Rng';
 import { HD } from '../gfx/sprites';
 import { Raster } from '../gfx/raster';
 import { CHAR_FRAMES } from '../gfx/characters';
-import { drawShipCanvas } from '../gfx/tiles';
 import { ISO_CREATURES, ISO_FX, isoCreatureSheet, isoDoorSheet, isoFixtureSheet, isoFoamCoatSheet, isoFxSheet, isoIceSheet, isoLockSheet, isoTrapSheet, type IsoSheetInfo, type IsoSpriteSpec } from '../gfx/iso';
-import { ISO_BAG, ISO_BILLBOARD, ISO_CHAR_FOOT, ISO_CHAR_H, ISO_CHAR_W, ISO_DIRT_CUBE, ISO_TOOL_FRAMES, ISO_WALL, isoBagTexture, isoCharacterSheet, isoDirtSheet, isoPropSheet, isoToolSheet, isoWallBlock, type IsoPropInfo } from '../gfx/iso';
+import { ISO_CUBE_STYLES, ISO_BAG, ISO_BILLBOARD, ISO_CHAR_FOOT, ISO_CHAR_H, ISO_CHAR_W, ISO_DIRT_CUBE, ISO_TOOL_FRAMES, ISO_WALL, isoBagTexture, isoCharacterSheet, isoDirtSheet, isoPropSheet, isoToolSheet, isoWallBlock, type IsoPropInfo } from '../gfx/iso';
 import { RESIDUES, RESIDUE_IDS } from '../data/residues';
 import { TOOL_ORDER } from '../data/tools';
 import { ARCHETYPES, playerLook, type HatStyle } from '../data/crew';
@@ -70,7 +68,6 @@ export class IsoView {
     const t0 = performance.now();
     this.ensureTextures();
     (window as any).__isoGenMs = Math.round(performance.now() - t0);
-    this.buildFloor();
     this.buildWalls();
     for (const go of w.children.list as any[]) {
       const k = go.texture?.key;
@@ -115,9 +112,8 @@ export class IsoView {
     for (const t of TOOL_ORDER) if (!tex.exists(`iso_tool_${t}`)) this.addFrames(`iso_tool_${t}`, isoToolSheet(t), 3 * ISO_TOOL_FRAMES);
     for (const id of RESIDUE_IDS) {
       const key = `iso_dirt_${id}`;
-      const { canvas, upright } = isoDirtSheet(RESIDUES[id]);
-      if (upright) this.uprightDirt.add(`dirt_${id}`);
-      if (!tex.exists(key)) this.addFrames(key, canvas, 3);
+      if (ISO_CUBE_STYLES.has(RESIDUES[id].style)) this.uprightDirt.add(`dirt_${id}`);
+      if (!tex.exists(key)) this.addFrames(key, isoDirtSheet(RESIDUES[id]).canvas, 3);
     }
     for (const [key, sp] of Object.entries(ISO_CREATURES)) if (!tex.exists(`iso_${key}`)) this.addFrames(`iso_${key}`, isoCreatureSheet(key)!, sp.frames);
     for (const [key, sp] of Object.entries(ISO_FX)) if (!tex.exists(`iso_${key}`)) this.addFrames(`iso_${key}`, isoFxSheet(key)!, sp.frames);
@@ -153,14 +149,6 @@ export class IsoView {
         ((tex as any).__isoInfo ??= {})[isoKey] = info;
       }
     }
-  }
-
-  private buildFloor() {
-    const w = this.w;
-    const key = 'shipmap_iso';
-    if (w.textures.exists(key)) w.textures.remove(key);
-    w.textures.addCanvas(key, drawShipCanvas(w.map, seedFromString(w.cfg.seed), w.decor, { iso: true }));
-    for (const go of w.children.list as any[]) if (go.texture?.key === 'shipmap') go.setTexture(key);
   }
 
   private buildWalls() {
@@ -208,7 +196,7 @@ export class IsoView {
     this.w.cameras.main.setZoom(h < 560 ? 2 : h < 1500 ? 4 : 8);
     const L = Phaser.Textures.FilterMode.LINEAR;
     const tex = this.w.textures;
-    if (tex.exists('shipmap_iso')) tex.get('shipmap_iso').setFilter(L);
+    tex.get('shipmap').setFilter(L);
     tex.each((t: Phaser.Textures.Texture) => { if (t.key.startsWith('dirt_') || t.key === 'fx_wet' || t.key.startsWith('door_')) t.setFilter(L); }, this);
   }
 

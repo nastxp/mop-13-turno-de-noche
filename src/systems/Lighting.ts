@@ -89,7 +89,20 @@ export class Lighting {
       this.rects.push(img);
     }
     this.rectsUsed++;
-    img.setPosition(x * RES, y * RES).setDisplaySize(w * RES, h * RES).setTint(color).setAlpha(alpha);
+    // Canvas ignora setTint. Usar blanco aquí velaba las salas y los apagones.
+    if (this.w.game.renderer.type === Phaser.CANVAS) {
+      const key = `shade_${color}`;
+      if (!this.w.textures.exists(key)) {
+        const c = document.createElement('canvas');
+        c.width = c.height = 4;
+        const g = c.getContext('2d')!;
+        g.fillStyle = '#' + color.toString(16).padStart(6, '0');
+        g.fillRect(0, 0, 4, 4);
+        this.w.textures.addCanvas(key, c);
+      }
+      if (img.texture.key !== key) img.setTexture(key);
+    } else img.setTint(color);
+    img.setPosition(x * RES, y * RES).setDisplaySize(w * RES, h * RES).setAlpha(alpha);
   }
 
   private beacon(x: number, y: number, alpha: number) {
@@ -165,14 +178,15 @@ export class Lighting {
     this.used = 0;
     this.rectsUsed = 0;
     this.beaconsUsed = 0;
+    const reduced = w.fx.reduced;
     const night = 0.58;
-    const pulse = (Math.sin(this.t * 5) + 1) / 2;
+    const pulse = reduced ? 0.4 : (Math.sin(this.t * 5) + 1) / 2;
     const calm = w.attract;
     const threat = (w as any).netThreat as Set<RoomId> | undefined;
     for (const room of w.map.rooms) {
       const light = w.ship.roomLight(room.id);
       let a = night + (1 - light) * 0.5;
-      if (room.panel?.broken && Math.random() < 0.06) a -= 0.25;
+      if (!reduced && room.panel?.broken && Math.random() < 0.06) a -= 0.25;
       a = Phaser.Math.Clamp(a, 0, 0.93);
       const x = (room.x - 1) * TILE, y = (room.y - 1) * TILE, rw = (room.w + 2) * TILE, rh = (room.h + 2) * TILE;
       this.rect(x, y, rw, rh, ROOM_TINT[room.id], a);
@@ -188,9 +202,10 @@ export class Lighting {
     w.decor.lamps.forEach((l, i) => {
       const room = w.map.room(l.room);
       let s = 0.62 * w.ship.roomLight(l.room);
-      if (room.panel?.broken) s *= Math.random() < 0.15 ? 1 : 0.1;
+      if (!reduced && room.panel?.broken) s *= Math.random() < 0.15 ? 1 : 0.1;
       let fl = this.flicker.get(i) ?? 0;
-      if (fl > 0) { fl -= 1 / 30; s *= Math.random() < 0.5 ? 0.15 : 0.7; }
+      if (reduced) fl = 0;
+      else if (fl > 0) { fl -= 1 / 30; s *= Math.random() < 0.5 ? 0.15 : 0.7; }
       else if (Math.random() < 0.0015) fl = 0.15 + Math.random() * 0.5;
       this.flicker.set(i, fl);
       if (s > 0.03) {
@@ -208,12 +223,12 @@ export class Lighting {
       this.light(p.x + p.aim.x * 66, p.y - 4 + p.aim.y * 54, 28, 0.35, 1.5, 0.9, ang);
     }
     // fuego
-    for (const f of w.emerg.fires.values()) this.light(f.tx * TILE + 8, f.ty * TILE + 6, 30 + f.i * 14 + Math.random() * 4, 0.85);
+    for (const f of w.emerg.fires.values()) this.light(f.tx * TILE + 8, f.ty * TILE + 6, 30 + f.i * 14 + (reduced ? 2 : Math.random() * 4), 0.85);
     // aparatos luminosos
     for (const pr of w.map.props) {
       if (pr.kind === 'console' || pr.kind === 'holoTable' || pr.kind === 'tank' || pr.kind === 'vending' || pr.kind === 'medScanner' || pr.kind === 'hydroTank') {
         const room = w.map.room(pr.room);
-        if (room.panel?.broken && Math.random() < 0.5) continue;
+        if (!reduced && room.panel?.broken && Math.random() < 0.5) continue;
         this.light(pr.tx * TILE + pr.w * 8, pr.ty * TILE + 2, 18 + pr.w * 4, 0.45);
       } else if (pr.kind === 'reactor') {
         this.light(pr.tx * TILE + 16, pr.ty * TILE + 4, 54, w.emerg.overheating ? 0.95 : 0.7);
@@ -239,7 +254,7 @@ export class Lighting {
     if (extra) for (const e of extra) this.light(e.x, e.y, e.r, e.s);
     // chispas de paneles rotos
     for (const f of w.map.fixtures) {
-      if (f.kind === 'panel' && f.broken && Math.random() < 0.4) this.light(f.tx * TILE + 8, f.ty * TILE + 14, 22, 0.8);
+      if (!reduced && f.kind === 'panel' && f.broken && Math.random() < 0.4) this.light(f.tx * TILE + 8, f.ty * TILE + 14, 22, 0.8);
     }
     // composición: 1 llamada para la penumbra, 1 para recortar las luces
     rt.clear();
