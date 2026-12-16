@@ -80,6 +80,7 @@ export class WorldLabels {
   }
 
   /** proyección mundo → pantalla (vista isométrica); null = vista clásica */
+  projectHeight: ((x: number, y: number, h: number) => { x: number; y: number }) | null = null;
   project: ((x: number, y: number) => { x: number; y: number }) | null = null;
 
   update(view: { x: number; y: number }, zoom: number) {
@@ -101,9 +102,12 @@ export class WorldLabels {
       if (this.project) {
         // los textos se anclan «por encima» de un punto del suelo: se proyecta el suelo y se sube en pantalla
         const up = id.startsWith('b:') ? 19 : id === 'prompt' ? 18 : id.startsWith('f:') ? 16 : 0;
-        const p = this.project(it.x, y + up);
+        const name = id.startsWith('n:');
+        const p = this.projectHeight
+          ? this.projectHeight(it.x, y + (name ? 27 : up), name || up ? 1.68 : 0)
+          : this.project(it.x, y + up);
         sx = Math.round(p.x);
-        sy = Math.round(p.y - up * zoom);
+        sy = Math.round(p.y - (this.projectHeight ? 0 : up * zoom));
       } else {
         sx = Math.round((it.x - view.x) * zoom);
         sy = Math.round((y - view.y) * zoom);

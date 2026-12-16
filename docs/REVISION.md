@@ -1,0 +1,60 @@
+# Revisión de MOP-13 · Turno de noche
+
+**16 de diciembre de 2026** · Revisión sobre `c7ef6ff` y cambios de esta rama. Se han revisado el cliente, la generación de la nave, las reglas de juego, la progresión, las salas, el servidor, el empaquetado y la documentación. La comprobación de extremo a extremo es local. El sitio público y sus credenciales quedan fuera de la prueba.
+
+## Qué probar primero
+
+En **Vista**, elige **Cubierta 3D** y escribe `ORBITA` en la semilla. Empieza Historia, gira la rueda y pulsa `C` junto a la estación. En **POV**, usa las flechas o el ratón para mirar hacia abajo. Pulsa `Espacio` para fregar y mantén `E` para aclarar la herramienta en la estación. Alterna de nuevo con `C` o desde la pausa. El mapa, las tareas y el turno continúan.
+
+| Cubierta 3D | POV |
+|---|---|
+| ![Estación del conserje](img/cubierta.webp) | ![Pasillo central visto desde el casco](img/pov.webp) |
+
+Imágenes del lienzo 3D con encuadre controlado y sin el HUD. La [vista del laboratorio](img/laboratorio.webp) muestra los residuos y el mobiliario. La portada es una ilustración independiente.
+
+## Cambios y motivos
+
+| Área | Comportamiento que se ha corregido o añadido | Código principal |
+|---|---|---|
+| Representación | La vista aérea y la de casco leen la misma nave. Los paneles frontales bajan en Cubierta. La cámara POV sigue al jugador y orienta la linterna. El apagón afecta a los materiales y a las luces. | `src/gfx/deck/DeckView.ts`, `ship.ts`, `crew.ts` |
+| Coste gráfico | Se agrupan piezas por geometría y material, se descartan piezas fuera del encuadre y se limitan los píxeles internos. Reducir efectos desactiva sombras dinámicas y el balanceo al caminar. La vista isométrica evita generar el suelo dos veces. | `src/gfx/deck/parts.ts`, `surfaces.ts`, `src/systems/IsoView.ts` |
+| Compatibilidad | Sin WebGL 2 se avisa al inicio y se pasa al modo clásico sin sobrescribir la preferencia. Una pérdida de contexto durante el turno abre la pausa local y permite redibujar si el navegador restaura el contexto. Canvas recibe colores reales en la iluminación 2D y se evitan velos blancos. | `src/scenes/GameScene.ts`, `src/systems/Lighting.ts` |
+| Entrada | El menú admite Tab y conserva la semilla al ir a Opciones. La tienda vuelve a la evaluación correcta. Al perder el foco se sueltan controles. En 3D `Espacio` mantiene la herramienta incluso junto a una consola. `E` conserva la interacción. En POV táctil se separan mirar y usar. | `src/ui/UI.ts`, `Touch.ts`, `src/entities/Player.ts` |
+| Reglas | En Zen, el director filtra sucesos graves e invasiones también al seleccionar profecías. En Zen e Infinito fichar la salida completa supervivencia sin penalización de abandono. Las restricciones de Sin agua y Solo fregona también se aplican al equipamiento extra. | `src/systems/EventDirector.ts`, `Evaluation.ts`, `src/scenes/GameScene.ts` |
+| Misiones | Reloj común para las tareas y el HUD. El límite al 40 % de un turno de ocho horas marca las 01:12. Se comprueba el vencimiento antes de conceder el objetivo. | `src/config.ts`, `src/systems/MissionManager.ts` |
+| Persistencia | Se conservan las preferencias y avances válidos al cargar datos parciales. Se validan cantidades, mejoras, listas y memoria sin borrar todo el perfil por un campo incorrecto. | `src/systems/SaveManager.ts` |
+| Red | La apertura por HTTP tiene un límite de ocho segundos. Una desconexión rechaza la petición de sala pendiente. El motivo se muestra en el panel de multijugador. El menú del invitado pausa sus controles y la simulación del anfitrión sigue activa. | `src/net/Net.ts`, `src/main.ts`, `src/ui/UI.ts` |
+
+El servidor también entrega la presentación PDF con `application/pdf` para que el navegador pueda mostrarla directamente.
+
+## Límites de la vista actual
+
+La lógica de movimiento y limpieza sigue operando sobre el plano de la nave. La inclinación del casco permite inspeccionar el suelo. El alcance se calcula según la herramienta y la dirección horizontal. Esto mantiene las mismas reglas para todos los participantes. Los personajes son modelos procedurales con casco y colores de uniforme. Los complementos de la cabeza, algunas expresiones, efectos y criaturas tienen representaciones simplificadas. La calidad del arte de portada no equivale al detalle del modelo interactivo.
+
+## Riesgos y mejoras pendientes
+
+Las prioridades propuestas separan decisiones de diseño de fallos reproducidos. No se han cambiado las recompensas ni los criterios de victoria en Historia y Desafío.
+
+| Prioridad | Hallazgo y efecto | Próximo paso y criterio de aceptación |
+|---|---|---|
+| Alta | `Evaluation.buildReport` bonifica la limpieza final y calcula XP incluso al abandonar enseguida. `GameScene.endShift` aplica el informe al perfil. Se puede cobrar por el estado inicial de la nave. | Comparar en la misma semilla una salida inmediata y una salida después de limpiar. Basar la parte variable en acciones y tiempo efectivos manteniendo la salida libre de Zen. Un turno sin actividad debería dejar el saldo y la XP intactos. |
+| Alta | `GameScene.endShift` registra misiones y noches al llegar a la hora final. Vencer al jefe aparece como tarea separada. Una misión puede quedar completada con el jefe activo. | Definir en `src/data/missions.ts` qué objetivos son obligatorios por modo. Distinguir en el informe «sobreviviste» y «misión cumplida». Probar cada jefe vivo y vencido a las 06:00. |
+| Alta | `GameScene` y `DeckView` mantienen recursos de Phaser y Three durante el turno. Las piezas se actualizan por fotograma y la carga depende de la sala y del dispositivo. | Medir tiempos de fotograma, memoria y cambios de sala en móvil y escritorio con sombras activadas y desactivadas. Probar diez reinicios, restauración de WebGL y un turno de Caos. Si domina la CPU, conservar lotes estáticos por sala. |
+| Media | `src/net/Sync.ts` recibe del invitado su equipo y estado de movimiento. El anfitrión dirige el mundo y el progreso es local. | Antes de añadir clasificación pública, validar los límites de movimiento, el equipo permitido por el modo y los resultados en una autoridad de confianza. Mantener el cooperativo casual compatible. |
+| Media | En `deploy/server.js` la sala vive en memoria y termina al salir el anfitrión. `Net.recvLoop` puede seguir reintentando ante un fallo persistente. | Añadir un estado visible de reconexión con espera progresiva y opción de volver a la sala. Probar pérdida temporal de red, cierre del anfitrión y caída del servidor con cuatro usuarios. |
+| Media | La voz depende de WebRTC y de la configuración ICE. Si se configura TURN con valores estáticos, el cliente recibe esas credenciales para conectarse. | Usar credenciales de corta duración si se habilita TURN. Verificar voz entre redes diferentes, permiso denegado, silenciamiento y liberación del micrófono al salir. |
+| Media | `SaveManager.save` tolera fallos de almacenamiento sin informar al jugador. La siguiente visita puede perder avances. | Avisar una vez si el navegador impide guardar. Probar cuota agotada, perfil parcial y recuperación mediante exportación e importación con versión. |
+| Media | Las imágenes de personajes en 2D tienen más variantes que los modelos de casco. Las manos y herramientas pueden acercarse a una pared al girar en espacios pequeños. | Revisar en POV cada herramienta, accesorio y jefe con una semilla fija. Ajustar el repliegue de las manos cerca de paneles y añadir variantes de casco identificables en cooperativo. |
+| Baja | La semilla fija el mapa, pero varias decisiones y efectos usan `Math.random()`. Una semilla no reproduce por sí sola el historial exacto de una partida. | Separar generadores para simulación y decoración si se implementan repeticiones. Comparar dos ejecuciones con los mismos pasos de tiempo y entradas. |
+| Baja | `GameScene.ts` y `UI.ts` concentran reglas, navegación y presentación. La presentación HyperFrames y el PDF conservan el diseño original. En el README falta la URL pública del vídeo. | Separar las reglas de fin de turno y los paneles de navegación en módulos comprobables. Actualizar el material académico cuando se apruebe la estética y se disponga del vídeo. |
+
+## Validación reproducible
+
+Ejecutar `npm ci`, `npx playwright install chromium` y `npm test`. Si ya hay un Chromium compatible, se puede indicar `CHROMIUM_PATH` y omitir la descarga. El servidor de pruebas escucha en la interfaz local y usa un puerto temporal.
+
+- `tests/world.test.mjs` comprueba las referencias de noches, desafíos, incidentes forzados e incompatibilidades, el cambio de día y los límites horarios. Genera 256 mapas y pide una ruta desde el inicio hasta una casilla interior por zona, 2.304 rutas en total. No cubre cada casilla ni los bloqueos que ocurren durante el turno.
+- `tests/game.test.mjs` comprueba carga parcial, teclado, cambio de vista, fallback sin WebGL 2, pausa, tienda, Zen, Infinito, Sin agua y controles táctiles. En WebGL conserva semilla, posición y tareas al cambiar de cámara y verifica la eliminación de una mancha de café usando la fregona en POV.
+- La prueba cooperativa abre una sala local con un anfitrión isométrico por WebSocket y un invitado con POV y controles táctiles por sondeo HTTP. Ambos comparten semilla. Se comprueban pausa, informe y cierre de sala.
+- El paquete local de producción devolvió HTTP 200 para `/`, `/healthz`, `/slides/`, el PDF, las fuentes WOFF2, la portada y los tres módulos JavaScript.
+
+La validación gráfica se hizo en Chromium con WebGL por software y emulación táctil. Quedan por medir GPU y móviles físicos, Safari, Firefox, redes externas, voz, sesiones de cuatro jugadores y pérdida prolongada de contexto. El cambio está diseñado para revisarse en una rama antes de desplegar.

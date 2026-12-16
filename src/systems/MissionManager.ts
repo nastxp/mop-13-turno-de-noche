@@ -1,3 +1,4 @@
+import { shiftTime } from '../config';
 import { bus } from '../core/EventBus';
 import { ROOM_NAMES } from '../data/rooms';
 import type { ResidueId } from '../data/residues';
@@ -72,8 +73,7 @@ export class MissionManager {
       if (w.cfg.mode !== 'zen') {
         const deadline = Math.round(dur * 0.4);
         w.soilRoom('puente', 62);
-        const hour = (22 + Math.floor((deadline / dur) * 8)) % 24;
-        this.add({ kind: 'timed_room', title: `Puente al 80 % antes de las ${hour.toString().padStart(2, '0')}:00`, target: 80, room: 'puente', reward: 20, deadline, pct: true });
+        this.add({ kind: 'timed_room', title: `Puente al 80 % antes de las ${shiftTime(deadline, w.cfg.duration)}`, target: 80, room: 'puente', reward: 20, deadline, pct: true });
       } else {
         const r2 = dirtiest[1].id;
         w.soilRoom(r2, 70);
@@ -164,8 +164,8 @@ export class MissionManager {
         case 'room_clean': case 'timed_room': {
           const v = w.dirt.roomClean(t.room!);
           t.progress = Math.round(v);
-          if (v >= t.target) this.complete(t);
-          else if (t.deadline && w.t > t.deadline) this.fail(t);
+          if (t.deadline && w.t >= t.deadline) this.fail(t);
+          else if (v >= t.target) this.complete(t);
           break;
         }
         case 'stat': {

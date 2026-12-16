@@ -4,7 +4,7 @@
 
 **Trabajo Fin de Máster · Máster de Desarrollo con IA**
 
-MOP-13 es un simulador de conserje espacial con humor, en pixel art y con multijugador cooperativo online. Eres el
+MOP-13 es un simulador de conserje espacial con humor, gráficos 3D y pixel art, y multijugador cooperativo online. Eres el
 conserje del turno de noche de la nave **USC Desastre**: friegas, recoges, desatascas, capturas fauna alienígena y
 sobrevives a incendios, brechas y jefes mientras la tripulación lo ensucia todo. Se juega en el navegador, sin
 instalar nada, solo o con hasta 3 amigos más y chat de voz.
@@ -17,7 +17,15 @@ instalar nada, solo o con hasta 3 amigos más y chat de voz.
 | 🎬 **Vídeo de presentación** | _Pendiente: añadir aquí la URL pública del vídeo_ |
 | 🔑 **Usuario y contraseña de prueba** | No hacen falta: el juego no tiene login |
 
-![Partida en curso: MOP-13 junto a la estación de limpieza, con la tripulación en el comedor, los dormitorios y los baños](slides/composition/img/play2.jpg)
+### Dos cámaras en una misma nave
+
+En **Vista** elige **Cubierta 3D** para ver al conserje desde arriba o **POV · Primera persona** para mirar desde el casco. Pulsa `C` durante el turno o usa el menú de pausa para alternar sin perder tu posición. Cada jugador elige su propia cámara. La web pública sigue la versión de `main`.
+
+| Cubierta 3D | POV · Primera persona |
+|---|---|
+| ![Conserje junto a su estación de limpieza](docs/img/cubierta.webp) | ![Vista del pasillo desde el casco](docs/img/pov.webp) |
+
+Vistas exportadas del motor con la semilla `ORBITA`, la interfaz oculta y el encuadre ajustado para comparar las cámaras. [Ver el laboratorio](docs/img/laboratorio.webp) · [Revisión técnica, pruebas y mejoras pendientes](docs/REVISION.md)
 
 ---
 
@@ -51,7 +59,9 @@ créditos y experiencia para mejorar al conserje.
 El tono es de comedia absurda («Si algo arde, puede ayudar. Si algo se mueve y es verde, no lo moje»), pero el
 juego tiene sistemas reales: una simulación de necesidades para cada tripulante, emergencias encadenadas,
 herramientas con carga y desgaste, progresión persistente y un multijugador cooperativo online con voz.
-Todos los gráficos se generan por código: el repositorio no contiene ni una imagen del juego.
+La nave, los personajes y los efectos del turno se generan por código. La portada usa una ilustración en WebP.
+
+Las capturas de la presentación original documentan la interfaz anterior.
 
 | Menú principal | Multijugador cooperativo (2 conserjes en la misma nave) |
 |---|---|
@@ -74,7 +84,8 @@ Todos los gráficos se generan por código: el repositorio no contiene ni una im
   - *Absurdos*: el capitán organiza una fiesta, una tormenta espacial, la IA de la nave declara una mancha obra de arte, los altavoces mienten…
 - **Fauna que contraataca**: glorps, Rasgadores, babosas, ratas, insectos y aspiradoras rebeldes.
 - **Indicadores de la nave**: limpieza, integridad, energía, oxígeno, moral y contagio.
-- **Dos estilos gráficos**, a elegir en *Opciones → Estilo gráfico*: **bloques isométricos** (por defecto) o **pixel art 3/4** (clásico).
+- **Cuatro vistas** disponibles desde la portada y en Opciones. La primera partida utiliza **Cubierta 3D**. También puedes elegir **POV**, **bloques isométricos** o **pixel art clásico**. Se respeta la selección manual de partidas anteriores.
+- Las dos cámaras 3D necesitan WebGL 2. Si el navegador no puede iniciarlo, el turno se abre en la vista clásica. La opción de reducir efectos limita la resolución y desactiva las sombras dinámicas y la oscilación del casco.
 
 ### Las herramientas (teclas 1–8)
 | Tecla | Herramienta | Para qué sirve |
@@ -116,24 +127,27 @@ Todos los gráficos se generan por código: el repositorio no contiene ni una im
 | Acción | Teclado y ratón |
 |---|---|
 | Moverse / correr | `W` `A` `S` `D` / `Shift` |
-| Usar herramienta | Clic o `Espacio` |
+| Alternar Cubierta 3D y POV | `C` o menú de pausa |
+| Acercar y alejar en Cubierta 3D | Rueda del ratón |
+| Mirar en POV | Flechas o ratón tras hacer clic. `Esc` libera el cursor |
+| Usar herramienta | Clic o `Espacio`. En las vistas 2D, `Espacio` prioriza la interacción cercana |
 | Cambiar herramienta | `Q` o `1`–`8` |
 | Interactuar (mantener) | `E` |
 | Tareas · mapa · pausa | `Tab` · `M` · `Esc` |
 | Silenciar / hablar (multijugador) | `V` |
 
-En pantallas táctiles aparecen controles en pantalla (se pueden forzar en *Opciones*).
+En móvil puedes activar los controles táctiles desde *Opciones*. En POV, la palanca izquierda mueve al conserje, la derecha orienta el casco y **USAR** acciona la herramienta. El conserje limpia a la distancia propia de cada herramienta en el plano del suelo. Inclina la mirada para ver mejor el área de trabajo.
 
 ## 3. Stack tecnológico
 
 | Capa | Tecnología | Detalle |
 |---|---|---|
-| Lenguaje | **TypeScript 5.8** | Modo `strict`; unas 18.000 líneas en `src/` |
+| Lenguaje | **TypeScript 5.8** | Modo `strict` |
 | Motor del juego | **Phaser 3.90** | Escenas, entrada, cámara y render en canvas/WebGL |
 | Build | **Vite 6** | Servidor de desarrollo y bundle de producción en `dist/` |
-| Gráficos | **Generados por código** | Pixel art y bloques isométricos dibujados al arrancar (`src/gfx/`); no hay ficheros de imagen |
+| Gráficos | **Three.js r187** y Canvas | Modelado procedural, materiales e iluminación 3D en `src/gfx/deck/`. Pixel art y bloques isométricos en `src/gfx/` |
 | Sonido | **Web Audio API** | Efectos sintetizados en el navegador (`src/systems/AudioManager.ts`) |
-| Interfaz | HTML + CSS | Menús y HUD encima del canvas (`src/ui/`); fuentes *Press Start 2P* y *VT323* |
+| Interfaz | HTML + CSS | Menús y HUD en `src/ui/` con fuentes locales *Chakra Petch* y *Barlow* |
 | Tiempo real | **WebSocket (RFC 6455) propio** + sondeo HTTP largo | Salas del multijugador, sin librerías |
 | Voz | **WebRTC** | Audio directo entre navegadores; STUN público y TURN opcional |
 | Servidor | **Node.js ≥ 18 sin dependencias** | Solo módulos nativos: `http`, `fs`, `path`, `zlib`, `crypto` |
@@ -145,8 +159,8 @@ En pantallas táctiles aparecen controles en pantalla (se pueden forzar en *Opci
 
 ### El juego (`src/`)
 
-- `main.ts` crea el juego de Phaser con dos escenas: `BootScene` genera todas las texturas por código y `GameScene`
-  lleva la partida.
+- `main.ts` inicia Phaser. `BootScene` prepara las texturas base y `GameScene` dirige la partida.
+- `DeckView` lee el mapa y las entidades de la simulación. Dibuja la escena 3D en un lienzo adicional y traduce las coordenadas del puntero. Los cuatro modos comparten colisiones, tareas y estado de red.
 - La partida se reparte en **sistemas** independientes (`src/systems/`): limpieza, emergencias, contaminación,
   enfermedades, combate, jefes, iluminación, vista isométrica, misiones, evaluación, guardado, secretos, humor…
   Se comunican mediante un bus de eventos (`src/core/EventBus.ts`).
@@ -192,12 +206,12 @@ flowchart LR
 
 ## 5. Instalación y ejecución
 
-**Requisitos:** Node.js 18 o superior.
+Para desarrollar y probar se recomienda Node.js 22 o superior. El servidor de producción admite Node.js 18.
 
 ```bash
 git clone https://github.com/nastxp/mop-13-turno-de-noche.git
 cd mop-13-turno-de-noche
-npm install
+npm ci
 ```
 
 ### Desarrollo
@@ -222,7 +236,16 @@ npm run build        # compila en dist/
 npm run preview      # sirve dist/ en http://localhost:4173
 ```
 
-`gfx-preview.html` es un banco de pruebas gráfico para el desarrollo (no forma parte del juego compilado).
+`gfx-preview.html` permite examinar los gráficos clásicos durante el desarrollo. Las vistas 3D se prueban dentro del juego.
+
+### Pruebas automáticas
+
+```bash
+npx playwright install chromium
+npm test
+```
+
+También se puede indicar la ruta de un Chromium compatible mediante la variable de entorno `CHROMIUM_PATH`. El comando compila, levanta un servidor local temporal y comprueba la navegación, los datos de las misiones, el reloj, las cámaras, la limpieza, el guardado y el cooperativo. Las pruebas 3D utilizan WebGL 2 con SwiftShader.
 
 ### Versión de producción en local
 
@@ -252,12 +275,14 @@ mop-13-turno-de-noche/
 │   ├── scenes/            ← BootScene (genera las texturas) y GameScene (la partida)
 │   ├── entities/          ← conserje, tripulación y criaturas
 │   ├── systems/           ← limpieza, emergencias, combate, jefes, iluminación, vista isométrica, guardado…
-│   ├── gfx/               ← generación de gráficos por código (pixel art y bloques isométricos)
+│   ├── gfx/               ← vistas clásicas y motor 3D de Cubierta y POV en deck/
 │   ├── data/              ← salas, herramientas, residuos, tripulación, incidentes, misiones, mejoras y textos
 │   ├── net/               ← multijugador: conexión, sincronización y voz
 │   ├── ui/                ← interfaz HTML (menús, opciones, minimapa, controles táctiles) y estilos
 │   ├── world/             ← mapa de la nave y navegación
 │   └── core/              ← bus de eventos, aleatoriedad con semilla y utilidades
+├── tests/                 ← pruebas de navegador y generación de mundos
+├── docs/                  ← revisión técnica e imágenes de las cámaras
 ├── index.html             ← página del juego
 ├── gfx-preview.html       ← banco de pruebas gráfico (solo desarrollo)
 ├── vite.config.ts · tsconfig.json · package.json
@@ -293,7 +318,7 @@ Hostinger clona la rama `main`, compila y arranca el servidor Node.js. **No uses
 |---|---|
 | Preajuste del framework | Uno que ejecute un servidor Node.js (*Express.js* u *Otro*), no *Vite* |
 | Rama | `main` |
-| Versión de Node | 22.x (vale cualquiera ≥ 18) |
+| Versión de Node | 22.x |
 | Directorio raíz | `./` |
 | Comando de compilación | `npm run deploy:prepare` |
 | Archivo de entrada | `deploy/server.js` |

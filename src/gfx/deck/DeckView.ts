@@ -1,0 +1,271 @@
+import * as T from 'three';
+import type { GameScene } from '../../scenes/GameScene';
+import { saves } from '../../systems/SaveManager';
+import { hangar } from './surfaces';
+import { Parts, quarter } from './parts';
+import { buildDeck } from './ship';
+import { buildCast } from './crew';
+
+const clamp = T.MathUtils.clamp;
+const floor = new T.Plane(new T.Vector3(0, 1, 0), 0);
+
+/** Vista local. Las distancias de Three se miden en casillas, las de la simulación en píxeles. */
+export class DeckView {
+  private scene = new T.Scene();
+  private camera = new T.PerspectiveCamera(43, 1, 0.032, 64);
+  private parts = new Parts(this.scene);
+  private ray = new T.Raycaster();
+  private ndc = new T.Vector2();
+  private pos = new T.Vector3();
+  private env = hangar();
+  private sun = new T.DirectionalLight(0xfff0d7, 2);
+  private fill = new T.HemisphereLight(0xcbeaff, 0x597698, 0.6);
+  private rim = new T.PointLight(0x70daff, 7, 6);
+  private spill = new T.PointLight(0xff8a42, 4, 6);
+  private lamp = new T.SpotLight(0xf4fbff, 5, 8, 0.57, 0.72, 1.5);
+  private w = 0;
+  private h = 0;
+  private distance = 9;
+  private yaw = quarter;
+  private pitch = -0.245;
+  private controller = new AbortController();
+  private dirty = true;
+  private rooms = new Map<string, T.Box3>();
+  pov: boolean;
+
+  static open(world: GameScene): DeckView | null {
+    if (world.view !== 'deck' && world.view !== 'pov') return null;
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
+    if (!context) return null;
+    try {
+      const renderer = new T.WebGLRenderer({ canvas, context, antialias: true });
+      return new DeckView(world, renderer);
+    } catch (error) {
+      console.warn('WebGL 2 no se pudo iniciar', error);
+      context.getExtension('WEBGL_lose_context')?.loseContext();
+      return null;
+    }
+  }
+
+  private constructor(
+    private world: GameScene,
+    private renderer: T.WebGLRenderer,
+  ) {
+    this.pov = world.view === 'pov';
+    for (const r of world.map.rooms) {
+      this.rooms.set(r.id, new T.Box3(new T.Vector3(r.x - 1, -1, r.y - 1), new T.Vector3(r.x + r.w + 1, 4, r.y + r.h + 1)));
+    }
+    renderer.toneMapping = T.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.88;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = T.PCFShadowMap;
+    this.scene.environment = this.env;
+    this.scene.background = new T.Color(0x07121b);
+    this.scene.fog = new T.FogExp2(0x07121b, this.pov ? 0.114 : 0.036);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(1024, 1024);
+    Object.assign(this.sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 0.1, far: 28 });
+    this.sun.shadow.camera.updateProjectionMatrix();
+    this.sun.shadow.normalBias = 0.018;
+    this.sun.shadow.bias = -0.00015;
+    this.scene.add(this.sun, this.sun.target, this.fill, this.rim, this.spill, this.lamp, this.lamp.target);
+    const overlay = renderer.domElement;
+    overlay.id = 'deck-view';
+    overlay.setAttribute('aria-hidden', 'true');
+    const canvas = world.game.canvas;
+    canvas.after(overlay);
+    const { signal } = this.controller;
+    overlay.addEventListener('webglcontextlost', (event) => {
+      event.preventDefault();
+      this.unlock();
+      world.ui.pauseFromOutside();
+      world.ui.toast('Se ha interrumpido la vista 3D. Esperando a la tarjeta gráfica.');
+    }, { signal });
+    overlay.addEventListener('webglcontextrestored', () => {
+      this.dirty = true;
+      world.ui.toast('Vista 3D recuperada.');
+    }, { signal });
+    const live = () => world.started && !world.over && !world.ui.modal && !world.inputBlocked;
+    canvas.addEventListener(
+      'wheel',
+      (e) => {
+        if (!live() || this.pov) return;
+        this.distance = clamp(this.distance + Math.sign(e.deltaY) * 0.68, 5.6, 13);
+      },
+      { signal },
+    );
+    canvas.addEventListener(
+      'mousedown',
+      (e) => {
+        if (!live() || !this.pov || e.button !== 0 || document.pointerLockElement || !canvas.requestPointerLock) return;
+        // El arrastre y las teclas también funcionan en navegadores sin bloqueo de ratón.
+        try {
+          canvas.requestPointerLock()?.catch(() => {});
+        } catch {
+          /* sin permiso */
+        }
+      },
+      { signal },
+    );
+    document.addEventListener(
+      'mousemove',
+      (e) => {
+        if (!live() || !this.pov || (document.pointerLockElement !== canvas && !(e.buttons & 1))) return;
+        this.turn(e.movementX * 0.00265, -e.movementY * 0.00265);
+      },
+      { signal },
+    );
+    window.addEventListener('blur', () => this.unlock(), { signal });
+    document.body.classList.toggle('first-person', this.pov);
+    this.resize();
+  }
+
+  toggle() {
+    this.unlock();
+    this.pov = !this.pov;
+    const p = this.world.player;
+    this.yaw = this.world.t < 4 ? quarter : Math.atan2(p.aim.x, p.aim.y);
+    this.world.view = this.pov ? 'pov' : 'deck';
+    document.body.classList.toggle('first-person', this.pov);
+    this.resize();
+  }
+
+  private resize() {
+    this.w = Math.max(1, this.world.scale.width);
+    this.h = Math.max(1, this.world.scale.height);
+    (this.scene.fog as T.FogExp2).density = this.pov ? 0.114 : 0.036;
+    this.camera.aspect = this.w / this.h;
+    this.camera.fov = this.pov ? (this.w < this.h ? 82 : 72) : 43;
+    this.camera.updateProjectionMatrix();
+    const scale = Math.min(
+      devicePixelRatio || 1,
+      1.5,
+      Math.sqrt((saves.data.settings.reduceFx ? 820000 : 2200000) / (this.w * this.h)),
+    );
+    this.renderer.setPixelRatio(scale);
+    this.renderer.setSize(this.w, this.h, false);
+    this.dirty = true;
+  }
+
+  private unlock() {
+    if (document.pointerLockElement === this.world.game.canvas) document.exitPointerLock();
+    this.world.mouseDown = false;
+    this.world.touch.use = false;
+  }
+
+  private turn(yaw: number, pitch: number) {
+    this.yaw -= yaw;
+    this.pitch = clamp(this.pitch + pitch, -1.23, 0.93);
+  }
+
+  /** Dirección relativa a la cámara. Las flechas permiten girar sin capturar el ratón. */
+  firstPersonInput(dx: number, dy: number, dt: number) {
+    const { keys, touch, inputBlocked } = this.world;
+    if (!inputBlocked) {
+      const h = Number(keys.RIGHT.isDown) - Number(keys.LEFT.isDown) + (touch.aimActive ? touch.ax : 0);
+      const v = Number(keys.UP.isDown) - Number(keys.DOWN.isDown) - (touch.aimActive ? touch.ay : 0);
+      this.turn(h * dt * 2.35, v * dt * 1.52);
+    }
+    const x = Math.sin(this.yaw),
+      y = Math.cos(this.yaw);
+    return { dx: -y * dx - x * dy, dy: x * dx - y * dy, aim: { x, y } };
+  }
+
+  worldToScreen(x: number, y: number, height?: number) {
+    const p = this.pos.set(x / 16, height ?? 0, y / 16).project(this.camera);
+    if (!Number.isFinite(p.z) || p.z > 1 || p.z < -1) {
+      // Oculta rótulos detrás del casco. Las alertas necesitan una dirección en el borde.
+      if (height !== undefined) return { x: -2 * this.w, y: -2 * this.h };
+      const dx = x - this.world.player.x, dy = y - this.world.player.y;
+      const side = (-Math.cos(this.yaw) * dx + Math.sin(this.yaw) * dy) / (Math.hypot(dx, dy) || 1);
+      return { x: (0.5 + side) * this.w, y: 1.5 * this.h };
+    }
+    return { x: ((1 + p.x) * this.w) / 2, y: ((1 - p.y) * this.h) / 2 };
+  }
+
+  screenToWorld(px: number, py: number) {
+    this.ndc.set((2 * px) / this.w - 1, 1 - (2 * py) / this.h);
+    this.ray.setFromCamera(this.ndc, this.camera);
+    const p = this.ray.ray.intersectPlane(floor, this.pos);
+    return p ? { x: p.x * 16, y: p.z * 16 - 6 } : { x: this.world.player.x, y: this.world.player.y };
+  }
+
+  /** En primera persona una puerta cerrada oculta por completo la sala contigua. */
+  private visibleRooms(origin: string) {
+    if (!this.pov) return [];
+    const queue = [origin];
+    for (const id of queue) {
+      for (const d of this.world.map.doors) {
+        if (d.locked || (d.open === 0 && Number(d.sprites[0]?.frame.name || 0) === 0)) continue;
+        const next = d.a === id ? d.b : d.b === id ? d.a : null;
+        if (next && !queue.includes(next)) queue.push(next);
+      }
+    }
+    return queue.map((id) => this.rooms.get(id)!);
+  }
+
+  render() {
+    const w = this.world;
+    if (this.w !== w.scale.width || this.h !== w.scale.height) this.resize();
+    if (w.ui.modal && document.pointerLockElement === w.game.canvas) this.unlock();
+    if (!this.dirty && (!w.started || w.over || w.sys.isPaused())) return;
+    if (document.hidden || this.renderer.getContext().isContextLost()) return;
+    this.dirty = false;
+    const p = w.player,
+      x = p.x / 16,
+      z = p.y / 16,
+      t = w.t;
+    const h = p.floatOff / 16;
+    const fx = !saves.data.settings.reduceFx;
+    const cam = this.camera;
+    if (this.pov) {
+      const bob = fx ? Math.sin(p.animT * 11) * Math.min(0.022, Math.hypot(p.vx, p.vy) * 0.0004) : 0;
+      const eye = p.isDown ? 0.32 : 1.302 + h + bob;
+      cam.position.set(x, eye, z);
+      cam.lookAt(x + Math.sin(this.yaw), eye + Math.tan(this.pitch), z + Math.cos(this.yaw));
+    } else {
+      const d = this.distance * Math.max(1, Math.min(1.38, 0.84 / cam.aspect));
+      cam.position.set(x, d * 0.763, z + d * 0.647);
+      cam.lookAt(x, 0.52, z);
+    }
+    cam.updateMatrixWorld();
+    const room = w.map.roomAtPx(p.x, p.y) ?? 'pasillo';
+    const level = w.emerg.blackoutT > 0 ? 0.06 : w.ship.roomLight(room);
+    const power = level > 0.35;
+    const pulse = fx ? 0.83 + 0.17 * Math.sin(t * 5) : 1;
+    this.scene.environmentIntensity = 0.04 + 0.37 * level;
+    this.sun.position.set(x - 4, 9, z - 2.6);
+    this.sun.target.position.set(x, 0, z);
+    this.sun.intensity = 1.64 * level;
+    this.fill.intensity = 0.085 + level * 0.29;
+    this.rim.position.set(x + 1.24, 2.1, z - 1.42);
+    this.rim.intensity = power ? 10.3 * level : 2 * pulse;
+    this.rim.color.setHex(power ? 0x7ce9ff : 0xff2e1d);
+    this.spill.position.set(x - 2.66, 1.6, z + 0.7);
+    this.spill.intensity = power ? 6.4 : 1.6 * pulse;
+    this.lamp.position.set(x, 1.34 + h, z);
+    this.lamp.target.position.set(x + p.aim.x * 2.3, this.pov ? 1.34 + 2.3 * Math.tan(this.pitch) : 0, z + p.aim.y * 2.3);
+    this.lamp.intensity = power ? 4.6 : 14;
+    const span = this.pov ? 17 : Math.min(24, Math.ceil(this.distance * cam.aspect * 0.58) + 3);
+    const k = this.parts;
+    k.begin(cam, this.visibleRooms(room));
+    buildDeck(k, w.map, x, z, span, power, t, this.pov);
+    buildCast(k, w, x, z, span, this.pov, this.yaw);
+    k.finish();
+    this.sun.castShadow = fx;
+    this.renderer.render(this.scene, cam);
+  }
+
+  destroy() {
+    this.unlock();
+    this.controller.abort();
+    document.body.classList.remove('first-person');
+    this.renderer.domElement.remove();
+    this.parts.dispose();
+    this.sun.shadow.dispose();
+    this.env.dispose();
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+  }
+}

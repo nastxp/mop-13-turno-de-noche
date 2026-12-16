@@ -38,7 +38,9 @@ export function buildReport(w: GameScene, reason: EndReason): Report {
   const corpsesLeft = w.combat.corpses.length;
   let score = clean * 0.5 + Math.min(1, emergRatio) * 25 + w.ship.integrity * 0.15 + Math.min(10, s.crewRescued * 4) + s.tasksDone * 3 - s.playerCaused.length * 3 - injured * 5
     + s.bossesDefeated * 8 + Math.min(8, s.bodiesRecovered * 2) - corpsesLeft * 3 + Math.min(6, s.curedByPlayer * 2);
-  if (reason === 'quit') score -= 10;
+  const earlyDeparture = reason === 'quit' && w.cfg.duration !== null;
+  const untimedMode = w.cfg.mode === 'zen' ? 'limpieza zen' : 'turno infinito';
+  if (earlyDeparture) score -= 10;
   let grade: Grade = score >= 80 ? 'EXCELENTE' : score >= 65 ? 'ACEPTABLE' : score >= 50 ? 'MEJORABLE' : score >= 35 ? 'DEFICIENTE' : 'DESPEDIDO';
   if (reason === 'death' || reason === 'destroyed') grade = 'DESPEDIDO';
 
@@ -46,7 +48,7 @@ export function buildReport(w: GameScene, reason: EndReason): Report {
   const ledger: { label: string; amount: number }[] = [];
   const minutes = w.t / 60;
   if (w.cfg.duration) ledger.push({ label: reason === 'time' ? 'Salario del turno' : 'Salario proporcional', amount: Math.round(reason === 'time' ? 100 : 100 * Math.min(1, w.t / w.cfg.duration)) });
-  else ledger.push({ label: `Salario (${fmtTime(w.t)} de turno infinito)`, amount: Math.round(minutes * 14) });
+  else ledger.push({ label: `Salario (${fmtTime(w.t)} de ${untimedMode})`, amount: Math.round(minutes * 14) });
   ledger.push({ label: `Bonificación por limpieza (${clean} %)`, amount: Math.round(clean * 0.6) });
   if (s.emergenciesResolved) ledger.push({ label: `Emergencias resueltas ×${s.emergenciesResolved}`, amount: s.emergenciesResolved * 6 });
   if (s.crewRescued) ledger.push({ label: `Tripulantes reanimados ×${s.crewRescued}`, amount: s.crewRescued * 10 });
@@ -97,7 +99,7 @@ export function buildReport(w: GameScene, reason: EndReason): Report {
   if (s.deaths && reason === 'time' && !worst) however = `Sin embargo, lamentamos la pérdida de ${s.deathNames.slice(0, 2).join(' y ')}${s.deaths > 2 ? ' y otros' : ''}. Se le descontará el papeleo.`;
   if (reason === 'death') however = 'Sin embargo, ha fallecido en horario laboral, lo cual está expresamente prohibido.';
   if (reason === 'destroyed') however = 'Sin embargo, la nave ha quedado destruida. Esto afecta negativamente a su evaluación.';
-  if (reason === 'quit') however = 'Sin embargo, ha abandonado su puesto antes de tiempo.';
+  if (earlyDeparture) however = 'Sin embargo, ha abandonado su puesto antes de tiempo.';
   const corporate = `${sentence}. ${however} Evaluación: ${grade}.`;
 
   // ── insignias ──
@@ -126,7 +128,7 @@ export function buildReport(w: GameScene, reason: EndReason): Report {
   if (s.secretsFound) stats.push({ label: 'Secretos encontrados', value: `${s.secretsFound}`, cls: 'good' });
   if (s.falseAlarms) stats.push({ label: 'Falsas alarmas comprobadas', value: `${s.falseAlarms}` });
   const xp = Math.max(10, Math.round(score * 2));
-  const survived = w.cfg.duration ? (reason === 'time' ? 'Turno completado (06:00)' : `Turno interrumpido a los ${fmtTime(w.t)}`) : `Ha aguantado ${fmtTime(w.t)} en el turno infinito`;
+  const survived = w.cfg.duration ? (reason === 'time' ? 'Turno completado (06:00)' : `Turno interrumpido a los ${fmtTime(w.t)}`) : `${reason === 'quit' ? 'Salida registrada' : 'Turno interrumpido'} tras ${fmtTime(w.t)} de ${untimedMode}`;
   return {
     reason, mode: w.cfg.mode, night: w.cfg.night, seed: w.cfg.seed, grade, gradeLine: pick(GRADE_LINES[grade]), corporate, cleanPct: clean,
     stats, ledger, total, xp, badges, playerCaused: s.playerCaused.slice(0, 6), survived, story: s.story.slice(-6),

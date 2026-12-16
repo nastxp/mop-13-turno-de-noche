@@ -9,6 +9,13 @@ export const SHIFT_SECONDS = 480;
 export const SHIFT_START_HOUR = 22;
 export const SHIFT_HOURS = 8;
 
+/** Un mismo reloj para el HUD y las horas límite de las misiones. */
+export function shiftTime(elapsed: number, duration: number | null): string {
+  const minutes = SHIFT_START_HOUR * 60 + Math.floor(elapsed * SHIFT_HOURS * 60 / (duration ?? SHIFT_SECONDS));
+  const hh = Math.floor(minutes / 60) % 24;
+  return `${String(hh).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+}
+
 export const DEPTH = {
   floor: 0,
   floorProp: 0.5,

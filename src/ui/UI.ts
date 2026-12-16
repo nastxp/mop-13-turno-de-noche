@@ -1,3 +1,4 @@
+import { titleScreen } from './title';
 import { ICONS } from '../gfx/sprites';
 import { characterSheet, CHAR_FRAMES } from '../gfx/characters';
 import { WorldLabels } from './Labels';
@@ -78,6 +79,8 @@ export class UI {
   private overlay!: HTMLElement;
   private msgQueue: { text: string; sev: number }[] = [];
   private msgBusy = false;
+  private msgTimer = 0;
+  private typing = 0;
   private lastRoom = '';
   private tasksCollapsed = false;
   private flashEl!: HTMLElement;
@@ -96,7 +99,11 @@ export class UI {
     this.touch = new TouchControls(this.root, () => this.scene, { map: () => this.toggleMap(), pause: () => this.pauseFromOutside() });
     this.applySettings();
     // pausa automática al cambiar de pestaña o de ventana
-    const autoPause = () => { if (saves.data.settings.autoPause) this.pauseFromOutside(); };
+    const autoPause = () => {
+      if (!this.inGame() || this.modal) return;
+      if (saves.data.settings.autoPause && this.scene!.netRole === 'solo') this.pauseFromOutside();
+      else this.scene!.releaseInput();
+    };
     window.addEventListener('blur', autoPause);
     document.addEventListener('visibilitychange', () => { if (document.hidden) autoPause(); });
   }
@@ -108,8 +115,9 @@ export class UI {
     const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
     const on = s.touch === 'on' || (s.touch === 'auto' && coarse);
     this.touch?.setEnabled(on);
+    this.lastTasksKey = '';
     this.hud.classList.toggle('touchmode', on);
-    if (this.scene) this.touch?.setVisible(!this.hud.classList.contains('hidden'));
+    this.touch?.setVisible(!this.modal && !this.hud.classList.contains('hidden'));
   }
 
   private inGame() {
@@ -119,8 +127,6 @@ export class UI {
 
   pauseFromOutside() {
     if (!this.inGame() || this.modal) return;
-    // multijugador: cambiar de ventana no pausa (la nave es compartida); solo se sueltan los controles
-    if (this.scene!.netRole !== 'solo') { this.scene!.releaseInput(); return; }
     this.scene!.setPaused(true);
     this.showPause();
   }
@@ -233,7 +239,13 @@ export class UI {
     this.scene = scene;
     this.minimap.setMap(scene.map);
     this.pinned = null;
+    this.tasksCollapsed = this.alertsCollapsed = window.innerWidth < 680 || window.innerHeight < 530;
     this.lastRoom = '';
+    window.clearTimeout(this.msgTimer);
+    window.clearInterval(this.typing);
+    this.msgBusy = false;
+    this.$.msg.classList.add('idle');
+    this.toastsEl.replaceChildren();
     this.msgQueue = [];
     this.lastAlertsKey = '';
     this.lastTasksKey = '';
@@ -244,7 +256,7 @@ export class UI {
 
   showHud(on: boolean) {
     this.hud.classList.toggle('hidden', !on);
-    this.touch?.setVisible(on);
+    this.touch?.setVisible(on && !this.modal);
   }
 
   private bar(k: string, v: number) {
@@ -354,14 +366,14 @@ export class UI {
     const done = tasks.filter((t) => t.done).length;
     if (this.tasksCollapsed) {
       const next = tasks.find((t) => !t.done && !t.failed && t.kind !== 'survive');
-      el.innerHTML = `<h4>TAREAS ${done}/${tasks.length} <small>[TAB] VER</small></h4>${next ? `<div class="next">▸ ${esc(next.title)}</div>` : ''}`;
+      el.innerHTML = `<h4>TAREAS ${done}/${tasks.length} <small>${this.touch.enabled ? '＋' : '[TAB] VER'}</small></h4>${next ? `<div class="next">▸ ${esc(next.title)}</div>` : ''}`;
       return;
     }
     const rows = tasks.map((t) => {
       const pr = t.pct ? `${t.progress}/${t.target}%` : t.kind === 'survive' ? '' : `${t.progress}/${t.target}`;
       return `<div class="task ${t.done ? 'done' : ''} ${t.failed ? 'failed' : ''}"><div class="box"></div><div>${esc(t.title)}</div><div class="pr">${pr}</div></div>`;
     }).join('');
-    el.innerHTML = `<h4>TAREAS ${done}/${tasks.length} <small>[TAB] OCULTAR</small></h4>${rows}
+    el.innerHTML = `<h4>TAREAS ${done}/${tasks.length} <small>${this.touch.enabled ? '−' : '[TAB] OCULTAR'}</small></h4>${rows}
       <div class="tip">Favores: ${favors} · acércate a un tripulante y pulsa [E].</div>`;
   }
 
@@ -432,14 +444,15 @@ export class UI {
     box.classList.remove('idle');
     box.classList.toggle('sev3', m.sev >= 3);
     const txt = this.$.msgtxt;
+    txt.textContent = '';
     let i = 0;
-    clearInterval((txt as any)._iv);
-    (txt as any)._iv = setInterval(() => {
+    window.clearInterval(this.typing);
+    this.typing = window.setInterval(() => {
       i += 2;
       txt.textContent = m.text.slice(0, i);
-      if (i >= m.text.length) clearInterval((txt as any)._iv);
+      if (i >= m.text.length) window.clearInterval(this.typing);
     }, 22);
-    setTimeout(() => this.nextMsg(), Math.max(3800, m.text.length * 55));
+    this.msgTimer = window.setTimeout(() => this.nextMsg(), Math.max(3800, m.text.length * 55));
   }
 
   toast(text: string, ic = 'task') {
@@ -469,10 +482,12 @@ export class UI {
     const first = this.overlay.querySelector<HTMLElement>('button.primary, button');
     first?.focus({ preventScroll: true });
     this.touch?.setVisible(false);
+    this.hud.inert = true;
   }
 
   close() {
     this.modal = null;
+    this.hud.inert = false;
     this.overlay.innerHTML = '';
     this.bigMap = null;
     this.touch?.setVisible(!this.hud.classList.contains('hidden'));
@@ -485,9 +500,9 @@ export class UI {
   private volumeControls(): string {
     const s = saves.data.settings;
     return `<div class="vol">
-      <span>General</span><input type="range" min="0" max="1" step="0.05" value="${s.master}" data-vol="master">
-      <span>Música</span><input type="range" min="0" max="1" step="0.05" value="${s.music}" data-vol="music">
-      <span>Efectos</span><input type="range" min="0" max="1" step="0.05" value="${s.sfx}" data-vol="sfx">
+      <label for="master">General</label><input id="master" type="range" min="0" max="1" step="0.05" value="${s.master}" data-vol="master">
+      <label for="music">Música</label><input id="music" type="range" min="0" max="1" step="0.05" value="${s.music}" data-vol="music">
+      <label for="sfx">Efectos</label><input id="sfx" type="range" min="0" max="1" step="0.05" value="${s.sfx}" data-vol="sfx">
       <label class="chk"><input type="checkbox" data-k="reduce" ${s.reduceFx ? 'checked' : ''}> Reducir efectos visuales intensos (destellos, temblores)</label>
     </div>`;
   }
@@ -511,49 +526,63 @@ export class UI {
     return id ? MISSIONS[id].name : 'Turno de prueba';
   }
 
+  private seed = '';
+
   showMenu() {
-    const d = saves.data;
     this.showHud(false);
+    this.open('menu', titleScreen(this.nextNightName(), this.seed), false);
+    const camera = this.overlay.querySelector<HTMLSelectElement>('[data-k="camera"]')!;
+    camera.addEventListener('change', () => {
+      saves.data.settings.view = camera.value as typeof saves.data.settings.view;
+      saves.data.settings.viewSet = true;
+      saves.save();
+    });
+    const field = this.overlay.querySelector<HTMLInputElement>('[data-k="seed"]')!;
+    field.addEventListener('input', () => { this.seed = field.value.trim().toUpperCase(); });
+    this.on('[data-act="story"]', () => this.handlers.start('historia', this.seed));
+    this.on('[data-act="mp"]', () => (mp.session?.code ? this.showLobby() : this.showMultiplayer()));
+    this.on('[data-act="modes"]', () => this.showModes());
+    this.on('[data-act="profile"]', () => this.showProfile());
+    this.on('[data-act="options"]', () => this.showOptions(() => this.showMenu()));
+    this.on('[data-act="help"]', () => this.showHelp(() => this.showMenu()));
+  }
+
+  private showModes() {
+    const d = saves.data;
+    this.open('help', `<div class="card sub-menu"><h2>MÁS MODOS</h2>
+      <div class="menu-grid">
+        <button data-act="infinite">Turno infinito<small>Récord ${fmtTime(d.bestInfinite)}</small></button>
+        <button data-act="zen">Limpieza zen<small>Sin emergencias graves</small></button>
+        <button data-act="chaos">Modo caos<small>Todo, a la vez</small></button>
+        <button data-act="challenges">Desafíos<small>${d.missionsDone.filter((x) => x.startsWith('c_')).length}/${CHALLENGES.length} superados</small></button>
+      </div>
+      <div class="row-btns"><button data-act="back">Volver</button></div></div>`);
+    this.on('[data-act="infinite"]', () => this.handlers.start('infinito', this.seed));
+    this.on('[data-act="zen"]', () => this.handlers.start('zen', this.seed));
+    this.on('[data-act="chaos"]', () => this.handlers.start('caos', this.seed));
+    this.on('[data-act="challenges"]', () => this.showChallenges(this.seed));
+    this.on('[data-act="back"]', () => this.showMenu());
+  }
+
+  private showProfile() {
+    const d = saves.data;
     const specOk = d.level >= 5;
-    this.open('menu', `
-      <div class="card menu">
-        <div class="subtitle">USC DESASTRE · DEPARTAMENTO DE LIMPIEZA</div>
-        <div class="logo">MOP-13</div>
-        <div class="subtitle">TURNO DE NOCHE EN EL ESPACIO</div>
-        <div class="tagline">«Puedes salvar la galaxia, pero si no has fregado el comedor, no cobrarás las horas extra.»</div>
-        <div class="menu-grid">
-          <button class="primary wide" data-act="story">Historia · Noche ${d.night}<small>${esc(this.nextNightName())}</small></button>
-          <button class="wide mp-btn" data-act="mp">Multijugador cooperativo<small>${mp.session?.code ? `En la sala ${mp.session.code} · volver a la sala` : 'Hasta 4 conserjes en la misma nave compartiendo un código'}</small></button>
-          <button data-act="infinite">Turno infinito<small>Récord ${fmtTime(d.bestInfinite)}</small></button>
-          <button data-act="zen">Limpieza zen<small>Sin emergencias graves</small></button>
-          <button data-act="chaos">Modo caos<small>Todo, a la vez</small></button>
-          <button data-act="challenges">Desafíos<small>${d.missionsDone.filter((x) => x.startsWith('c_')).length}/${CHALLENGES.length} superados</small></button>
-          <button data-act="shop">Taquilla de mejoras<small>${d.credits} créditos</small></button>
-          <button data-act="wardrobe">Vestuario<small>Uniforme y gorro</small></button>
-          <button data-act="spec" ${specOk ? '' : 'disabled'}>Especialización<small>${specOk ? (d.spec ? SPECIALIZATIONS[d.spec].name : 'Sin elegir') : 'Nivel 5'}</small></button>
-          <button data-act="secrets">Archivo secreto<small>${this.secretCount()} hallazgos</small></button>
-          <button data-act="badges">Logros<small>${d.achievements.length}/${Object.keys(ACHIEVEMENTS).length}</small></button>
-          <button data-act="options">Opciones</button>
-          <button data-act="help">Cómo se juega</button>
-        </div>
-        <div class="seed-row"><span>Semilla de la nave</span><input data-k="seed" maxlength="12" placeholder="ALEATORIA" value=""></div>
-        <div class="profile">NIVEL <b>${d.level}</b> · XP <b>${d.xp}/${saves.xpForLevel(d.level)}</b> · TURNOS <b>${d.shifts}</b></div>
-        <div class="foot">${this.touch.enabled ? 'Joystick izquierdo: mover · Joystick derecho: apuntar y usar · E: interactuar' : 'WASD mover · Clic/Espacio usar · E interactuar · Q/1-8 herramientas · M mapa'}</div>
-      </div>`, false);
-    const seed = () => (this.overlay.querySelector<HTMLInputElement>('[data-k="seed"]')?.value ?? '').trim().toUpperCase();
-    this.on('[data-act="story"]', () => this.handlers.start('historia', seed()));
-    this.on('[data-act="infinite"]', () => this.handlers.start('infinito', seed()));
-    this.on('[data-act="zen"]', () => this.handlers.start('zen', seed()));
-    this.on('[data-act="chaos"]', () => this.handlers.start('caos', seed()));
-    this.on('[data-act="challenges"]', () => this.showChallenges(seed()));
+    this.open('help', `<div class="card sub-menu"><h2>MI CONSERJE</h2>
+      <p>Nivel ${d.level} · ${d.xp}/${saves.xpForLevel(d.level)} XP · ${d.shifts} turnos</p>
+      <div class="menu-grid">
+        <button data-act="shop">Taquilla de mejoras<small>${d.credits} créditos</small></button>
+        <button data-act="wardrobe">Vestuario<small>Uniforme y gorro</small></button>
+        <button data-act="spec" ${specOk ? '' : 'disabled'}>Especialización<small>${specOk ? (d.spec ? SPECIALIZATIONS[d.spec].name : 'Sin elegir') : 'Nivel 5'}</small></button>
+        <button data-act="secrets">Archivo secreto<small>${this.secretCount()} hallazgos</small></button>
+        <button data-act="badges">Logros<small>${d.achievements.length}/${Object.keys(ACHIEVEMENTS).length}</small></button>
+      </div>
+      <div class="row-btns"><button data-act="back">Volver</button></div></div>`);
     this.on('[data-act="shop"]', () => this.showShop());
     this.on('[data-act="wardrobe"]', () => this.showWardrobe());
     this.on('[data-act="spec"]', () => this.showSpecs());
     this.on('[data-act="secrets"]', () => this.showSecrets());
-    this.on('[data-act="options"]', () => this.showOptions(() => this.showMenu()));
-    this.on('[data-act="help"]', () => this.showHelp(() => this.showMenu()));
     this.on('[data-act="badges"]', () => this.showBadges());
-    this.on('[data-act="mp"]', () => (mp.session?.code ? this.showLobby() : this.showMultiplayer()));
+    this.on('[data-act="back"]', () => this.showMenu());
   }
 
   // ───────────────────────── multijugador ─────────────────────────
@@ -744,7 +773,7 @@ export class UI {
         <span class="n">${done.has(`c_${c.id}`) ? '✔ ' : ''}${esc(c.name)}</span><span class="d">${esc(c.desc)}</span>
         ${c.mission && MISSIONS[c.mission].boss ? '<span class="tag">JEFE</span>' : ''}</button>`).join('')}</div>
       <div class="row-btns"><button class="primary" data-act="back">Volver</button></div></div>`);
-    this.on('[data-act="back"]', () => this.showMenu());
+    this.on('[data-act="back"]', () => this.showModes());
     this.on('[data-ch]', (el) => this.handlers.start('desafio', seed, { challenge: el.dataset.ch }));
   }
 
@@ -779,7 +808,7 @@ export class UI {
       [0, 2 * CHAR_FRAMES, CHAR_FRAMES].forEach((f, i) => g.drawImage(sheet, f * fw, 0, fw, fw, i * 72 + 4, 4, 64, 64));
       this.on('[data-u]', (el) => { uniform = el.dataset.u!; render(); });
       this.on('[data-h]', (el) => { hat = el.dataset.h as HatStyle; render(); });
-      this.on('[data-act="back"]', () => this.showMenu());
+      this.on('[data-act="back"]', () => this.showProfile());
       this.on('[data-act="save"]', () => {
         d.look = { uniform, hat };
         saves.save();
@@ -799,7 +828,7 @@ export class UI {
       <div class="row-btns"><button class="primary" data-act="back">Volver</button>${d.spec ? '<button data-act="none">Sin especialización</button>' : ''}</div></div>`);
     this.on('[data-spec]', (el) => { d.spec = el.dataset.spec as SpecId; saves.save(); audio.sfx('coin'); this.showSpecs(); });
     this.on('[data-act="none"]', () => { d.spec = null; saves.save(); this.showSpecs(); });
-    this.on('[data-act="back"]', () => this.showMenu());
+    this.on('[data-act="back"]', () => this.showProfile());
   }
 
   showSecrets() {
@@ -817,7 +846,7 @@ export class UI {
       <h3>NOTAS BAJO LA SUCIEDAD (${s.notes.length}/${NOTES.length})</h3>${notes}
       <h3>MENSAJES DE CL-0R0 QUE NO DEBERÍAS HABER OÍDO (${s.conspiracy.length}/${CLORO.conspiracy.length})</h3>${consp}
       <div class="row-btns"><button class="primary" data-act="back">Volver</button></div></div>`);
-    this.on('[data-act="back"]', () => this.showMenu());
+    this.on('[data-act="back"]', () => this.showProfile());
   }
 
   showOptions(back: () => void) {
@@ -825,11 +854,14 @@ export class UI {
     this.open('help', `<div class="card options" style="max-width:560px"><h2>OPCIONES</h2>
       ${this.volumeControls()}
       <div class="vol">
-        <span>Tamaño de la interfaz</span><input type="range" min="0.8" max="1.4" step="0.05" value="${s.uiScale}" data-k="uiscale">
-        <span>Estilo gráfico</span><select data-k="viewsel">
+        <label for="uiscale">Tamaño de la interfaz</label><input id="uiscale" type="range" min="0.8" max="1.4" step="0.05" value="${s.uiScale}" data-k="uiscale">
+        <label for="viewsel">Estilo gráfico</label><select data-k="viewsel" id="viewsel">
+          <option value="deck" ${s.view === 'deck' ? 'selected' : ''}>Cubierta 3D</option>
+          <option value="pov" ${s.view === 'pov' ? 'selected' : ''}>POV · Primera persona</option>
           <option value="iso" ${s.view === 'iso' ? 'selected' : ''}>Bloques isométricos</option>
-          <option value="classic" ${s.view !== 'iso' ? 'selected' : ''}>Pixel art 3/4 (clásico)</option></select>
-        <span>Controles táctiles</span><select data-k="touchsel">
+          <option value="classic" ${s.view === 'classic' ? 'selected' : ''}>Pixel art 3/4 (clásico)</option></select>
+        <small class="view-note" data-k="viewnote" role="status"></small>
+        <label for="touchsel">Controles táctiles</label><select id="touchsel" data-k="touchsel">
           <option value="auto" ${s.touch === 'auto' ? 'selected' : ''}>Automático</option>
           <option value="on" ${s.touch === 'on' ? 'selected' : ''}>Siempre</option>
           <option value="off" ${s.touch === 'off' ? 'selected' : ''}>Nunca</option></select>
@@ -843,18 +875,27 @@ export class UI {
     ts.addEventListener('change', () => { s.touch = ts.value as 'auto' | 'on' | 'off'; saves.save(); this.applySettings(); });
     const vs = this.overlay.querySelector<HTMLSelectElement>('[data-k="viewsel"]')!;
     vs.addEventListener('change', () => {
-      s.view = vs.value === 'iso' ? 'iso' : 'classic';
+      s.view = vs.value === 'iso' || vs.value === 'classic' || vs.value === 'pov' ? vs.value : 'deck';
       s.viewSet = true;
       saves.save();
       // se aplica al reiniciar la escena (en partida, al empezar el siguiente turno)
-      if (!this.scene || !this.scene.started || this.scene.cfg.mode === 'attract') this.handlers.toMenu();
-      else this.toast('El estilo gráfico se aplicará en el próximo turno', 'task');
+      if (this.inGame()) {
+        this.overlay.querySelector<HTMLElement>('[data-k="viewnote"]')!.textContent = 'El estilo se aplicará en el próximo turno.';
+      }
     });
     const ap = this.overlay.querySelector<HTMLInputElement>('[data-k="autopause"]')!;
     ap.addEventListener('change', () => { s.autoPause = ap.checked; saves.save(); });
     this.on('[data-act="back"]', back);
     this.on('[data-act="reset"]', (el) => {
-      if (el.dataset.confirm) { saves.reset(); this.applySettings(); this.handlers.toMenu(); return; }
+      if (el.dataset.confirm) {
+        saves.reset();
+        this.seed = '';
+        this.applySettings();
+        const { master, music, sfx } = saves.data.settings;
+        audio.setVolumes({ master, music, sfx });
+        this.handlers.toMenu();
+        return;
+      }
       el.dataset.confirm = '1';
       el.textContent = '¿Seguro? Pulsa otra vez para borrarlo todo';
     });
@@ -865,7 +906,7 @@ export class UI {
     this.open('help', `<div class="card"><h2>LOGROS</h2>
       ${Object.entries(ACHIEVEMENTS).map(([id, a]) => `<p style="opacity:${got.has(id) ? 1 : 0.45}">${got.has(id) ? '🏆' : '·'} <b>${esc(a.name)}</b> — ${esc(a.desc)}</p>`).join('')}
       <div class="row-btns"><button class="primary" data-act="back">Volver</button></div></div>`);
-    this.on('[data-act="back"]', () => this.showMenu());
+    this.on('[data-act="back"]', () => this.showProfile());
   }
 
   showHelp(back: () => void) {
@@ -876,6 +917,7 @@ export class UI {
         <li><kbd>WASD</kbd>/<kbd>FLECHAS</kbd> moverse · <kbd>SHIFT</kbd> correr (gasta resistencia y resbalas más)</li>
         <li><kbd>CLIC IZQ.</kbd> o <kbd>ESPACIO</kbd> usar herramienta (apunta con el ratón)</li>
         <li><kbd>E</kbd> mantener para interactuar: reparar, desatascar, reanimar, recoger cuerpos, vaciar papeleras, bloquear puertas…</li>
+        <li><kbd>C</kbd> alterna Cubierta 3D y POV. En 3D, usa la rueda para acercar la cámara. En POV, gira con las flechas o haz clic para mirar con el ratón. Esc libera el cursor.</li>
         <li><kbd>Q</kbd> / <kbd>1</kbd>–<kbd>8</kbd> cambiar herramienta · <kbd>TAB</kbd> tareas · <kbd>M</kbd> mapa · <kbd>ESC</kbd> pausa</li>
         <li>En móvil: joystick izquierdo para moverte, derecho para apuntar y usar, botón <kbd>E</kbd> para interactuar.</li>
       </ul>
@@ -900,7 +942,7 @@ export class UI {
     this.on('[data-act="back"]', back);
   }
 
-  showShop() {
+  showShop(back: () => void = () => this.showProfile()) {
     const d = saves.data;
     const render = () => {
       this.open('shop', `<div class="card shop"><h2>TAQUILLA DE MEJORAS</h2>
@@ -915,7 +957,7 @@ export class UI {
             <button data-buy="${u.id}" ${max || locked || d.credits < cost ? 'disabled' : ''}>${max ? 'MÁXIMO' : `${cost} CR`}</button></div>`;
         }).join('')}
         <div class="row-btns"><button class="primary" data-act="back">Volver</button></div></div>`);
-      this.on('[data-act="back"]', () => this.showMenu());
+      this.on('[data-act="back"]', back);
       this.on('[data-buy]', (el) => {
         const u = UPGRADES.find((x) => x.id === el.dataset.buy)!;
         const lv = d.upgrades[u.id] ?? 0;
@@ -938,13 +980,21 @@ export class UI {
         <p><b>Tareas asignadas:</b></p>
         <ul>${tasks.map((t) => `<li>${esc(t.title)}</li>`).join('')}</ul>
       </div>
+      ${this.scene?.deck ? `<p class="camera-tip">${this.scene.deck.pov
+        ? this.touch.enabled ? 'POV · Palanca derecha para mirar y botón USAR para limpiar.' : 'POV · Clic para capturar el ratón. Gira con el ratón o con las flechas. Esc libera el cursor.'
+        : 'Cubierta 3D · Rueda del ratón para acercar o alejar la cámara.'} Cambia la cámara con C o desde la pausa.</p>`
+        : ['deck', 'pov'].includes(saves.data.settings.view) ? '<p class="camera-tip">No hay WebGL 2 disponible. Este turno se mostrará en la vista clásica.</p>' : ''}
       <div class="controls">
-        <div><kbd>WASD</kbd> moverse · <kbd>SHIFT</kbd> correr</div>
+        ${this.touch.enabled ? `<div>Palanca izquierda para moverte</div>
+        <div>${this.scene?.deck?.pov ? 'Palanca derecha para mirar' : 'Palanca derecha para apuntar y usar'}</div>
+        <div>Mantén <kbd>E</kbd> para interactuar</div>
+        <div>Pulsa <kbd>⟳</kbd> para cambiar de herramienta</div>` :
+        `<div><kbd>WASD</kbd> moverse · <kbd>SHIFT</kbd> correr</div>
         <div><kbd>CLIC</kbd>/<kbd>ESPACIO</kbd> usar herramienta</div>
         <div><kbd>E</kbd> (mantener) interactuar</div>
         <div><kbd>Q</kbd> <kbd>1</kbd>–<kbd>8</kbd> herramienta</div>
         <div><kbd>TAB</kbd> tareas · <kbd>M</kbd> mapa</div>
-        <div><kbd>ESC</kbd> pausa</div>
+        <div><kbd>ESC</kbd> pausa</div>`}
       </div>
       <div class="row-btns"><button class="primary" data-act="go">Fichar y empezar el turno</button></div></div>`);
     this.on('[data-act="go"]', () => { this.close(); onStart(); });
@@ -962,12 +1012,14 @@ export class UI {
       <div class="row-btns">
         <button class="primary" data-act="resume">Continuar</button>
         <button data-act="help">Controles</button>
+        ${sc.deck ? `<button data-act="camera">${sc.deck.pov ? 'Cubierta 3D' : 'Primera persona'}</button>` : ''}
         <button data-act="options">Opciones</button>
         ${guest ? '' : '<button data-act="restart">Reiniciar turno</button>'}
         <button data-act="quit">${guest ? 'Salir de la sala' : sc.cfg.duration ? 'Abandonar el turno' : 'Fichar la salida'}</button>
       </div></div>`);
     this.bindVolume();
     this.bindVoice();
+    this.on('[data-act="camera"]', () => { sc.deck?.toggle(); this.close(); sc.setPaused(false); });
     this.on('[data-act="resume"]', () => { this.close(); sc.setPaused(false); });
     this.on('[data-act="help"]', () => this.showHelp(() => this.showPause()));
     this.on('[data-act="options"]', () => this.showOptions(() => this.showPause()));
@@ -1061,15 +1113,20 @@ export class UI {
     this.on('[data-act="next"]', onNext);
     this.on('[data-act="retry"]', onRetry);
     this.on('[data-act="menu"]', onMenu);
-    this.on('[data-act="shop"]', () => this.showShop());
+    this.on('[data-act="shop"]', () => this.showShop(() => this.showEvaluation(r, levelUps, onNext, onRetry, onMenu, opts)));
   }
 
   private onKey(e: KeyboardEvent) {
     const sc = this.scene;
     const inGame = this.inGame();
-    if (e.key === 'Tab') {
+    if (e.code === 'KeyC' && inGame && !this.modal && !e.repeat) sc?.deck?.toggle();
+    if (e.key === 'Tab' && inGame && !this.modal) {
       e.preventDefault();
-      if (inGame && !this.modal) this.toggleTasks();
+      this.toggleTasks();
+      return;
+    }
+    if (this.modal && !inGame && e.key === 'Escape') {
+      this.overlay.querySelector<HTMLButtonElement>('[data-act="back"]')?.click();
       return;
     }
     if (e.key === 'Escape') {

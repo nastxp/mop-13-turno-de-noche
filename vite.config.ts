@@ -10,6 +10,14 @@ export default defineConfig(({ mode }) => ({
   build: {
     target: 'es2020',
     chunkSizeWarningLimit: 2000,
+    rollupOptions: mode === 'artifact' ? {} : {
+      output: {
+        manualChunks(id) {
+          if (id.includes('/node_modules/three/')) return 'three';
+          if (id.includes('/node_modules/phaser/')) return 'phaser';
+        },
+      },
+    },
     assetsInlineLimit: 0,
     outDir: mode === 'artifact' ? 'dist-artifact' : 'dist',
   },
