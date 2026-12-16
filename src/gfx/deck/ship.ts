@@ -16,7 +16,7 @@ const decks: Record<RoomId, number> = {
 };
 
 function bulkhead(k: Parts, x: number, z: number, front: boolean, lamp: boolean, power: boolean, pov: boolean) {
-  const y = front ? 0.21 : pov ? 2.44 : 1.67;
+  const y = front ? 0.076 : pov ? 2.44 : 1.67;
   k.part('box', 'alloy', dark, x, y / 2, z, 1, y, 0.94);
   k.part('bevel', 'alloy', steel, x, y, z, 0.99, 0.08, 0.92);
   k.part('box', 'paint', rubber, x, y + 0.05, z, 0.9, 0.03, 0.62);
@@ -24,36 +24,61 @@ function bulkhead(k: Parts, x: number, z: number, front: boolean, lamp: boolean,
     k.part('box', 'alloy', steel, x, y + 0.07, z + 0.21 * s, 0.95, 0.055, 0.07);
     k.part('box', 'alloy', dark, x + 0.33 * s, y + 0.07, z, 0.066, 0.055, 0.76);
   }
-  if (front) return;
-  if (pov) {
-    for (const s of [-1, 1]) {
-      k.part('bevel', 'alloy', steel, x, 1.14, z + s * 0.47, 0.93, 2.1, 0.105);
-      k.part('bevel', 'panel', 0x5d7781, x, 1.2, z + s * 0.51, 0.8, 1.75, 0.093);
-      k.part('plane', 'panel-code', 0xffffff, x + 0.14, 1.29, z + s * 0.564, 0.28, 0.2, 1, 0, s === 1 ? 0 : Math.PI);
-      k.part('box', 'alloy', steel, x, 1.537, z + s * 0.56, 0.76, 0.023, 0.023);
-      k.part('box', 'paint', rubber, x, 0.31, z + s * 0.57, 0.91, 0.12, 0.038);
-      for (let i = 0; i < 6; i++) k.part('box', 'alloy', rubber, x, 0.5 + i * 0.046, z + s * 0.57, 0.49, 0.024, 0.021);
-      k.part('box', 'alloy', steel, x, 1.81, z + s * 0.576, 0.96, 0.175, 0.1);
-      k.part('box', 'light', power ? cyan : red, x, 0.18, z + s * 0.56, 0.82, 0.039, 0.08);
-      k.part('drum', 'alloy', 0x855536, x, 2.07, z + s * 0.54, 0.131, 1, 0.131, 0, 0, quarter);
-      k.part('bevel', 'alloy', steel, x + s * 0.47, 1.21, z, 0.116, 2.34, 0.86);
-      k.part('box', 'paint', dark, x + s * 0.54, 1.21, z, 0.088, 1.86, 0.59);
-      if (lamp) k.part('box', 'light', power ? cyan : red, x, 1.814, z + s * 0.637, 0.68, 0.056, 0.03);
-    }
+  const n = Math.floor(x) + Math.floor(z) * 3;
+  const maintenance = n % 5 === 1 || n % 7 === 2;
+  const metal = n % 4 === 0 ? 0x829198 : 0xb7bdbe;
+  const light = power ? 0xd4faff : red;
+  if (!pov) {
+    k.part('plane', maintenance ? 'service' : 'panel', 0x909eac, x, y + 0.094, z, 0.82, 0.59, 1, -quarter);
+    if (n % 4 === 1) k.part('plane', 'stripe', 0xefe9d4, x, y + 0.099, z - 0.22, 0.76, 0.048, 1, -quarter);
   }
-  k.part('bevel', 'panel', 0x798894, x, 0.84, z + 0.47, 0.94, 1.22, 0.13);
-  k.part('bevel', 'panel', 0x536477, x, 0.81, z + 0.52, 0.74, 0.85, 0.065);
-  k.part('box', 'alloy', rubber, x, 0.25, z + 0.51, 0.99, 0.18, 0.18);
-  k.part('box', 'alloy', trim, x - 0.47, 0.86, z + 0.53, 0.085, 1.56, 0.23);
-  k.part('box', 'paint', dark, x - 0.47, 0.79, z + 0.628, 0.063, 0.87, 0.06);
-  for (let i = 0; i < 4; i++) k.part('box', 'alloy', dark, x, 0.6 + i * 0.063, z + 0.56, 0.54, 0.031, 0.044);
-  k.part('drum', 'alloy', steel, x, 1.46, z + 0.5, 0.105, 1, 0.105, 0, 0, quarter);
-  k.part('drum', 'alloy', 0xc6773f, x, 1.57, z + 0.49, 0.073, 1, 0.073, 0, 0, quarter);
-  if (lamp) {
-    k.part('bevel', 'alloy', rubber, x, 1.3, z + 0.57, 0.86, 0.21, 0.23);
-    k.part('box', 'light', power ? 0xeaffff : red, x, 1.29, z + 0.7, 0.69, 0.07, 0.07);
-    k.halo(power ? 0x408ba9 : 0x9c210c, x, 1.29, z + 0.75, 2, 0.8);
-    k.part('plane', 'glow', power ? 0x1d4358 : 0x401108, x, 0.025, z + 1.1, 1.8, 2, 1, -quarter);
+  if (front) return;
+  for (const s of pov ? [-1, 1] : [1]) {
+    const rot = s > 0 ? 0 : Math.PI;
+    const h = pov ? 1.79 : 1.04;
+    const side = (distance: number) => z + s * distance;
+    k.part('bevel', 'alloy', steel, x, 0.3 + h * 0.5, side(0.476), 0.954, h + 0.12, 0.104);
+    k.part('bevel', 'gasket', rubber, x, 0.3 + h * 0.5, side(0.531), 0.902, h, 0.052);
+    k.part(
+      'plane',
+      maintenance ? 'service' : 'panel',
+      maintenance ? 0xefeae5 : metal,
+      x,
+      0.3 + h * 0.5,
+      side(0.56),
+      0.856,
+      h - 0.052,
+      1,
+      0,
+      rot,
+    );
+    k.part('box', 'alloy', rubber, x, 0.216, side(0.55), 0.986, 0.156, 0.125);
+    k.part('box', 'alloy', trim, x - 0.478, 0.15 + h * 0.52, side(0.532), 0.056, h + 0.34, 0.142);
+    k.part('box', 'gasket', dark, x - 0.478, 0.15 + h * 0.5, side(0.611), 0.033, h * 0.74, 0.048);
+    k.part('box', 'light', power ? 0x81d0ed : red, x, 0.187, side(0.615), 0.689, 0.021, 0.015);
+    k.part('plane', 'glow', power ? 0x144265 : 0x651504, x, 0.019, side(0.76), 1.3, 1, 1, -quarter);
+    if (!maintenance && n % 3 !== 0) {
+      k.part('plane', 'panel-code', 0xe8edee, x + 0.166, 0.32 + h * 0.658, side(0.569), 0.231, 0.154, 1, 0, rot);
+    }
+    const rail = pov ? 2.16 : 1.43;
+    for (const j of [0, 1]) {
+      const r = rail + j * 0.105;
+      k.rod(j === 1 ? 0xc48755 : steel, j ? 0.069 : 0.113, x - 0.5, r, side(0.521), x + 0.5, r, side(0.521));
+      k.rod(rubber, j ? 0.086 : 0.133, x - 0.375, r, side(0.521), x - 0.327, r, side(0.521), 'gasket');
+    }
+    if (lamp) {
+      const ly = pov ? 1.942 : 1.302;
+      k.part('bevel', 'alloy', rubber, x, ly, side(0.551), 0.924, 0.156, 0.193);
+      k.part('box', 'light', light, x, ly, side(0.658), 0.732, 0.064, 0.046);
+      k.part('plane', 'glow', power ? 0x6199b6 : 0xb53913, x, ly, side(0.707), 1.8, 0.758, 1, 0, rot);
+      k.part('plane', 'glow', power ? 0x42778f : 0x64200f, x, 0.016, side(1.13), 2.02, 2.4, 1, -quarter);
+      for (const i of [-1, 1]) k.part('box', 'alloy', dark, x + i * 0.302, ly, side(0.691), 0.017, 0.12, 0.028);
+    }
+    if (pov) {
+      k.part('bevel', 'alloy', steel, x + s * 0.47, 1.21, z, 0.116, 2.34, 0.86);
+      k.part('plane', 'panel', metal, x + s * 0.535, 1.16, z, 0.82, 1.79, 1, 0, s * quarter);
+      k.part('box', 'light', light, x + s * 0.55, 0.184, z, 0.038, 0.023, 0.55);
+    }
   }
 }
 
@@ -74,17 +99,29 @@ export function buildDeck(
       if (tile === Tile.Void) continue;
       const X = x + 0.5,
         Z = z + 0.5;
+      if (!k.inView(X, 1.21, Z, 1.95)) continue;
       if (tile === Tile.Wall) {
         const front = !pov && Z > pz && (map.isFloorish(x, z - 1) || Math.abs(px - X) < 1.2);
         bulkhead(k, X, Z, front, x % 3 === 0, power, pov);
         continue;
       }
       const room = map.roomAt[map.idx(x, z)] ?? 'pasillo';
-      k.part('plane', 'deck', decks[room], X, 0, Z, 1, 1, 1, -quarter);
+      const rot = ((x * 13 + z * 3) % 4) * quarter;
+      k.part('plane', 'deck', decks[room], X, 0, Z, 1, 1, 1, -quarter, rot);
+      if (z === 13 && x % 11 === 5) {
+        k.part('plane', 'stencil', 0xe9ebdb, X, 0.009, Z, 0.825, 0.741, 1, -quarter, -quarter);
+        for (const side of [-1, 1])
+          k.part('plane', 'paint', 0xb7a586, X + side * 0.388, 0.009, Z, 0.03, 0.68, 1, -quarter);
+      }
+      if (map.tile(x - 1, z) === Tile.Wall) k.shade(X - 0.51, Z, 1.11, 2.04);
+      if (map.tile(x + 1, z) === Tile.Wall) k.shade(X + 0.51, Z, 1.11, 2.04);
+      if (map.tile(x, z + 1) === Tile.Wall) k.shade(X, Z + 0.49, 1.98, 1.04);
       if (pov) {
-        k.part('plane', 'deck', 0x475765, X, 2.46, Z, 1, 1, 1, quarter);
+        k.part('plane', (x + 2 * z) % 5 === 0 ? 'service' : 'panel', 0x758594, X, 2.46, Z, 1, 1, 1, quarter);
         if (z % 3 === 1 && x % 2 === 0) {
           k.part('bevel', 'alloy', rubber, X, 2.406, Z, 0.96, 0.1, 0.52);
+          k.part('plane', 'glow', power ? 0x52667c : 0x661703, X, 2.311, Z, 2.12, 1.22, 1, quarter);
+          k.part('plane', 'glow', power ? 0x263e50 : 0x4c0d0a, X, 0.023, Z, 2, 2.4, 1, -quarter);
           for (const s of [-1, 1])
             k.part('box', 'light', power ? 0xeaffff : 0x9e2915, X, 2.35, Z + s * 0.121, 0.82, 0.04, 0.092);
         }
@@ -96,7 +133,33 @@ export function buildDeck(
             k.part('box', 'alloy', dark, X, 2.05, Z + edge * 0.29, 0.16, 0.21, 0.63, -edge * 0.72);
             k.part('box', 'alloy', dark, X, 1.2, Z + edge * 0.48, 0.18, 2.23, 0.17);
             k.part('box', 'light', power ? amber : red, X, 1.45, Z + edge * 0.382, 0.072, 0.63, 0.03);
-            k.part('box', 'light', power ? amber : red, X, 1.45, Z + edge * 0.412, 0.2, 0.6, 0.015);
+            k.part(
+              'plane',
+              'glow',
+              power ? 0xf78a24 : 0xa91410,
+              X,
+              1.45,
+              Z + edge * 0.35,
+              0.46,
+              1.46,
+              1,
+              0,
+              edge === 1 ? Math.PI : 0,
+            );
+            k.part(
+              'plane',
+              'stripe',
+              0xd1beb1,
+              X,
+              0.677,
+              Z + edge * 0.384,
+              0.139,
+              0.29,
+              1,
+              0,
+              edge === 1 ? Math.PI : 0,
+            );
+            k.part('plane', 'glow', power ? 0x924707 : 0x8e1210, X, 0.022, Z + edge * 0.28, 0.89, 2.14, 1, -quarter);
           }
         }
         if (x % 4 === 0) k.part('drum', 'alloy', steel, X + 0.445, 2.32, Z, 0.11, 1, 0.11, quarter);
@@ -121,12 +184,12 @@ export function buildDeck(
       z = d.tiles[0].ty + 0.5;
     if (!near(x, z)) continue;
     const front = !pov && horizontal && z > pz;
-    const height = front ? 0.26 : pov ? 2.19 : 1.55;
+    const height = front ? 0.148 : pov ? 2.19 : 1.55;
     const lamp = d.locked ? red : cyan;
     k.origin(x, 0, z, horizontal ? 0 : quarter);
     k.part('plane', 'stripe', 0xffffff, 0, 0.012, 0.42, width, 0.145, 1, -quarter);
     k.part('plane', 'stripe', 0xffffff, 0, 0.012, -0.42, width, 0.145, 1, -quarter);
-    const open = d.locked ? 0 : Math.max(d.open, Number(d.sprites[0]?.frame.name || 0) / 3);
+    const open = k.animation.door(d, d.locked ? 0 : d.open || Number(d.sprites[0]?.frame.name || 0) / 3);
     for (const s of [-1, 1]) {
       const dx = s * width * (0.25 + 0.46 * open);
       k.part('bevel', 'alloy', steel, s * width * 0.5, height / 2, 0, 0.15, height, 0.8);
@@ -135,6 +198,47 @@ export function buildDeck(
       k.part('bevel', 'alloy', dark, dx, height / 2, 0, width * 0.49, height, 0.4);
       k.part('bevel', 'paint', 0x819199, dx, height / 2, 0.205, width * 0.42, height * 0.76, 0.12);
       k.part('box', 'light', lamp, dx - s * width * 0.21, height * 0.5, 0.27, 0.024, height * 0.64, 0.034);
+      for (const face of pov ? [-1, 1] : [1]) {
+        k.part(
+          'plane',
+          'panel',
+          0x95afb9,
+          dx,
+          height * 0.51,
+          0.274 * face,
+          width * 0.386,
+          height * 0.721,
+          1,
+          0,
+          face > 0 ? 0 : Math.PI,
+        );
+        k.part(
+          'plane',
+          'stripe',
+          0xe9d196,
+          dx,
+          height * 0.37,
+          0.28 * face,
+          width * 0.387,
+          0.073,
+          1,
+          0,
+          face > 0 ? 0 : Math.PI,
+        );
+        k.part(
+          'plane',
+          'glow',
+          d.locked ? 0xa71800 : 0x146077,
+          dx - s * width * 0.21,
+          height * 0.5,
+          face * 0.31,
+          0.37,
+          height,
+          1,
+          0,
+          face > 0 ? 0 : Math.PI,
+        );
+      }
       k.part('box', 'light', lamp, dx, height, 0.01, width * 0.4, 0.014, 0.028);
     }
     if (horizontal) {
@@ -167,11 +271,11 @@ export function buildDeck(
   for (const p of map.props) {
     const x = p.tx + p.w / 2,
       z = p.ty + p.h / 2;
-    if (!near(x, z)) continue;
+    if (!near(x, z) || !k.inView(x, 0.8, z, 1.2 + Math.max(p.w, p.h) * 0.7)) continue;
     k.origin(x, 0, z);
     if (p.blocks) k.shade(0, 0, p.w + 1, p.h + 0.95);
     // Recorte de los muebles delante del conserje.
-    const cut = !pov && z > pz && z - pz < p.h * 0.5 + 1 && Math.abs(x - px) < p.w * 0.5 + 0.32;
+    const cut = !pov && z > pz && z - pz < p.h * 0.5 + 1.86 && Math.abs(x - px) < p.w * 0.5 + 0.61;
     if (cut) k.part('bevel', 'alloy', steel, 0, 0.085, 0, p.w - 0.05, 0.17, p.h - 0.05);
     else equipment(k, p, power, t);
   }
@@ -184,7 +288,8 @@ function equipment(k: Parts, p: Prop, power: boolean, t: number) {
   const c = power && !p.state.broken ? cyan : red;
   const box = (color: number, y: number, h: number, fw = w, fd = d, x = 0, z = 0, mat = 'paint') =>
     k.part('bevel', mat, color, x, y, z, fw, h, fd);
-  const drum = (color: number, y: number, h: number, r: number, mat = 'alloy') => k.part('drum', mat, color, 0, y, 0, r, h, r);
+  const drum = (color: number, y: number, h: number, r: number, mat = 'alloy') =>
+    k.part('drum', mat, color, 0, y, 0, r, h, r);
   const screen = (x: number, y: number, z: number, width: number, h: number) => {
     box(rubber, y, h + 0.09, width + 0.09, 0.12, x, z, 'alloy');
     k.part('plane', 'screen', c, x, y, z + 0.066, width, h, 1);
@@ -205,8 +310,16 @@ function equipment(k: Parts, p: Prop, power: boolean, t: number) {
       } else if (p.kind === 'counter') {
         for (let i = 0; i < 4; i++) k.part('drum', 'alloy', rubber, i - 1.5, 0.72, 0, 0.61, 0.038, 0.61);
       } else if (p.kind === 'bench') {
-        for (let i = 0; i < 7; i++)
-          k.part('drum', 'glass', i % 2 ? 0xa9dfe9 : 0xf5984a, i * 0.27 - 0.8, 0.92, -0.1, 0.18, 0.4, 0.18);
+        box(dark, 0.735, 0.053, w * 0.77, 0.36, 0, -0.1, 'alloy');
+        for (let i = 0; i < 7; i++) {
+          const x = i * 0.251 - 0.749,
+            h = 0.19 + (i % 3) * 0.07;
+          k.part('drum', 'glass', i % 2 ? 0xa9dfe9 : 0xf5984a, x, 0.762 + h * 0.5, -0.1, 0.139, h, 0.139);
+          k.part('drum', 'paint', trim, x, 0.763 + h, -0.1, 0.11, 0.053, 0.11);
+          k.part('drum', 'light', i % 2 ? cyan : amber, x, 0.86, -0.1, 0.141, 0.02, 0.141);
+        }
+        screen(w * 0.32, 1.017, -0.29, 0.385, 0.369);
+        k.part('plane', 'service', trim, 0, 0.343, d * 0.388, w * 0.78, 0.48, 1);
       } else {
         for (let i = 0; i < p.w; i++) {
           const x = i - (p.w - 1) / 2;
@@ -319,10 +432,31 @@ function equipment(k: Parts, p: Prop, power: boolean, t: number) {
       else {
         screen(service ? -0.38 : 0, 1, 0.416, service ? 0.72 : 0.51, 0.46);
         if (service) {
+          k.part('plane', 'service', 0xededed, -0.383, 0.465, 0.39, 0.69, 0.36, 1);
+          k.part('plane', 'panel', 0xffc460, -w / 2 - 0.003, 0.85, 0, 0.626, 1.09, 1, 0, -quarter);
+          k.part('plane', 'service', trim, w / 2 + 0.003, 0.85, 0, 0.626, 1.09, 1, 0, quarter);
+          box(rubber, 0.71, 0.864, 0.72, 0.035, 0.44, 0.372, 'gasket');
+          for (const s of [-1, 1]) {
+            box(steel, 0.803, 1.23, 0.081, 0.099, s * (w / 2 - 0.053), 0.388, 'alloy');
+            box(c, 0.797, 0.787, 0.018, 0.02, s * (w / 2 - 0.053), 0.448, 'light');
+            box(rubber, 1.35, 0.16, 0.223, 0.118, s * (w / 2 - 0.109), 0.369, 'gasket');
+            for (const h of [0.31, 1.365])
+              k.part('drum', 'alloy', trim, s * (w / 2 - 0.093), h, 0.448, 0.05, 0.023, 0.05, quarter);
+          }
+          box(dark, 1.405, 0.093, w - 0.36, 0.19, 0, 0.406, 'alloy');
+          box(c, 1.407, 0.029, w - 0.473, 0.037, 0, 0.505, 'light');
+          k.halo(power ? 0x427580 : 0x6c2a15, 0, 1.389, 0.546, 1.96, 0.483);
+          k.part('plane', 'glow', power ? 0x327695 : 0x531516, -0.38, 0.011, 0.681, 1.31, 1.22, 1, -quarter);
           k.part('plane', 'MOP  /  13', 0xffffff, 0.49, 1.18, 0.37, 0.71, 0.196, 1);
           for (let i = 0; i < 3; i++)
             k.rod(i === 1 ? amber : steel, 0.082, 0.23 + i * 0.23, 0.26, 0.47, 0.23 + i * 0.23, 0.96, 0.47);
-          k.part('plane', 'stripe', 0xffffff, 0, h + 0.179, 0, w - 0.12, 0.36, 1, -quarter);
+          for (let i = 0; i < 3; i++) {
+            const x = 0.23 + i * 0.23;
+            for (const y of [0.34, 0.842]) k.rod(trim, 0.099, x, y, 0.47, x, y + 0.061, 0.47);
+            k.rod(i === 1 ? amber : cyan, 0.087, x, 0.66, 0.47, x, 0.73, 0.47, 'light');
+          }
+          k.part('plane', 'panel', 0xdad7c0, 0, h + 0.179, 0, w - 0.08, 0.7, 1, -quarter);
+          k.part('plane', 'stripe', 0xebbf8d, 0, h + 0.185, 0.258, w - 0.12, 0.114, 1, -quarter);
         }
       }
     }

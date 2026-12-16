@@ -1,3 +1,4 @@
+import { blend, predictionTime } from '../core/motion';
 import Phaser from 'phaser';
 import { MAP_W, TILE } from '../config';
 import { bus } from '../core/EventBus';
@@ -28,7 +29,7 @@ import type { RoomId, ShiftConfig, ToolId } from '../types';
 
 type GO = any;
 const SNAP_DT = 1 / 12;
-const SKIP_SFX = new Set(['step', 'squelch', 'click']);
+const SKIP_SFX = new Set(['step', 'squelch', 'click', 'door']);
 const FX_NAMES = ['sparkle', 'splash', 'sparks', 'smoke', 'steamPuff', 'vomit', 'confetti', 'crumbs', 'debris', 'zap', 'foamPuff', 'gasPuff', 'dust', 'muzzle', 'iceBurst', 'explosion', 'drip', 'gasStream', 'suck'];
 const FX_CAP: Record<string, number> = { gasStream: 4, suck: 3, splash: 8, sparks: 8, smoke: 6 };
 
@@ -108,9 +109,9 @@ export class HostSync {
         return w.netLocal(() => orig.apply(fx, args));
       };
     }
-    this.hook(audio, 'sfx', (orig) => (name: string) => {
+    this.hook(audio, 'sfx', (orig) => (name: string, pan?: number, gain?: number) => {
       if (!SKIP_SFX.has(name)) this.push({ e: 'sfx', n: name, o: w.fxOwner || undefined });
-      return orig(name);
+      return orig(name, pan, gain);
     });
     this.hook(ui, 'message', (orig) => (text: string, sev = 1) => { this.push({ e: 'msg', t: text, s: sev }); return orig(text, sev); });
     this.hook(ui, 'toast', (orig) => (text: string, ic = 'task') => { this.push({ e: 'toast', t: text, i: ic }); return orig(text, ic); });
@@ -311,6 +312,8 @@ export class HostSync {
       th: rooms.map((r, i) => (w.emerg.roomThreat(r.id) > 0 ? i : -1)).filter((i) => i >= 0),
       li,
       bo: r1(Math.max(0, w.emerg.blackoutT)),
+      sound: [r2(Math.min(1, w.emerg.threatLoad() / 4 + (w.bosses.active ? 0.4 : 0))), w.emerg.partyT > 0 ? 1 : 0],
+      door: w.map.doors.map((d) => r2(d.open)),
     };
   }
 
@@ -552,7 +555,17 @@ export class ClientSync {
     const fx = String(wd.fx ?? '');
     w.map.fixtures.forEach((f, i) => { const v = Number(fx[i] ?? 0); f.broken = !!(v & 1); f.leaking = !!(v & 2); });
     const dl = String(wd.dl ?? '');
-    w.map.doors.forEach((d, i) => { d.locked = dl[i] === '1'; });
+    w.map.doors.forEach((d, i) => {
+      d.locked = dl[i] === '1';
+      const open = wd.door?.[i];
+      if (typeof open !== 'number') return;
+      if (w.started && !d.open && open > 0) w.doorSoundAt(d);
+      d.open = open;
+    });
+    if (wd.sound && !w.over) {
+      audio.setIntensity(wd.sound[0]);
+      audio.party = !!wd.sound[1];
+    }
     this.threat = new Set((wd.th as number[]).map((i) => rooms[i]?.id).filter(Boolean) as RoomId[]);
     const li = wd.li as number[];
     const out: { x: number; y: number; r: number; s: number }[] = [];
@@ -663,12 +676,12 @@ export class ClientSync {
     const now = performance.now() / 1000;
     for (const m of this.objs.values()) {
       if (!m.at || m.stable) continue;
-      const age = now - m.at;
-      const px = age < 0.12 ? m.tx + m.vx * age : m.tx;
-      const py = age < 0.12 ? m.ty + m.vy * age : m.ty;
+      const age = predictionTime(now - m.at);
+      const px = m.tx + m.vx * age;
+      const py = m.ty + m.vy * age;
       const go = m.go;
       if (Math.abs(px - go.x) < 0.05 && Math.abs(py - go.y) < 0.05) continue;
-      const k = Math.min(1, dt * 18);
+      const k = blend(22, dt);
       go.setPosition(go.x + (px - go.x) * k, go.y + (py - go.y) * k);
     }
     for (const r of this.replicas.values()) r.replicaTick(dt);
@@ -731,6 +744,7 @@ export class ClientSync {
     w.over = true;
     w.cleaning.stopLoops();
     audio.stopLoops();
+    audio.stopMusic();
     const d = saves.data;
     d.credits = Math.max(0, d.credits + report.total);
     d.shifts++;

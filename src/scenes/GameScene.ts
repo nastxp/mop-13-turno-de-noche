@@ -1205,6 +1205,7 @@ export class GameScene extends Phaser.Scene {
       if (p) this.releaseInput();
       return;
     }
+    audio.pause(p);
     if (p) {
       this.releaseInput();
       this.cleaning.stopLoops();
@@ -1299,7 +1300,7 @@ export class GameScene extends Phaser.Scene {
     this.netLocal(() => this.lighting?.update(dt));
     this.updateNameLabels();
     this.hostSync?.tick(dt);
-    audio.setIntensity(Math.min(1, this.emerg.threatLoad() / 4 + (this.bosses.active ? 0.4 : 0)));
+    if (!this.attract && this.hudT <= dt) this.updateSound();
 
     if (!this.attract) {
       this.hudT -= dt;
@@ -1321,6 +1322,40 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  /** Cada jugador oye los incidentes desde la posición de su propio conserje. */
+  private updateSound() {
+    const p = this.player, room = this.map.roomAtPx(p.x, p.y) ?? 'pasillo';
+    const pov = !!this.deck?.pov;
+    audio.environment(room, pov, this.emerg.blackoutT > 0 ? 0 : this.ship.power / 100);
+    if (!this.clientSync) audio.setIntensity(this.emerg.threatLoad() / 4 + (this.bosses.active ? 0.4 : 0));
+    const loudness = (x: number, y: number) => 1 / (1 + Math.hypot(x - p.x, y - p.y) / 56);
+    let fire = 0, leak = 0, firePan = 0, leakPan = 0;
+    for (const f of this.emerg.fires.values()) {
+      const x = f.tx * TILE + 8, y = f.ty * TILE + 8;
+      const v = loudness(x, y);
+      if (v > fire) { fire = v; firePan = this.panAt(x, y); }
+    }
+    for (const b of this.emerg.breaches) if (!b.sealed) {
+      const v = loudness(b.x, b.y);
+      if (v > leak) { leak = v; leakPan = this.panAt(b.x, b.y); }
+    }
+    audio.loop('fire', fire, firePan);
+    audio.loop('leak', leak, leakPan);
+  }
+
+  private panAt(x: number, y: number) {
+    const p = this.player, dx = x - p.x, dy = y - p.y;
+    const side = this.deck?.pov ? -dx * p.aim.y + dy * p.aim.x : dx;
+    return 0.82 * side / Math.max(32, Math.hypot(dx, dy));
+  }
+
+  doorSoundAt(door: Door) {
+    const a = door.tiles[0], b = door.tiles[door.tiles.length - 1];
+    const x = (a.tx + b.tx + 1) * TILE / 2, y = (a.ty + b.ty + 1) * TILE / 2;
+    const dist = Math.hypot(this.player.x - x, this.player.y - y);
+    if (dist < 120) audio.sfx('door', this.panAt(x, y), 1 / (1 + dist / 65));
+  }
+
   /** INVITADO: su conserje se mueve aquí; el resto llega del anfitrión */
   private updateClient(dt: number) {
     const cs = this.clientSync!;
@@ -1338,6 +1373,7 @@ export class GameScene extends Phaser.Scene {
     this.lighting?.update(dt);
     this.updateNameLabels();
     if (this.started && !this.over) {
+      if (this.hudT <= dt) this.updateSound();
       this.hudT -= dt;
       if (this.hudT <= 0) { this.hudT = 0.12; ui.updateHud(this.hudState()); }
       if (!this.tasksFolded && this.t > 18) { this.tasksFolded = true; ui.setTasksCollapsed(true); }
@@ -1370,7 +1406,7 @@ export class GameScene extends Phaser.Scene {
       const near = !d.locked && actors.some((a) => !a.hidden && Math.abs(a.x - cx) < 26 && Math.abs(a.y - cy) < 26 && (!(a instanceof Player) || a.active));
       const prev = d.open;
       d.open = Math.max(0, Math.min(1, d.open + (near ? 5 : -3) * dt));
-      if (prev === 0 && d.open > 0 && Math.hypot(this.player.x - cx, this.player.y - cy) < 120) audio.sfx('door');
+      if (prev === 0 && d.open > 0) this.doorSoundAt(d);
       const f = Math.round(d.open * 3);
       for (const s of d.sprites) s.setFrame(f);
     }
@@ -1495,8 +1531,7 @@ export class GameScene extends Phaser.Scene {
     this.stats.timeSurvived = Math.max(1, this.t);
     this.cleaning.stopLoops();
     audio.stopLoops();
-    audio.setIntensity(0);
-    audio.party = false;
+    audio.stopMusic();
     const report = buildReport(this, reason);
     this.hostSync?.endShift(report);
     const d = saves.data;
@@ -1552,6 +1587,7 @@ export class GameScene extends Phaser.Scene {
     this.traps = [];
     this.bots = [];
     audio.stopLoops();
+    audio.stopMusic();
     ui.labels.clear();
     bus.clear();
   }

@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { Rng } from '../../core/Rng';
+import { hullMaterials } from './materials';
 
 /** Texturas locales. El generador gráfico nunca consume la semilla de la partida. */
 function painted(size: number, draw: (ctx: CanvasRenderingContext2D) => void, color = true) {
@@ -12,63 +12,33 @@ function painted(size: number, draw: (ctx: CanvasRenderingContext2D) => void, co
   return t;
 }
 
-function steel(relief: boolean) {
-  const rng = new Rng(133);
-  return painted(
-    512,
-    (g) => {
-      const rect = (color: string, x: number, y: number, w: number, h: number, r = 0) => {
-        g.fillStyle = color;
-        g.beginPath();
-        g.roundRect(x, y, w, h, r);
-        g.fill();
-      };
-      rect('#13161b', 0, 0, 512, 512);
-      rect('#686f72', 3, 3, 506, 506, 15);
-      rect('#eaf3f7', 5, 5, 502, 499, 14);
-      rect('#a5a9ae', 7, 7, 498, 496, 13);
-      rect('#86898e', 19, 19, 474, 474, 34);
-      rect('#b3b5b8', 21, 21, 470, 470, 32);
-      for (let i = 0; i < 4; i++) {
-        g.translate(512, 0);
-        g.rotate(Math.PI / 2);
-        rect('#565b60', 37, 37, 17, 17, 8);
-        rect('#d2d7dd', 39, 39, 13, 13, 6);
-        rect('#191e25', 42, 42, 7, 7, 3);
-        rect('#505860', 218, 9, 76, 8, 4);
-        rect('#131821', 226, 10, 60, 4);
-        rect('#c2c6c8', 94, 29, 100, 2);
-        if (i % 2) for (let j = 0; j < 5; j++) rect('#494f55', 227 + j * 13, 40, 8, 35, 3);
-      }
-      for (let i = 0; i < 180; i++) {
-        const px = rng.range(0, 512),
-          py = rng.range(0, 512);
-        const smear = g.createRadialGradient(px, py, 0, px, py, rng.range(9, 124));
-        smear.addColorStop(0, '#1d242917');
-        smear.addColorStop(1, '#11172200');
-        g.fillStyle = smear;
-        g.fillRect(0, 0, 512, 512);
-      }
-      for (let i = 0; i < 3800; i++) {
-        rect(rng.chance(0.5) ? '#1119250a' : '#ffffff10', rng.int(0, 512), rng.int(0, 512), rng.int(1, 174), 1);
-      }
-      for (let i = 0; i < 180; i++) {
-        const x = rng.next() * 512,
-          y = rng.next() * 512;
-        g.strokeStyle = rng.chance(0.5) ? '#11192540' : '#ffffff55';
-        g.beginPath();
-        g.moveTo(x, y);
-        g.lineTo(x + rng.range(-28, 28), y + rng.range(-28, 28));
-        g.stroke();
-      }
-    },
-    !relief,
-  );
-}
-
 /** Paneles de mantenimiento, avisos de seguridad y pantallas de diagnóstico. */
 function markings(label: string) {
   return painted(512, (g) => {
+    if (label === 'patch' || label === 'stencil') {
+      const patch = label === 'patch';
+      if (patch) {
+        g.fillStyle = '#142027';
+        g.fillRect(0, 0, 512, 512);
+        g.strokeStyle = '#ffd375';
+        g.lineWidth = 12;
+        g.strokeRect(16, 16, 480, 480);
+        g.font = 'bold 117px "Chakra Petch",sans-serif';
+        g.fillStyle = '#ffbf4a';
+        g.textAlign = 'center';
+        g.fillText('MOP', 256, 150);
+      }
+      g.fillStyle = patch ? '#f5f7df' : '#dad7c1';
+      g.font = patch ? 'bold 325px "Chakra Petch",sans-serif' : 'bold 446px "Chakra Petch",sans-serif';
+      g.textAlign = 'center';
+      g.fillText('13', 256, patch ? 443 : 416, 422);
+      if (!patch) {
+        g.clearRect(352, 0, 14, 512);
+        g.clearRect(0, 230, 512, 8);
+        for (let i = 0; i < 2000; i++) g.clearRect((i * i * 13.172) % 512, (i * 353.638) % 512, (i % 7) + 1, 2);
+      }
+      return;
+    }
     if (label === 'panel-code') {
       g.fillStyle = '#192329';
       g.fillRect(0, 0, 512, 512);
@@ -166,21 +136,28 @@ export function hangar() {
 
 export function surfaces() {
   const halo = radial();
+  const hull = hullMaterials();
   const materials: Record<string, T.Material> = {
-    panel: new T.MeshStandardMaterial({ map: steel(false), roughness: 0.42, metalness: 0.55 }),
-    deck: new T.MeshStandardMaterial({
-      map: steel(false),
-      bumpMap: steel(true),
-      bumpScale: 0.055,
-      roughness: 0.32,
-      metalness: 0.69,
-    }),
-    alloy: new T.MeshStandardMaterial({ metalness: 0.72, roughness: 0.31 }),
-    paint: new T.MeshStandardMaterial({ metalness: 0.36, roughness: 0.44 }),
-    suit: new T.MeshStandardMaterial({ roughnessMap: steel(true), roughness: 0.92, metalness: 0.18 }),
+    ...hull.materials,
+    gasket: new T.MeshStandardMaterial({ roughness: 0.79, metalness: 0.09 }),
+    visor: new T.MeshStandardMaterial({ metalness: 0.94, roughness: 0.107, envMapIntensity: 2.12 }),
     glass: new T.MeshStandardMaterial({ metalness: 0.88, roughness: 0.13 }),
+    water: new T.MeshStandardMaterial({
+      roughness: 0.083,
+      metalness: 0.61,
+      transparent: true,
+      opacity: 0.43,
+      depthWrite: false,
+    }),
     wet: new T.MeshStandardMaterial({ metalness: 0.32, roughness: 0.18 }),
     light: new T.MeshBasicMaterial({ toneMapped: false }),
+    stencil: new T.MeshStandardMaterial({
+      map: markings('stencil'),
+      roughness: 0.73,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.67,
+    }),
     stripe: new T.MeshStandardMaterial({ map: markings('stripe'), roughness: 0.54, metalness: 0.21 }),
     shadow: new T.MeshBasicMaterial({ map: halo, transparent: true, opacity: 0.94, depthWrite: false }),
     glow: new T.MeshBasicMaterial({
@@ -192,6 +169,7 @@ export function surfaces() {
     }),
   };
   return {
+    refresh: hull.refresh,
     material(key: string) {
       return (materials[key] ??= new T.MeshBasicMaterial({ map: markings(key), toneMapped: false }));
     },
