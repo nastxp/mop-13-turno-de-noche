@@ -25,7 +25,7 @@ En **Vista** elige **Cubierta 3D** para ver al conserje desde arriba o **POV · 
 |---|---|
 | ![Conserje junto a su estación de limpieza](docs/img/cubierta.webp) | ![Vista del pasillo desde el casco](docs/img/pov.webp) |
 
-Vistas exportadas del motor con la semilla `ORBITA`, la interfaz oculta y el encuadre ajustado para comparar las cámaras. [Ver el laboratorio](docs/img/laboratorio.webp) · [Revisión técnica, pruebas y mejoras pendientes](docs/REVISION.md)
+Vistas exportadas del motor con la semilla `ORBITA`, la interfaz oculta y el encuadre ajustado para comparar las cámaras. [Ver el laboratorio](docs/img/laboratorio.webp) · [Tripulación reunida para comparar los trajes](docs/img/equipo.webp) · [Revisión técnica, pruebas y mejoras pendientes](docs/REVISION.md)
 
 ---
 
@@ -59,7 +59,7 @@ créditos y experiencia para mejorar al conserje.
 El tono es de comedia absurda («Si algo arde, puede ayudar. Si algo se mueve y es verde, no lo moje»), pero el
 juego tiene sistemas reales: una simulación de necesidades para cada tripulante, emergencias encadenadas,
 herramientas con carga y desgaste, progresión persistente y un multijugador cooperativo online con voz.
-La nave, los personajes y los efectos del turno se generan por código. La portada usa una ilustración en WebP.
+Los modelos de la nave, los personajes y sus animaciones se generan por código. Las dos cámaras 3D usan un atlas local de texturas de metal y tejido en `src/gfx/deck/hull.webp`. La portada usa una ilustración independiente en WebP.
 
 Las capturas de la presentación original documentan la interfaz anterior.
 
@@ -85,7 +85,9 @@ Las capturas de la presentación original documentan la interfaz anterior.
 - **Fauna que contraataca**: glorps, Rasgadores, babosas, ratas, insectos y aspiradoras rebeldes.
 - **Indicadores de la nave**: limpieza, integridad, energía, oxígeno, moral y contagio.
 - **Cuatro vistas** disponibles desde la portada y en Opciones. La primera partida utiliza **Cubierta 3D**. También puedes elegir **POV**, **bloques isométricos** o **pixel art clásico**. Se respeta la selección manual de partidas anteriores.
-- Las dos cámaras 3D necesitan WebGL 2. Si el navegador no puede iniciarlo, el turno se abre en la vista clásica. La opción de reducir efectos limita la resolución y desactiva las sombras dinámicas y la oscilación del casco.
+- Las dos cámaras 3D necesitan WebGL 2. Si el navegador no puede iniciarlo, el turno se abre en la vista clásica. La resolución interna se adapta al tiempo de dibujo. Reducir efectos limita la resolución y desactiva las sombras dinámicas y la oscilación del casco.
+- **Movimiento** con aceleración y frenada progresivas. La palanca táctil regula la velocidad y los pasos siguen la distancia recorrida. El giro del casco con flechas o palanca también tiene aceleración. El ratón mantiene el giro directo.
+- **Sonido** con pasos en seco y en mojado, puertas, ventilación y maquinaria. Usa auriculares para localizar las brechas y los incendios. El tema original *Último relevo* cambia de ritmo durante las emergencias y la fiesta del capitán.
 
 ### Las herramientas (teclas 1–8)
 | Tecla | Herramienta | Para qué sirve |
@@ -146,7 +148,7 @@ En móvil puedes activar los controles táctiles desde *Opciones*. En POV, la pa
 | Motor del juego | **Phaser 3.90** | Escenas, entrada, cámara y render en canvas/WebGL |
 | Build | **Vite 6** | Servidor de desarrollo y bundle de producción en `dist/` |
 | Gráficos | **Three.js r187** y Canvas | Modelado procedural, materiales e iluminación 3D en `src/gfx/deck/`. Pixel art y bloques isométricos en `src/gfx/` |
-| Sonido | **Web Audio API** | Efectos sintetizados en el navegador (`src/systems/AudioManager.ts`) |
+| Sonido | **Web Audio API** | Mezcla estéreo en `src/systems/AudioManager.ts`, música y efectos en `src/systems/audio/` |
 | Interfaz | HTML + CSS | Menús y HUD en `src/ui/` con fuentes locales *Chakra Petch* y *Barlow* |
 | Tiempo real | **WebSocket (RFC 6455) propio** + sondeo HTTP largo | Salas del multijugador, sin librerías |
 | Voz | **WebRTC** | Audio directo entre navegadores; STUN público y TURN opcional |
@@ -245,7 +247,7 @@ npx playwright install chromium
 npm test
 ```
 
-También se puede indicar la ruta de un Chromium compatible mediante la variable de entorno `CHROMIUM_PATH`. El comando compila, levanta un servidor local temporal y comprueba la navegación, los datos de las misiones, el reloj, las cámaras, la limpieza, el guardado y el cooperativo. Las pruebas 3D utilizan WebGL 2 con SwiftShader.
+También se puede indicar la ruta de un Chromium compatible mediante la variable de entorno `CHROMIUM_PATH`. El comando compila, levanta un servidor local temporal y comprueba la navegación, los datos de las misiones, el reloj, las cámaras, la limpieza, la respuesta de los controles, el audio estéreo, el guardado y el cooperativo. Las pruebas 3D utilizan WebGL 2 con SwiftShader.
 
 ### Versión de producción en local
 

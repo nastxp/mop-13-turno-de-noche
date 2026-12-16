@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { blend, integrateAxis, stickStrength } from '../../core/motion';
 import type { GameScene } from '../../scenes/GameScene';
 import { saves } from '../../systems/SaveManager';
 import { hangar } from './surfaces';
@@ -25,7 +26,17 @@ export class DeckView {
   private lamp = new T.SpotLight(0xf4fbff, 5, 8, 0.57, 0.72, 1.5);
   private w = 0;
   private h = 0;
-  private distance = 9;
+  private distance = 7.72;
+  private zoomTarget = this.distance;
+  private follow = new T.Vector2();
+  private turnH = 0;
+  private turnV = 0;
+  private fpsClock = 0;
+  private frameCost = 16;
+  private quality = 1;
+  private bounce = new T.PointLight(0xff7a34, 3.8, 6);
+  private ceiling = new T.PointLight(0xbcdeff, 5, 6.6);
+  private lightLevel = 1;
   private yaw = quarter;
   private pitch = -0.245;
   private controller = new AbortController();
@@ -54,10 +65,13 @@ export class DeckView {
   ) {
     this.pov = world.view === 'pov';
     for (const r of world.map.rooms) {
-      this.rooms.set(r.id, new T.Box3(new T.Vector3(r.x - 1, -1, r.y - 1), new T.Vector3(r.x + r.w + 1, 4, r.y + r.h + 1)));
+      this.rooms.set(
+        r.id,
+        new T.Box3(new T.Vector3(r.x - 1, -1, r.y - 1), new T.Vector3(r.x + r.w + 1, 4, r.y + r.h + 1)),
+      );
     }
     renderer.toneMapping = T.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.88;
+    renderer.toneMappingExposure = 1.02;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = T.PCFShadowMap;
     this.scene.environment = this.env;
@@ -69,29 +83,47 @@ export class DeckView {
     this.sun.shadow.camera.updateProjectionMatrix();
     this.sun.shadow.normalBias = 0.018;
     this.sun.shadow.bias = -0.00015;
-    this.scene.add(this.sun, this.sun.target, this.fill, this.rim, this.spill, this.lamp, this.lamp.target);
+    this.scene.add(
+      this.bounce,
+      this.ceiling,
+      this.sun,
+      this.sun.target,
+      this.fill,
+      this.rim,
+      this.spill,
+      this.lamp,
+      this.lamp.target,
+    );
     const overlay = renderer.domElement;
     overlay.id = 'deck-view';
     overlay.setAttribute('aria-hidden', 'true');
     const canvas = world.game.canvas;
     canvas.after(overlay);
     const { signal } = this.controller;
-    overlay.addEventListener('webglcontextlost', (event) => {
-      event.preventDefault();
-      this.unlock();
-      world.ui.pauseFromOutside();
-      world.ui.toast('Se ha interrumpido la vista 3D. Esperando a la tarjeta gráfica.');
-    }, { signal });
-    overlay.addEventListener('webglcontextrestored', () => {
-      this.dirty = true;
-      world.ui.toast('Vista 3D recuperada.');
-    }, { signal });
+    overlay.addEventListener(
+      'webglcontextlost',
+      (event) => {
+        event.preventDefault();
+        this.unlock();
+        world.ui.pauseFromOutside();
+        world.ui.toast('Se ha interrumpido la vista 3D. Esperando a la tarjeta gráfica.');
+      },
+      { signal },
+    );
+    overlay.addEventListener(
+      'webglcontextrestored',
+      () => {
+        this.dirty = true;
+        world.ui.toast('Vista 3D recuperada.');
+      },
+      { signal },
+    );
     const live = () => world.started && !world.over && !world.ui.modal && !world.inputBlocked;
     canvas.addEventListener(
       'wheel',
       (e) => {
         if (!live() || this.pov) return;
-        this.distance = clamp(this.distance + Math.sign(e.deltaY) * 0.68, 5.6, 13);
+        this.zoomTarget = clamp(this.zoomTarget + Math.sign(e.deltaY) * 0.6, 4.65, 13);
       },
       { signal },
     );
@@ -124,6 +156,8 @@ export class DeckView {
   toggle() {
     this.unlock();
     this.pov = !this.pov;
+    this.turnH = this.turnV = 0;
+    this.follow.set(this.world.player.x / 16, this.world.player.y / 16);
     const p = this.world.player;
     this.yaw = this.world.t < 4 ? quarter : Math.atan2(p.aim.x, p.aim.y);
     this.world.view = this.pov ? 'pov' : 'deck';
@@ -143,7 +177,7 @@ export class DeckView {
       1.5,
       Math.sqrt((saves.data.settings.reduceFx ? 820000 : 2200000) / (this.w * this.h)),
     );
-    this.renderer.setPixelRatio(scale);
+    this.renderer.setPixelRatio(scale * this.quality);
     this.renderer.setSize(this.w, this.h, false);
     this.dirty = true;
   }
@@ -162,10 +196,18 @@ export class DeckView {
   /** Dirección relativa a la cámara. Las flechas permiten girar sin capturar el ratón. */
   firstPersonInput(dx: number, dy: number, dt: number) {
     const { keys, touch, inputBlocked } = this.world;
-    if (!inputBlocked) {
-      const h = Number(keys.RIGHT.isDown) - Number(keys.LEFT.isDown) + (touch.aimActive ? touch.ax : 0);
-      const v = Number(keys.UP.isDown) - Number(keys.DOWN.isDown) - (touch.aimActive ? touch.ay : 0);
-      this.turn(h * dt * 2.35, v * dt * 1.52);
+    const len = touch.aimActive ? Math.hypot(touch.ax, touch.ay) : 0;
+    const gain = len ? Math.pow(stickStrength(len), 1.4) / len : 0;
+    const h = Number(keys.RIGHT.isDown) - Number(keys.LEFT.isDown) + touch.ax * gain;
+    const v = Number(keys.UP.isDown) - Number(keys.DOWN.isDown) - touch.ay * gain;
+    if (inputBlocked) {
+      this.turnH = this.turnV = 0;
+    } else {
+      const horizontal = integrateAxis(this.turnH, clamp(h, -1, 1), h ? 22 : 38, dt);
+      const vertical = integrateAxis(this.turnV, clamp(v, -1, 1), v ? 22 : 38, dt);
+      this.turnH = horizontal.speed;
+      this.turnV = vertical.speed;
+      this.turn(horizontal.distance * 2.45, vertical.distance * 1.67);
     }
     const x = Math.sin(this.yaw),
       y = Math.cos(this.yaw);
@@ -177,7 +219,8 @@ export class DeckView {
     if (!Number.isFinite(p.z) || p.z > 1 || p.z < -1) {
       // Oculta rótulos detrás del casco. Las alertas necesitan una dirección en el borde.
       if (height !== undefined) return { x: -2 * this.w, y: -2 * this.h };
-      const dx = x - this.world.player.x, dy = y - this.world.player.y;
+      const dx = x - this.world.player.x,
+        dy = y - this.world.player.y;
       const side = (-Math.cos(this.yaw) * dx + Math.sin(this.yaw) * dy) / (Math.hypot(dx, dy) || 1);
       return { x: (0.5 + side) * this.w, y: 1.5 * this.h };
     }
@@ -205,53 +248,124 @@ export class DeckView {
     return queue.map((id) => this.rooms.get(id)!);
   }
 
+  /** Ajustes lentos y con histéresis para evitar saltos de resolución. */
+  private frameBudget(ms: number) {
+    if (ms <= 0 || ms > 800) return;
+    ms = Math.min(ms, 60);
+    this.frameCost += (ms - this.frameCost) * 0.035;
+    this.fpsClock += ms;
+    if (this.fpsClock < 2600) return;
+    this.fpsClock = 0;
+    const next = clamp(this.quality + (this.frameCost > 26 ? -0.12 : this.frameCost < 17.5 ? 0.06 : 0), 0.64, 1);
+    if (Math.abs(next - this.quality) > 0.001) {
+      this.quality = next;
+      this.resize();
+    }
+  }
+
   render() {
     const w = this.world;
     if (this.w !== w.scale.width || this.h !== w.scale.height) this.resize();
     if (w.ui.modal && document.pointerLockElement === w.game.canvas) this.unlock();
+    if (this.parts.refresh()) this.dirty = true;
     if (!this.dirty && (!w.started || w.over || w.sys.isPaused())) return;
     if (document.hidden || this.renderer.getContext().isContextLost()) return;
     this.dirty = false;
     const p = w.player,
       x = p.x / 16,
-      z = p.y / 16,
-      t = w.t;
-    const h = p.floatOff / 16;
-    const fx = !saves.data.settings.reduceFx;
-    const cam = this.camera;
+      z = p.y / 16;
+    const fx = !saves.data.settings.reduceFx,
+      cam = this.camera;
+    const playing = w.started && !w.over && !w.sys.isPaused();
+    const dt = playing ? Math.min(w.game.loop.delta / 1000, 0.05) : 0;
+    if (playing) this.frameBudget(w.game.loop.rawDelta);
+    const anim = this.parts.animation;
+    anim.tick(dt);
+    const t = anim.time;
+    const pose = anim.pose(
+      p,
+      x,
+      z,
+      Math.atan2(p.aim.x, p.aim.y),
+      0,
+      p.using,
+      p.isDown || p.dead ? quarter : 0,
+      p.floatOff / 16,
+    );
+    pose.stride = p.gaitPhase * Math.PI;
+    const h = pose.float;
     if (this.pov) {
-      const bob = fx ? Math.sin(p.animT * 11) * Math.min(0.022, Math.hypot(p.vx, p.vy) * 0.0004) : 0;
-      const eye = p.isDown ? 0.32 : 1.302 + h + bob;
-      cam.position.set(x, eye, z);
-      cam.lookAt(x + Math.sin(this.yaw), eye + Math.tan(this.pitch), z + Math.cos(this.yaw));
+      const bob = fx ? (pose.lift - 0.011 * pose.weight) * 0.83 + Math.sin(t * 2.35) * 0.0023 : 0;
+      const eye = 1.335 + h + bob - 1.01 * Math.sin(pose.roll);
+      // El origen de Phaser está en las botas. El casco necesita espacio para
+      // pasar junto a pilares y marcos, también al andar de lado.
+      const tx = Math.floor(x),
+        tz = Math.floor(z);
+      const cx = clamp(
+        x,
+        tx + (w.map.isWalkable(tx - 1, tz) ? 0 : 0.34),
+        tx + (w.map.isWalkable(tx + 1, tz) ? 1 : 0.66),
+      );
+      const cz = clamp(
+        z,
+        tz + (w.map.isWalkable(tx, tz - 1) ? 0 : 0.34),
+        tz + (w.map.isWalkable(tx, tz + 1) ? 1 : 0.66),
+      );
+      cam.position.set(cx, eye, cz);
+      cam.lookAt(cx + Math.sin(this.yaw), eye + Math.tan(this.pitch), cz + Math.cos(this.yaw));
+      if (fx) cam.rotateZ(0.005 * pose.across + 0.0027 * pose.weight * Math.sin(pose.stride));
     } else {
+      const k = !dt || !fx || Math.hypot(this.follow.x - x, this.follow.y - z) > 1.65 ? 1 : blend(21, dt);
+      this.follow.x += (x - this.follow.x) * k;
+      this.follow.y += (z - this.follow.y) * k;
+      this.distance += (this.zoomTarget - this.distance) * (dt && fx ? blend(15, dt) : 1);
       const d = this.distance * Math.max(1, Math.min(1.38, 0.84 / cam.aspect));
-      cam.position.set(x, d * 0.763, z + d * 0.647);
-      cam.lookAt(x, 0.52, z);
+      cam.position.set(this.follow.x, d * 0.736, this.follow.y + d * 0.676);
+      cam.lookAt(this.follow.x, 0.56, this.follow.y);
     }
     cam.updateMatrixWorld();
     const room = w.map.roomAtPx(p.x, p.y) ?? 'pasillo';
-    const level = w.emerg.blackoutT > 0 ? 0.06 : w.ship.roomLight(room);
+    const target = w.emerg.blackoutT > 0 ? 0.06 : w.ship.roomLight(room);
+    this.lightLevel += (target - this.lightLevel) * (dt ? blend(7, dt) : 1);
+    const level = this.lightLevel;
     const power = level > 0.35;
     const pulse = fx ? 0.83 + 0.17 * Math.sin(t * 5) : 1;
-    this.scene.environmentIntensity = 0.04 + 0.37 * level;
+    this.scene.environmentIntensity = 0.04 + 0.44 * level;
+    this.ceiling.position.set(x + Math.sin(this.yaw) * 4, 2.25, z + Math.cos(this.yaw) * 4);
+    this.ceiling.intensity = this.pov ? 8 * level : 0;
+    this.bounce.position.set(x - 1.54, 1.67, z + 2);
+    this.bounce.color.setHex(room === 'ingenieria' ? 0xff5516 : room === 'hidroponico' ? 0x74ffb2 : 0xffae65);
+    this.bounce.intensity = 3.1 * level;
+    let closest = 25;
+    for (const f of w.emerg.fires.values()) {
+      const dist = (x - f.tx - 0.5) ** 2 + (z - f.ty - 0.5) ** 2;
+      if (dist >= closest) continue;
+      closest = dist;
+      this.bounce.position.set(f.tx + 0.5, 0.8, f.ty + 0.5);
+      this.bounce.color.setHex(0xff6420);
+      this.bounce.intensity = fx ? 10 + Math.sin(t * 17) * 1.5 : 9;
+    }
     this.sun.position.set(x - 4, 9, z - 2.6);
     this.sun.target.position.set(x, 0, z);
     this.sun.intensity = 1.64 * level;
     this.fill.intensity = 0.085 + level * 0.29;
     this.rim.position.set(x + 1.24, 2.1, z - 1.42);
-    this.rim.intensity = power ? 10.3 * level : 2 * pulse;
+    this.rim.intensity = power ? 8.8 * level : 2 * pulse;
     this.rim.color.setHex(power ? 0x7ce9ff : 0xff2e1d);
     this.spill.position.set(x - 2.66, 1.6, z + 0.7);
     this.spill.intensity = power ? 6.4 : 1.6 * pulse;
     this.lamp.position.set(x, 1.34 + h, z);
-    this.lamp.target.position.set(x + p.aim.x * 2.3, this.pov ? 1.34 + 2.3 * Math.tan(this.pitch) : 0, z + p.aim.y * 2.3);
-    this.lamp.intensity = power ? 4.6 : 14;
+    this.lamp.target.position.set(
+      x + p.aim.x * 2.3,
+      this.pov ? 1.34 + 2.3 * Math.tan(this.pitch) : 0,
+      z + p.aim.y * 2.3,
+    );
+    this.lamp.intensity = power ? (this.pov ? 7.1 : 3.7) : 15;
     const span = this.pov ? 17 : Math.min(24, Math.ceil(this.distance * cam.aspect * 0.58) + 3);
     const k = this.parts;
     k.begin(cam, this.visibleRooms(room));
     buildDeck(k, w.map, x, z, span, power, t, this.pov);
-    buildCast(k, w, x, z, span, this.pov, this.yaw);
+    buildCast(k, w, this.pov ? cam.position.x : x, this.pov ? cam.position.z : z, span, this.pov, this.yaw, pose);
     k.finish();
     this.sun.castShadow = fx;
     this.renderer.render(this.scene, cam);

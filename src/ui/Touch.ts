@@ -43,7 +43,7 @@ export class TouchControls {
       if (!t) return;
       const len = Math.hypot(dx, dy);
       t.aimActive = held && len > 0.15;
-      if (len > 0.15) { t.ax = dx / len; t.ay = dy / len; }
+      if (len > 0.15) { t.ax = dx; t.ay = dy; }
       if (!this.scene()?.deck?.pov) t.use = held && len > 0.4;
     });
     const hold = (sel: string, set: (v: boolean) => void) => {

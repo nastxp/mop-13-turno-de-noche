@@ -6,6 +6,7 @@ import { bus } from '../core/EventBus';
 import { clamp, facingFromVec, facingVec, norm } from '../core/util';
 import { HD } from '../gfx/sprites';
 import { PLAYER_LINES } from '../data/lines';
+import { blend, integrateAxis, stepLength, stickStrength } from '../core/motion';
 import { TOOLS, TOOL_ORDER } from '../data/tools';
 import type { ToolId } from '../types';
 import type { GameScene } from '../scenes/GameScene';
@@ -79,7 +80,7 @@ export class Player extends Actor {
   hurtFlash = 0;
   shockCd = 0;
   iframeT = 0;
-  stepT = 0;
+  gaitPhase = 0;
   trackT = 0;
   trackDist = 0;
   sayCd = 0;
@@ -211,6 +212,7 @@ export class Player extends Actor {
     this.stamina = 100;
     this.stunT = 0;
     this.vx = 0; this.vy = 0;
+    this.gaitPhase = 0;
     this.x = x; this.y = y;
     this.carrying = null;
     this.body = null;
@@ -254,7 +256,7 @@ export class Player extends Actor {
     if (!s) return;
     const d = Math.hypot(s.x - this.x, s.y - this.y);
     if (d > 40) { this.x = s.x; this.y = s.y; }
-    else { const k = Math.min(1, dt * 14); this.x += (s.x - this.x) * k; this.y += (s.y - this.y) * k; }
+    else { const k = blend(17, dt); this.x += (s.x - this.x) * k; this.y += (s.y - this.y) * k; }
     this.vx = s.vx; this.vy = s.vy;
     this.facing = FACINGS[s.f] ?? 'down';
     this.aim = { x: s.ax, y: s.ay };
@@ -327,6 +329,10 @@ export class Player extends Actor {
     if (w.inputBlocked) { ix = 0; iy = 0; }
     if (this.invertT > 0) { ix = -ix; iy = -iy; }
     const inp = norm(ix, iy);
+    // La transformación isométrica multiplica la longitud por la raíz de dos.
+    const radius = w.iso ? inp.len * Math.SQRT1_2 : inp.len;
+    const strength = w.touch.active ? stickStrength(radius) : Math.min(1, radius);
+    if (!strength) inp.x = inp.y = inp.len = 0;
 
     const hx = this.x, hy = this.y - 6;
     if (input) this.aim = input.aim;
@@ -372,41 +378,51 @@ export class Player extends Actor {
     if (this.using) speed *= this.tool === 'fregona' || this.tool === 'superfregona' ? 0.85 : 0.75;
     if (this.stunT > 0) { this.stunT -= dt; speed = 0; }
 
-    const tx = inp.x * speed, ty = inp.y * speed;
+    const tx = inp.x * strength * speed, ty = inp.y * strength * speed;
+    const prevX = this.x, prevY = this.y;
+    let dx: number, dy: number;
     if (zeroG) {
       const thrust = 55 * this.zeroGControl;
-      this.vx += inp.x * thrust * dt;
-      this.vy += inp.y * thrust * dt;
-      const damp = Math.max(0, 1 - dt * (0.25 + this.zeroGControl * 0.6));
-      this.vx *= damp; this.vy *= damp;
-      const sp = Math.hypot(this.vx, this.vy);
-      if (sp > 80) { this.vx *= 80 / sp; this.vy *= 80 / sp; }
+      const drag = 0.25 + this.zeroGControl * 0.6;
+      const x = integrateAxis(this.vx, inp.x * strength * thrust / drag, drag, dt);
+      const y = integrateAxis(this.vy, inp.y * strength * thrust / drag, drag, dt);
+      const scale = Math.max(1, Math.hypot(x.speed, y.speed) / 80);
+      this.vx = x.speed / scale; this.vy = y.speed / scale;
+      dx = x.distance / scale; dy = y.distance / scale;
     } else {
       const wet = w.cleaning.wetAt(this.x, this.y);
       const slip = Math.max(surf.slippery, wet * 0.5) * (this.slipMul < 1 ? 0.5 : 1);
-      const traction = slip > 0.1 ? 12 - 9.5 * slip : 12;
-      const f = Math.min(1, traction * dt);
-      this.vx += (tx - this.vx) * f;
-      this.vy += (ty - this.vy) * f;
+      const changing = tx * this.vx + ty * this.vy < 0;
+      const traction = slip > 0.1 ? Math.max(2, 13 - 10.5 * slip) : changing ? 24 : strength ? 16 : 21;
+      const x = integrateAxis(this.vx, tx, traction, dt);
+      const y = integrateAxis(this.vy, ty, traction, dt);
+      this.vx = x.speed; this.vy = y.speed;
+      dx = x.distance; dy = y.distance;
     }
 
     const pull = w.emerg.pullAt(this.x, this.y, this);
-    const r = this.move((this.vx + pull.x) * dt, (this.vy + pull.y) * dt);
+    const r = this.move(dx + pull.x * dt, dy + pull.y * dt);
     if (zeroG) { if (r.hitX) this.vx *= -0.4; if (r.hitY) this.vy *= -0.4; }
-
+    else {
+      if (r.hitX || (!tx && Math.abs(this.vx) < 0.01)) this.vx = 0;
+      if (r.hitY || (!ty && Math.abs(this.vy) < 0.01)) this.vy = 0;
+    }
+    const distance = Math.hypot(this.x - prevX, this.y - prevY);
     const sp = Math.hypot(this.vx, this.vy);
-    this.moving = sp > 8 && inp.len > 0;
+    this.moving = sp > 3 && inp.len > 0 && distance > 0.001;
     if (this.using) this.facing = facingFromVec(this.aim.x, this.aim.y, this.facing);
     else if (inp.len > 0) this.facing = facingFromVec(inp.x, inp.y, this.facing);
     this.acting = this.using;
 
     if (this.slipCheck(dt, sp, 0.42 * (wantsRun ? 1.8 : 1) * this.slipMul)) this.onSlip();
 
-    if (this.moving && !zeroG) {
-      this.stepT -= dt;
-      if (this.stepT <= 0) {
-        this.stepT = wantsRun ? 0.22 : 0.32;
-        audio.sfx(surf.slippery > 0.3 || surf.slow > 0.2 ? 'squelch' : 'step');
+    if (!zeroG && dt > 0) {
+      const before = this.gaitPhase;
+      const travel = Math.min(distance / TILE, 8 * dt);
+      this.gaitPhase += travel / stepLength(travel / dt);
+      // El pie toca el suelo en cada extremo del arco de la pierna.
+      if (this.moving && Math.floor(before + 0.5) !== Math.floor(this.gaitPhase + 0.5)) {
+        audio.sfx(surf.slippery > 0.3 || surf.slow > 0.2 || w.cleaning.wetAt(this.x, this.y) > 0.35 ? 'squelch' : 'step');
         if (wantsRun) w.fx.dust(this.x, this.y);
       }
     }

@@ -1,6 +1,6 @@
 # Revisión de MOP-13 · Turno de noche
 
-**16 de diciembre de 2026** · Revisión sobre `c7ef6ff` y cambios de esta rama. Se han revisado el cliente, la generación de la nave, las reglas de juego, la progresión, las salas, el servidor, el empaquetado y la documentación. La comprobación de extremo a extremo es local. El sitio público y sus credenciales quedan fuera de la prueba.
+**16 de diciembre de 2026** · Revisión inicial sobre `c7ef6ff` y segunda revisión audiovisual a partir de `2bcca97`. Se han revisado el cliente, la generación de la nave, las reglas de juego, la progresión, las salas, el servidor, el empaquetado y la documentación. La comprobación de extremo a extremo es local. El sitio público y sus credenciales quedan fuera de la prueba.
 
 ## Qué probar primero
 
@@ -11,6 +11,16 @@ En **Vista**, elige **Cubierta 3D** y escribe `ORBITA` en la semilla. Empieza Hi
 | ![Estación del conserje](img/cubierta.webp) | ![Pasillo central visto desde el casco](img/pov.webp) |
 
 Imágenes del lienzo 3D con encuadre controlado y sin el HUD. La [vista del laboratorio](img/laboratorio.webp) muestra los residuos y el mobiliario. La portada es una ilustración independiente.
+
+## Segunda revisión de Cubierta 3D y POV
+
+La [foto de grupo](img/equipo.webp) reúne a varios personajes en el pasillo para comparar sus modelos. Durante la partida se distribuyen por la nave.
+
+- El archivo `hull.webp` es un atlas original generado para el juego. `materials.ts` obtiene el relieve y la rugosidad de cada material a partir de su luminancia. El tejido del mono, los paneles de servicio y la cubierta usan acabados distintos. El atlas se sirve junto al juego y ocupa 494 kB.
+- `suit.ts` construye cada traje, las piezas del casco, las botas y las manos. El indicador de la muñeca cambia con la carga de la herramienta. `fauna.ts` distingue los robots aspiradores, la familia Glorp, las babosas, los roedores y las criaturas con patas articuladas.
+- `motion.ts` en `src/core/` integra la velocidad y la distancia a partir del tiempo transcurrido. El cambio de cámara conserva la posición del conserje. Sus zancadas y los pasos de audio utilizan la misma fase. `src/gfx/deck/motion.ts` amortigua los giros y los desplazamientos que llegan por red.
+- `DeckView.ts` mide el coste de los fotogramas. Si el promedio supera 26 ms reduce la escala de dibujo hasta un mínimo del 64 %. La recupera de forma gradual por debajo de 17,5 ms. Las pruebas con GPU por software permiten comprobar el funcionamiento, pero el rendimiento real requiere mediciones en cada dispositivo.
+- `Score.ts` programa la música de *Último relevo* con el reloj de Web Audio. El motivo tiene 16 compases. La tensión modifica el pulso, el bajo y la percusión. `Foley.ts` recrea el entorno de cada sala. El mezclador atenúa la música ante avisos importantes y limita picos durante la superposición de efectos.
 
 ## Cambios y motivos
 
@@ -29,7 +39,7 @@ El servidor también entrega la presentación PDF con `application/pdf` para que
 
 ## Límites de la vista actual
 
-La lógica de movimiento y limpieza sigue operando sobre el plano de la nave. La inclinación del casco permite inspeccionar el suelo. El alcance se calcula según la herramienta y la dirección horizontal. Esto mantiene las mismas reglas para todos los participantes. Los personajes son modelos procedurales con casco y colores de uniforme. Los complementos de la cabeza, algunas expresiones, efectos y criaturas tienen representaciones simplificadas. La calidad del arte de portada no equivale al detalle del modelo interactivo.
+La lógica de movimiento y limpieza sigue operando sobre el plano de la nave. La inclinación del casco permite inspeccionar el suelo. El alcance se calcula según la herramienta y la dirección horizontal. Esto mantiene las mismas reglas para todos los participantes. Los personajes llevan cascos cerrados y se distinguen por el uniforme y los accesorios. Algunas expresiones y efectos del modo clásico conservan representaciones simplificadas en 3D.
 
 ## Riesgos y mejoras pendientes
 
@@ -54,7 +64,8 @@ Ejecutar `npm ci`, `npx playwright install chromium` y `npm test`. Si ya hay un 
 
 - `tests/world.test.mjs` comprueba las referencias de noches, desafíos, incidentes forzados e incompatibilidades, el cambio de día y los límites horarios. Genera 256 mapas y pide una ruta desde el inicio hasta una casilla interior por zona, 2.304 rutas en total. No cubre cada casilla ni los bloqueos que ocurren durante el turno.
 - `tests/game.test.mjs` comprueba carga parcial, teclado, cambio de vista, fallback sin WebGL 2, pausa, tienda, Zen, Infinito, Sin agua y controles táctiles. En WebGL conserva semilla, posición y tareas al cambiar de cámara y verifica la eliminación de una mancha de café usando la fregona en POV.
+- Las pruebas de movimiento comparan la integración a 30, 60, 120 y 144 Hz, el giro al pasar por ±π, los cambios de dirección y la respuesta junto a una pared. Las de audio renderizan una emergencia en `OfflineAudioContext` y verifican silencio, separación estéreo y margen de pico.
 - La prueba cooperativa abre una sala local con un anfitrión isométrico por WebSocket y un invitado con POV y controles táctiles por sondeo HTTP. Ambos comparten semilla. Se comprueban pausa, informe y cierre de sala.
-- El paquete local de producción devolvió HTTP 200 para `/`, `/healthz`, `/slides/`, el PDF, las fuentes WOFF2, la portada y los tres módulos JavaScript.
+- El paquete local de producción devolvió HTTP 200 para `/`, `/healthz`, `/slides/`, el PDF, las fuentes WOFF2, la portada, el atlas de materiales y los tres módulos JavaScript.
 
 La validación gráfica se hizo en Chromium con WebGL por software y emulación táctil. Quedan por medir GPU y móviles físicos, Safari, Firefox, redes externas, voz, sesiones de cuatro jugadores y pérdida prolongada de contexto. El cambio está diseñado para revisarse en una rama antes de desplegar.

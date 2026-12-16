@@ -236,7 +236,8 @@ test('WebGL 2 cambia de cámara en la misma nave y libera el lienzo al salir', {
   assert.deepEqual(await state(), initial);
   // Una mancha en el alcance de la fregona se debe limpiar al usarla desde el casco.
   const stain = await p.evaluate(() => {
-    const w = __mop.scene(), head = w.player.mopHead();
+    const w = __mop.scene(),
+      head = w.player.mopHead();
     return w.dirt.add('cafe', head.x, head.y, 0.2, { merge: false })?.id;
   });
   assert.equal(typeof stain, 'number');
@@ -254,4 +255,99 @@ test('WebGL 2 cambia de cámara en la misma nave y libera el lienzo al salir', {
   await click(p, 'menu');
   await p.locator('#deck-view').waitFor({ state: 'detached' });
   assert.equal(await p.locator('.title-screen').count(), 1);
+});
+
+test('Audio estéreo, niveles independientes y mezcla de una emergencia sin saturar', async (t) => {
+  // Ejecutar el mismo sintetizador en Chromium sin tocar el volumen del usuario.
+  const { build } = await import('vite');
+  const [mix] = await build({
+    configFile: false,
+    logLevel: 'error',
+    build: { write: false, lib: { entry: 'src/systems/AudioManager.ts', name: 'TestSound', formats: ['iife'] } },
+  });
+  const p = await page(t);
+  await p.addScriptTag({ content: mix.output[0].code });
+  const stats = await p.evaluate(async () => {
+    async function render(master, music, sfx, danger) {
+      const rate = 44100;
+      const ctx = new OfflineAudioContext(2, rate * 3, rate);
+      const mix = new TestSound.Mix(ctx, { master, music, sfx });
+      const score = mix.start();
+      score.schedule(3, danger, false);
+      mix.foley.space('pasillo', true, 1);
+      mix.cue('door', -0.8);
+      mix.cue('step');
+      if (danger) {
+        mix.cue('alarm');
+        mix.foley.loop('fire', 1, 0.67);
+        mix.foley.loop('spray', 0.9);
+      }
+      const buf = await ctx.startRendering();
+      const l = buf.getChannelData(0),
+        r = buf.getChannelData(1);
+      let energy = 0,
+        stereo = 0,
+        peak = 0;
+      for (let i = 0; i < l.length; i++) {
+        energy += l[i] ** 2 + r[i] ** 2;
+        stereo += (l[i] - r[i]) ** 2;
+        peak = Math.max(peak, Math.abs(l[i]), Math.abs(r[i]));
+      }
+      return { energy, stereo, peak };
+    }
+    return [
+      await render(0, 1, 1, 1),
+      await render(1, 0, 0, 1),
+      await render(1, 1, 0, 0),
+      await render(1, 0, 1, 0),
+      await render(1, 1, 1, 1),
+    ];
+  });
+  assert.equal(stats[0].peak, 0);
+  assert.equal(stats[1].peak, 0);
+  for (const sample of stats.slice(2)) {
+    assert.ok(sample.peak > 0.01 && sample.peak < 1, JSON.stringify(sample));
+    assert.ok(sample.stereo > 0 && Number.isFinite(sample.energy));
+  }
+  assert.ok(stats[4].energy > stats[2].energy);
+});
+
+test('El conserje regula el paso con la palanca y deja de caminar al llegar a la pared', async (t) => {
+  const p = await page(t, { touch: true });
+  await view(p, 'classic');
+  await p.fill('[data-k=seed]', 'ORBITA');
+  await start(p);
+  const state = await p.evaluate(() => {
+    const w = __mop.scene(),
+      player = w.player;
+    const tick = (dx, dy, n) => {
+      Object.assign(w.touch, { active: true, dx, dy });
+      for (let i = 0; i < n; i++) player.update(1 / 60);
+      return { x: player.x, y: player.y, vx: player.vx, vy: player.vy, phase: player.gaitPhase, moving: player.moving };
+    };
+    const start = tick(0.07, 0, 8),
+      half = tick(0.56, 0, 12),
+      full = tick(1, 0, 12),
+      stop = tick(0, 0, 28);
+    // Al sur del pasillo hay mamparos y puertas. Se escoge un muro libre de obstáculos.
+    const z = 14;
+    let x = 2;
+    while (x < w.map.w - 1 && (!w.map.isWalkable(x, z) || w.map.isWalkable(x, z + 1))) x++;
+    const center = w.map.tileCenter(x, z);
+    player.x = center.x;
+    player.y = center.y;
+    const wall = tick(0, 1, 25),
+      held = tick(0, 1, 12),
+      back = tick(0, -1, 6);
+    return { start, half, full, stop, wall, held, back };
+  });
+  assert.equal(state.start.phase, 0);
+  assert.ok(state.half.vx > 20 && state.half.vx < 34);
+  assert.ok(state.full.vx > state.half.vx * 1.7);
+  assert.ok(state.stop.x > state.full.x && state.stop.x - state.full.x < 3.2);
+  assert.ok(state.stop.vx < 0.02 && !state.stop.moving);
+  assert.equal(state.held.vy, 0);
+  assert.equal(state.held.moving, false);
+  assert.equal(state.held.phase, state.wall.phase);
+  assert.ok(state.back.vy < 0 && state.back.y < state.wall.y);
 });

@@ -517,7 +517,6 @@ export class EmergencySystem {
         }
       }
     }
-    audio.loop('fire', Math.min(1, this.fires.size / 6));
 
     // paneles rotos: chispas, ignición y electrocución; agua en paneles sanos
     this.sparkT -= dt;
@@ -578,10 +577,8 @@ export class EmergencySystem {
     }
 
     // brechas
-    let open = 0;
     for (const b of this.breaches) {
       if (b.sealed) continue;
-      open++;
       b.t += dt;
       b.sprite.setFrame(Math.floor(t * 6) % 2);
       const room = w.map.room(b.room);
@@ -590,7 +587,6 @@ export class EmergencySystem {
       w.dirt.pullToward(b.x, b.y, 110, 30 * (w.ship.zeroG ? 2 : 1), dt, b.room);
       if (Math.random() < dt * 14) w.fx.gasStream(b.x, b.y, room);
     }
-    audio.loop('leak', Math.min(1, open));
 
     // reactor
     const reactor = w.map.props.find((p) => p.kind === 'reactor');

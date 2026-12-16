@@ -17,6 +17,10 @@ const { EVENTS } = await vite.ssrLoadModule('/src/data/events.ts');
 const { MISSIONS, STORY, CHALLENGES } = await vite.ssrLoadModule('/src/data/missions.ts');
 const { shiftTime } = await vite.ssrLoadModule('/src/config.ts');
 
+const { approachAngle, integrateAxis, predictionTime, stepLength, stickStrength } =
+  await vite.ssrLoadModule('/src/core/motion.ts');
+const { Pose, Animation } = await vite.ssrLoadModule('/src/gfx/deck/motion.ts');
+
 test('Las noches, los desafíos y sus sucesos hacen referencia a datos existentes', () => {
   const ids = new Set(EVENTS.map((e) => e.id));
   assert.equal(ids.size, EVENTS.length);
@@ -54,4 +58,59 @@ test('256 semillas permiten llegar desde el inicio al interior de las nueve zona
       assert.ok(to && nav.findPath(tx, ty, to.tx, to.ty), seed + ' / ' + room.id);
     }
   }
+});
+
+test('El arranque, la inversión y el frenado recorren la misma distancia a 30, 60, 120 y 144 Hz', () => {
+  function simulate(hz) {
+    let v = 0,
+      x = 0;
+    const checkpoints = [];
+    for (const [speed, traction, seconds] of [
+      [62, 16, 1],
+      [-62, 24, 0.5],
+      [0, 21, 0.5],
+    ]) {
+      for (let i = 0; i < hz * seconds; i++) {
+        const step = integrateAxis(v, speed, traction, 1 / hz);
+        v = step.speed;
+        x += step.distance;
+      }
+      checkpoints.push(x, v);
+    }
+    return checkpoints;
+  }
+  const expected = simulate(60);
+  assert.ok(expected[0] > 58 && expected[0] < 59);
+  assert.ok(expected[2] < expected[0] && expected[3] < -61);
+  assert.ok(Math.abs(expected[5]) < 0.002);
+  for (const hz of [30, 120, 144]) {
+    simulate(hz).forEach((value, i) => assert.ok(Math.abs(value - expected[i]) < 1e-8));
+  }
+  assert.equal(stickStrength(0.1), 0);
+  assert.ok(stickStrength(0.5) > 0.4 && stickStrength(0.5) < 0.46);
+  assert.equal(stickStrength(1.42), 1);
+  assert.ok(stepLength(6) > stepLength(3.875));
+});
+
+test('El casco sigue el giro corto, la puerta se interpola y un salto de red no genera una zancada', () => {
+  const yaw = approachAngle(Math.PI - 0.02, -Math.PI + 0.02, 24, 1 / 60);
+  assert.ok(yaw > Math.PI - 0.02 && yaw < Math.PI);
+  const a = new Animation(),
+    key = {};
+  a.tick(1 / 60);
+  assert.equal(a.door(key, 0), 0);
+  const f = a.door(key, 1);
+  assert.ok(f > 0 && f < 1);
+  a.tick(0);
+  assert.equal(a.door(key, 1), 1);
+  const pose = new Pose(3, 5, 0);
+  pose.update(3.2, 5, 0.3, 1 / 30, 19, false, 0, 0);
+  assert.ok(pose.x > 3 && pose.x < 3.2 && pose.stride > 0);
+  const before = pose.stride;
+  pose.update(14, 7, 0.6, 1 / 60, 19, false, 0, 0);
+  assert.deepEqual([pose.x, pose.z, pose.weight, pose.stride], [14, 7, 0, before]);
+  assert.equal(predictionTime(-1), 0);
+  assert.equal(predictionTime(0.04), 0.04);
+  assert.ok(predictionTime(0.12) > predictionTime(0.16));
+  assert.equal(predictionTime(0.25), 0);
 });
