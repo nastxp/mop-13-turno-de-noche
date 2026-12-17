@@ -567,10 +567,10 @@ export class Crew extends Actor {
         const dist = Math.hypot(c.x - this.x, c.y - this.y);
         if (dist > 70 || (dist > 22 && this.pathI >= this.path.length && dist > 60)) {
           if (this.repathT <= 0) { this.repathT = 0.8; this.goNear(c.x, c.y, true); }
-          this.follow(dt);
+          if (!w.ship.zeroG) this.follow(dt);
         } else {
           this.moving = false;
-          this.vx *= 0.7; this.vy *= 0.7;
+          if (!w.ship.zeroG) { this.vx *= 0.7; this.vy *= 0.7; }
           this.facing = facingFromVec(c.x - this.x, c.y - this.y, this.facing);
           this.acting = true;
           this.weaponCd -= dt;
@@ -662,6 +662,7 @@ export class Crew extends Actor {
     this.armsUp = false;
 
     if (this.state === 'evac') {
+      if (w.ship.zeroG) this.drift(dt);
       this.sprite.setAlpha(Math.max(0, this.sprite.alpha - dt));
       if (this.sprite.alpha <= 0) { this.state = 'gone'; this.hidden = true; this.emote.setVisible(false); }
       this.updateSprite(dt);
@@ -705,6 +706,19 @@ export class Crew extends Actor {
     if (surf.corrosive && this.organic && Math.random() < dt) this.damage(3, 'acido');
     if (!this.alive) return;
 
+    if (w.ship.zeroG) {
+      this.fallT = 0;
+      this.releaseSpot();
+      if (this.state === 'act' || this.state === 'walk' || this.state === 'party' || this.state === 'flee') {
+        this.state = 'idle';
+        this.activity = null;
+        this.path = [];
+      }
+      this.moving = false;
+      this.running = false;
+      this.drift(dt);
+    }
+
     if (this.state === 'knocked') {
       this.knockedT += dt;
       this.fallT = 0;
@@ -732,18 +746,10 @@ export class Crew extends Actor {
     }
 
     if (w.ship.zeroG) {
-      this.releaseSpot();
-      if (this.state === 'act' || this.state === 'walk' || this.state === 'party') { this.state = 'idle'; this.activity = null; }
-      this.vx += w.rng.range(-8, 8) * dt;
-      this.vy += w.rng.range(-8, 8) * dt;
-      const pull = w.emerg.pullAt(this.x, this.y, this);
-      const r = this.move((this.vx + pull.x) * dt, (this.vy + pull.y) * dt);
-      if (r.hitX) this.vx *= -0.6;
-      if (r.hitY) this.vy *= -0.6;
-      this.moving = false;
+      this.stunT = Math.max(0, this.stunT - dt);
       this.armsUp = true;
       if (this.sayCd <= 0 && w.rng.chance(dt * 0.4)) this.sayKey('zeroG');
-      if (this.state === 'respond' && this.task?.kind === 'fight') this.respond(dt);
+      if (this.stunT <= 0 && this.state === 'respond' && this.task?.kind === 'fight') this.respond(dt);
       this.updateSprite(dt);
       this.updateCup();
       return;

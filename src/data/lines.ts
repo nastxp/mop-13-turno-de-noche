@@ -20,7 +20,7 @@ export const CLORO: Record<string, string[]> = {
     'Panel eléctrico averiado en {room}. Sugerencia corporativa: arréglelo.',
   ],
   gravityOff: [
-    'ALERTA: gravedad desactivada. La suciedad flotante sigue siendo suciedad.',
+    'ALERTA: gravedad desactivada. Toda la tripulación está en el aire. Evitad las brechas.',
     'Fallo del generador de gravedad. Por favor, no vomite hacia arriba.',
   ],
   gravityOn: ['Gravedad restablecida. Todo lo que flotaba ahora está en el suelo. Feliz fregado.'],

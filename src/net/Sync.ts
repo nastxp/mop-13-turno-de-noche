@@ -1,3 +1,4 @@
+import { liftOf, setLift } from '../core/gravity';
 import { cues } from '../core/posture';
 import { blend, predictionTime } from '../core/motion';
 import Phaser from 'phaser';
@@ -53,14 +54,14 @@ export function ensurePeerTexture(scene: Phaser.Scene, pid: number, look: PeerLo
   return key;
 }
 
-/** tupla visual de un objeto: [id,tipo,clave,fotograma,x,y,prof,flags,alfa,sx,sy,ángulo,tinte,ox,oy,mezcla,recorte,(alfaRelleno,w,h)] */
+/** tupla visual de un objeto: [id,tipo,clave,fotograma,x,y,prof,flags,alfa,sx,sy,ángulo,tinte,ox,oy,mezcla,recorte,(pose,altura) o (alfaRelleno,w,h)] */
 function tuple(go: GO, id: string): any[] {
   const flags = (go.visible ? 1 : 0) | (go.flipX ? 2 : 0) | (go.flipY ? 4 : 0) | (go.tintFill ? 8 : 0);
   if (go.type === 'Ellipse') {
     return [id, 'e', '', 0, r1(go.x), r1(go.y), r4(go.depth), flags, r2(go.alpha), r3(go.scaleX), r3(go.scaleY), r1(go.angle), go.fillColor, r2(go.originX), r2(go.originY), go.blendMode, 0, r2(go.fillAlpha), go.width, go.height];
   }
   const c = go.isCropped && go._crop ? [go._crop.x, go._crop.y, go._crop.width, go._crop.height] : 0;
-  return [id, 's', go.texture.key, go.frame.name, r1(go.x), r1(go.y), r4(go.depth), flags, r2(go.alpha), r3(go.scaleX), r3(go.scaleY), r1(go.angle), go.tintTopLeft, r2(go.originX), r2(go.originY), go.blendMode, c, cues.get(go) ?? 0];
+  return [id, 's', go.texture.key, go.frame.name, r1(go.x), r1(go.y), r4(go.depth), flags, r2(go.alpha), r3(go.scaleX), r3(go.scaleY), r1(go.angle), go.tintTopLeft, r2(go.originX), r2(go.originY), go.blendMode, c, cues.get(go) ?? 0, r1(liftOf(go))];
 }
 
 const same = (x: any, y: any) => x === y || (Array.isArray(x) && Array.isArray(y) && x.join() === y.join());
@@ -504,6 +505,7 @@ export class ClientSync {
       this.setFrame(go, t[3]);
       m.tint = t[12];
       if (t[12] !== 0xffffff || (t[7] & 8)) { if (t[7] & 8) go.setTintFill(t[12]); else go.setTint(t[12]); } else go.clearTint();
+      setLift(go, t[18] ?? 0);
       if (t[17]) cues.set(go, t[17]); else cues.delete(go);
       if (t[16]) go.setCrop(t[16][0], t[16][1], t[16][2], t[16][3]); else if (go.isCropped) go.setCrop();
     } else {
@@ -643,7 +645,7 @@ export class ClientSync {
     const id = ref.slice(1);
     return () => {
       const m = this.objs.get(id);
-      return m && m.go.visible && m.go.active ? { x: m.go.x, y: m.go.y - 20 } : null;
+      return m && m.go.visible && m.go.active ? { x: m.go.x, y: m.go.y - 20 - liftOf(m.go) } : null;
     };
   }
 

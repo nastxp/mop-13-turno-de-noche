@@ -1015,6 +1015,7 @@ private clearPreview?: () => void;
         <li><b>Trampas</b> y <b>dron</b>: colócalos y deja que trabajen por ti.</li>
       </ul>
       <h3>RADAR DE RESIDUOS</h3>
+      <p>En gravedad cero flotan también la tripulación, los bichos y los drones. Frena con impulsos cortos en sentido contrario y aléjate de las brechas. Si falla el generador, repara el panel del puente. En la misión Gravedad cero dura todo el turno.</p>
       <p>Pulsa G, la derecha de la cruceta o el reloj para iluminar los residuos cercanos. El azul indica manchas, el ámbar con una barra indica sólidos y la cruz roja marca peligros eléctricos o corrosivos. Se recarga en nueve segundos.</p>
       <h3>RACHAS Y GUARDIA DIARIA</h3>
       <p>Encadena cuatro residuos con un máximo de 12 segundos entre ellos. Espera 9 segundos para cobrar 12 CR o pulsa F, B en el mando o el aviso para triplicar la prima. Entrará una plaga y tendrás 45 segundos para retirar otros seis residuos. Solo arriesgas esa prima. Hay dos oportunidades por turno y las decide el anfitrión. Las huellas, la espuma, el hielo y el agua no cuentan. En Zen no hay primas.</p>
