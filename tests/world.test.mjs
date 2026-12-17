@@ -22,6 +22,7 @@ const { approachAngle, integrateAxis, predictionTime, stepLength, stickStrength 
 const { slipPose, slideAxis, canSleep, cotLayout, sleepingPlace, cues, IMPACT } =
   await vite.ssrLoadModule('/src/core/posture.ts');
 const { Pose, Animation } = await vite.ssrLoadModule('/src/gfx/deck/motion.ts');
+const { coast, liftStep, liftOf, looseStep } = await vite.ssrLoadModule('/src/core/gravity.ts');
 const { ShiftBonus, dailyShift } = await vite.ssrLoadModule('/src/core/shiftBonus.ts');
 
 test('Las noches, los desafíos y sus sucesos hacen referencia a datos existentes', () => {
@@ -199,4 +200,43 @@ test('Prima compartida, plazos, límite de cobros y rachas interrumpidas', () =>
   assert.equal(c.status(49).phase, 'expired');
   for (let i = 0; i < 4; i++) c.clean(i + 110, 12);
   assert.equal(c.credits, 12);
+});
+
+test('Inercia sin gravedad, succión, rebote por ejes y aterrizaje', () => {
+  const traces = [30, 60, 120, 144].map((hz) => {
+    const body = { vx: 0, vy: 0, x: 0, y: 0 };
+    const noWall = (dx, dy) => {
+      body.x += dx;
+      body.y += dy;
+      return { hitX: false, hitY: false };
+    };
+    for (let i = 0; i < hz; i++) {
+      coast(body, 1 / hz, 0, i === 0, { x: 0, y: 8 }, noWall);
+      liftStep(body, true, i / hz, 1, 1 / hz);
+    }
+    assert.ok(body.x > 10 && body.y > 4 && liftOf(body) > 5);
+    coast(body, 0.04, 0, false, { x: 0, y: 0 }, () => ({ hitX: true, hitY: false }));
+    assert.ok(body.vx < 0 && body.vy > 0);
+    liftStep(body, false, 1, 1, 0.05);
+    assert.ok(liftOf(body) > 0 && liftOf(body) < 8);
+    for (let i = 0; i < hz; i++) liftStep(body, false, 1 + i / hz, 1, 1 / hz);
+    assert.equal(liftOf(body), 0);
+    return body;
+  });
+  for (const b of traces) assert.ok(Math.hypot(b.x - traces[0].x, b.y - traces[0].y) < 1e-8);
+  const local = {
+    ship: { zeroG: true },
+    t: 0,
+    map: { isSolidPx: (x, y) => x >= 8 || y >= 8 },
+    emerg: { pullAt: () => ({ x: 0, y: 0 }) },
+  };
+  const object = { x: 7, y: 0 },
+    sprite = {},
+    v = { vx: 32, vy: 0 };
+  looseStep(local, object, sprite, 0.05, 0, 0, 0, v);
+  assert.ok(object.x < 8 && v.vx < 0 && liftOf(sprite) > 0);
+  local.ship.zeroG = false;
+  for (let i = 0; i < 30; i++) looseStep(local, object, sprite, 0.05);
+  assert.deepEqual(object, { x: 7, y: 0 });
+  assert.equal(liftOf(sprite), 0);
 });

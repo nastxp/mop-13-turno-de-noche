@@ -1,3 +1,4 @@
+import { liftOf } from '../../core/gravity';
 import { cues, sleepingPlace, slipPose } from '../../core/posture';
 import { falling, rest, steadyHands } from './postures';
 import { HD } from '../sprites';
@@ -166,8 +167,9 @@ export function buildCast(
     const residue = RESIDUES[d.type];
     const s = Math.min(1.05, 0.24 + 0.53 * Math.sqrt(d.amount));
     const col = hex(residue.colors[0]);
-    k.origin(dx, w.ship.zeroG ? 0.22 + 0.12 * Math.sin(t * 2 + d.id) : 0, dz, d.id, s);
+    k.origin(dx, 0, dz, d.id, s);
     k.shade(0, 0, 1.42, 1.08);
+    if (w.ship.zeroG) k.origin(dx, 0.32 + 0.12 * Math.sin(t * 2 + d.id), dz, d.id, s);
     if (!residue.solid && !w.ship.zeroG) {
       k.part('splash', 'wet', col, 0, 0.026, 0, 0.891, 0.026, 0.713);
       for (let j = 0; j < 7; j++) {
@@ -254,6 +256,7 @@ export function buildCast(
       x = go.x / 16,
       z = go.y / 16;
     if (!near(x, z)) continue;
+    const height = liftOf(go) / 16;
     const arch = key.startsWith('char_') ? ARCHETYPES[key.slice(5) as ProfessionId] : undefined;
     if (arch) {
       // Los tripulantes pueden cruzar al jugador sin bloquear la simulación.
@@ -269,24 +272,26 @@ export function buildCast(
       }
       const sliding = cue?.[0] === 'slip';
       const down = !sliding && (index === 9 || Math.abs(go.angle) >= 45);
-      if (!k.inView(x, 0.75, z, 1.34)) continue;
+      if (!k.inView(x, 0.75 + height, z, 1.34)) continue;
       const yaw = row === 0 ? 0 : row === 1 ? Math.PI : go.flipX ? -quarter : quarter;
-      const pose = k.animation.pose(go, x, z, sliding ? cue[2] / 1000 : yaw, 19, false, down ? quarter : 0);
+      const pose = k.animation.pose(go, x, z, sliding ? cue[2] / 1000 : yaw, 19, false, down ? quarter : 0, height);
       if (sliding) {
         falling(k, pose, hex(arch.look.top), arch.look.hat, arch.id, cue[1] / 1000, pose.yaw);
         continue;
       }
-      k.shade(pose.x, pose.z, 1.13, 0.86);
-      k.origin(pose.x, 0.22 * Math.sin(pose.roll), pose.z, pose.yaw, 0.94, pose.roll);
+      const h = pose.float;
+      const tilt = saves.data.settings.reduceFx || down ? 0 : h * Math.sin(t * 1.12 + x + z * 0.61);
+      k.shade(pose.x, pose.z, 1.13 - h * 0.51, 0.86 - h * 0.34);
+      k.origin(pose.x, h + 0.22 * Math.sin(pose.roll), pose.z, pose.yaw, 0.94, pose.roll + tilt * 0.53, -h * 0.48);
       suit(k, pose, hex(arch.look.top), arch.look.hat, arch.id);
       k.origin();
     } else if (creatureSize[key]) {
       const cue = cues.get(go);
       const animal = cue?.[0] === 'hunt';
       const size = creatureSize[key] * (animal ? Math.min(2, go.scaleX / HD) * go.alpha : 1);
-      if (size < 0.01 || !k.inView(x, 0.42, z, size * 1.35)) continue;
+      if (size < 0.01 || !k.inView(x, 0.42 + height, z, size * 1.35)) continue;
       const yaw = animal ? cue[1] / 1000 : go.flipX ? -quarter : quarter;
-      const pose = k.animation.pose(go, x, z, yaw, 23);
+      const pose = k.animation.pose(go, x, z, yaw, 23, false, 0, height);
       drawCreature(k, key, pose, size, animal ? cue[2] : 0, w.shipStyle);
       k.origin();
     } else if (
@@ -301,16 +306,16 @@ export function buildCast(
         'paint',
         key === 'fx_trap' ? amber : key.includes('coat') ? 0xb7e8ef : dark,
         x,
-        0.185,
+        0.185 + height,
         z,
         0.54,
         0.35,
         key === 'fx_bodybag' ? 1.16 : 0.56,
       );
     } else if (key === 'fx_sock') {
-      k.part('bevel', 'suit', 0xff6655, x, 0.07, z, 0.13, 0.09, 0.37);
-      k.part('bevel', 'suit', trim, x + 0.048, 0.069, z + 0.17, 0.24, 0.086, 0.14);
-      k.halo(amber, x, 0.12, z, 0.54, 0.51);
+      k.part('bevel', 'suit', 0xff6655, x, 0.07 + height, z, 0.13, 0.09, 0.37);
+      k.part('bevel', 'suit', trim, x + 0.048, 0.069 + height, z + 0.17, 0.24, 0.086, 0.14);
+      k.halo(amber, x, 0.12 + height, z, 0.54, 0.51);
     } else if (key === 'fx_wet') {
       const key = Math.round(x * 5) + Math.round(z * 5) * 512;
       if (puddles.has(key)) continue;
@@ -361,7 +366,7 @@ export function buildCast(
     }
     if (!fps) {
       if (pov && Math.hypot(pose.x - eyeX, pose.z - eyeZ) < 0.48) continue;
-      k.shade(pose.x + 0.064, pose.z + 0.04, 1.42, 1.15);
+      k.shade(pose.x + 0.064, pose.z + 0.04, 1.42 - pose.float * 0.57, 1.15 - pose.float * 0.47);
       k.origin(pose.x, pose.float + 0.24 * Math.sin(pose.roll), pose.z, pose.yaw, 1, pose.roll);
       suit(k, pose, col, hat);
     } else k.origin(eyeX, pose.float, eyeZ, yaw);

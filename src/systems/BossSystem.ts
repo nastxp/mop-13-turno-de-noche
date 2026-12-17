@@ -1,3 +1,4 @@
+import { looseStep } from '../core/gravity';
 import Phaser from 'phaser';
 import { DEPTH, sortDepth, TILE } from '../config';
 import { audio } from './AudioManager';
@@ -201,6 +202,17 @@ export class BossSystem {
       return;
     }
     const s = this.sprite!;
+    if (this.kind === 'reina' || this.stunT > dt || this.unplugReady || this.shorts >= 3) {
+      // La reina permanece cerca de su colonia, pero también se desprende de la cubierta.
+      const tether = this.kind === 'reina' && w.map.room('hidroponico');
+      const dx = tether ? ((tether.x + 7) * TILE - this.x) * 0.65 : 0;
+      const dy = tether ? ((tether.y + 3) * TILE - this.y) * 0.65 : 0;
+      if (looseStep(w, this, s, dt, dx, dy, tether ? 0.48 : 0)) {
+        s.setPosition(this.x, this.y).setDepth(sortDepth(this.y));
+        this.aura?.setPosition(this.x, this.y - 12);
+        this.room = w.map.roomAtPx(this.x, this.y);
+      }
+    }
     if (this.kind === 'reina') {
       const molds = w.dirt.list.filter((d) => d.room === 'hidroponico' && d.type === 'moho').length;
       const purged = (w.purgedAt.get('hidroponico') ?? -99) > w.t - 35;
@@ -238,9 +250,9 @@ export class BossSystem {
     }
     const np = w.nearestPlayer(this.x, this.y);
     const tgt = best ?? (np.p && np.d < 200 ? np.p : null);
-    if (tgt) {
-      const n = norm(tgt.x - this.x, tgt.y - this.y);
-      const sp = 22 + this.phase * 4;
+    const n = tgt ? norm(tgt.x - this.x, tgt.y - this.y) : {x: 0, y: 0};
+    const sp = 22 + this.phase * 4;
+    if (!looseStep(w, this, s, dt, n.x * sp * .64, n.y * sp * .64, tgt ? 0.75 : 0) && tgt) {
       const nx = this.x + n.x * sp * dt, ny = this.y + n.y * sp * dt;
       if (!w.map.isSolidPx(nx, this.y)) this.x = nx;
       if (!w.map.isSolidPx(this.x, ny)) this.y = ny;

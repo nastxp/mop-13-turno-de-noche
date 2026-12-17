@@ -38,7 +38,7 @@ export const MISSIONS: Record<string, MissionDef> = {
   },
   gravedad_cero: {
     id: 'gravedad_cero', name: 'Gravedad cero', rules: ['gravedad_cero'], forced: [],
-    desc: 'El generador de gravedad está fuera de servicio todo el turno. La basura flota.',
+    desc: 'El generador de gravedad está fuera de servicio todo el turno. Toda la tripulación, los bichos y la basura flotan.',
     memo: 'El generador de gravedad está en revisión. Toda la noche. Recoja la suciedad flotante; sus botas magnéticas son orientativas.',
   },
   reina_moho: {

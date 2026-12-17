@@ -90,7 +90,7 @@ export class EmergencySystem {
         this.w.ship.gravity = true;
         this.w.announce('gravityOn');
         bus.emit('gravity:on');
-        for (const c of this.w.crew) if (c.available) c.fall(0, 1, 0.9);
+        // La altura decae al aterrizar. No se fuerza un resbalón idéntico en toda la tripulación.
       }
     } else {
       f.leaking = false;
@@ -280,9 +280,14 @@ export class EmergencySystem {
   /** Fuerza de succión hacia brechas abiertas en la misma sala. */
   pullAt(x: number, y: number, actor?: Actor): { x: number; y: number } {
     const out = { x: 0, y: 0 };
+    const zeroG = this.w.ship.zeroG;
+    // La ventilación mantiene la deriva durante una guardia completa, sin ruido aleatorio por fotograma.
+    if (zeroG && this.w.ship.power > 0) {
+      out.x = 1.65 * Math.sin(this.w.t * 0.39 + y * 0.075);
+      out.y = 1.25 * Math.cos(this.w.t * 0.52 + x * 0.048);
+    }
     if (!this.breaches.length) return out;
     const room = this.w.map.roomAtPx(x, y);
-    const zeroG = this.w.ship.zeroG;
     for (const b of this.breaches) {
       if (b.sealed || b.room !== room) continue;
       const dx = b.x - x, dy = b.y - y;

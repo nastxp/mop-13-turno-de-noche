@@ -1,3 +1,4 @@
+import { looseStep } from '../core/gravity';
 import Phaser from 'phaser';
 import { DEPTH, sortDepth, TILE } from '../config';
 import { audio } from './AudioManager';
@@ -133,6 +134,9 @@ export class SecretsSystem {
 
   update(dt: number) {
     const w = this.w;
+    for (const sock of this.socks) {
+      if (looseStep(w, sock, sock.sprite, dt)) sock.sprite.setPosition(sock.x, sock.y).setDepth(sortDepth(sock.y));
+    }
     if (this.eternal && !this.eternalDirt) {
       this.eternal.t += dt;
       if (this.eternal.t > 20) {

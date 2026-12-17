@@ -741,9 +741,12 @@ function colony(k: Parts, a: Instinct, key: string, id: ShipStyle) {
 }
 
 export function drawCreature(k: Parts, key: string, p: Pose, size: number, flags: number, id: ShipStyle) {
-  k.shade(p.x, p.z, 1.3 * size, 1.16 * size);
+  const liftOff = p.float;
+  const scale = size * (1 - Math.min(0.38, liftOff * 0.52));
+  const tilt = liftOff * Math.sin(k.animation.time * 1.81 + p.x + 0.62 * p.z);
+  k.shade(p.x, p.z, 1.3 * scale, 1.16 * scale);
   if (key === 'rogue' || key === 'cleanbot' || key === 'rey') {
-    k.origin(p.x, 0, p.z, p.yaw, size);
+    k.origin(p.x, liftOff, p.z, p.yaw, size, tilt * 0.56, -liftOff * 0.32);
     return sweeper(k, key, k.animation.time);
   }
   let a = movement.get(p);
@@ -756,12 +759,12 @@ export function drawCreature(k: Parts, key: string, p: Pose, size: number, flags
   const lift = 0.118 * a.leap + 0.121 * spin;
   k.origin(
     p.x,
-    lift * size,
+    lift * size + liftOff,
     p.z,
     p.yaw + 0.079 * Math.sin(a.phase) * a.walk + 0.33 * a.skid,
     size,
-    spin,
-    -0.107 * a.leap,
+    spin + tilt * 0.68,
+    -0.107 * a.leap + liftOff * 0.38,
   );
   if (key === 'rata') rodent(k, a, id);
   else if (key === 'invasor' || key === 'insecto') crawler(k, a, key === 'invasor', id);

@@ -1,3 +1,4 @@
+import { coast, liftStep } from '../core/gravity';
 import { clamp01, cues, IMPACT, slideAxis, slipPose } from '../core/posture';
 import type { Prop } from '../world/ShipMap';
 import { audio } from '../systems/AudioManager';
@@ -72,6 +73,11 @@ export class Actor {
     return { hitX, hitY };
   }
 
+  protected drift(dt: number, x = 0, y = 0, steering = 0, limit = 68) {
+    return coast(this, dt, this.floatPh, this.floatOff === 0, this.w.emerg.pullAt(this.x, this.y, this),
+      (dx, dy) => this.move(dx, dy), x, y, steering, limit);
+  }
+
   unstick() {
     const m = this.w.map;
     const tx = Math.floor(this.x / TILE), ty = Math.floor(this.y / TILE);
@@ -96,7 +102,7 @@ export class Actor {
   get fallPhase() { return clamp01(1 - this.fallT / this.fallDuration); }
 
   fall(dirX: number, dirY: number, dur = 1.3) {
-    if (this.isDown || this.ko) return;
+    if (this.isDown || this.ko || this.w.ship.zeroG) return;
     this.fallDuration = this.fallT = dur;
     const speed = Math.min(93, Math.max(34, Math.hypot(this.vx, this.vy) * 0.96));
     this.fallYaw = Math.atan2(dirX, dirY);
@@ -156,8 +162,7 @@ export class Actor {
     if (this.sprite.isCropped) this.sprite.setCrop();
     this.animT += dt;
     const zeroG = this.w.ship.zeroG;
-    const targetFloat = zeroG && this.fallT <= 0 ? 6 + Math.sin(this.animT * 2 + this.floatPh) * 2 : 0;
-    this.floatOff += (targetFloat - this.floatOff) * Math.min(1, dt * 4);
+    this.floatOff = liftStep(this.sprite, zeroG, this.w.t, this.floatPh, dt);
     let mode: 'idle' | 'walk' | 'act' | 'up' | 'upwalk' | 'ko' = 'idle';
     if (this.ko) mode = 'ko';
     else if (this.isDown && this.fallT < 10) mode = 'up';
@@ -185,6 +190,11 @@ export class Actor {
       this.sprite.setAngle(Math.sin(this.animT * 1.3 + this.floatPh) * 18);
     } else {
       this.sprite.setAngle(0);
+    }
+    // Cubierta y POV elevan la malla en vertical, sin alterar la casilla de sus pies.
+    if (this.w.deck && this.floatOff && !slipping) {
+      this.sprite.setPosition(this.x, this.y + 1);
+      if (!this.ko && this.fallT <= 0) this.sprite.setAngle(0);
     }
     this.sprite.setDepth(sortDepth(this.y));
     this.sprite.setVisible(!this.hidden);
