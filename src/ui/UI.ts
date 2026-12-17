@@ -4,7 +4,7 @@ import { characterSheet, CHAR_FRAMES } from '../gfx/characters';
 import { WorldLabels } from './Labels';
 import { Minimap } from './Minimap';
 import { TouchControls } from './Touch';
-import { mp, MP_AVAILABLE, shareLink } from '../net/Net';
+import { mp, MP_AVAILABLE, shareLink, DESKTOP } from '../net/Net';
 import { VoiceChat } from '../net/Voice';
 import { esc, fmtTime } from '../core/util';
 import { TOOLS, TOOL_ORDER } from '../data/tools';
@@ -540,7 +540,8 @@ export class UI {
     const field = this.overlay.querySelector<HTMLInputElement>('[data-k="seed"]')!;
     field.addEventListener('input', () => { this.seed = field.value.trim().toUpperCase(); });
     this.on('[data-act="story"]', () => this.handlers.start('historia', this.seed));
-    this.on('[data-act="mp"]', () => (mp.session?.code ? this.showLobby() : this.showMultiplayer()));
+    if (DESKTOP) this.on('[data-act="exit"]', () => window.close());
+    else this.on('[data-act="mp"]', () => (mp.session?.code ? this.showLobby() : this.showMultiplayer()));
     this.on('[data-act="modes"]', () => this.showModes());
     this.on('[data-act="profile"]', () => this.showProfile());
     this.on('[data-act="options"]', () => this.showOptions(() => this.showMenu()));

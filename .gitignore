@@ -4,6 +4,7 @@ node_modules/
 # compilados (se generan con npm run build)
 dist/
 dist-artifact/
+dist-desktop/
 deploy/dist/
 deploy/slides/
 

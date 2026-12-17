@@ -4,8 +4,9 @@ export interface PeerLook { uniform: string; hat: HatStyle }
 export interface Peer { pid: number; name: string; look: PeerLook; host?: boolean }
 export interface RoomInfo { code: string; pid: number; host: boolean; peers: Peer[] }
 
-/** ¿Hay servidor multijugador? (el artifact no lo tiene: es una página estática) */
-export const MP_AVAILABLE = import.meta.env.MODE !== 'artifact';
+/** Las versiones estáticas y el prototipo local de PC carecen de servidor de salas. */
+export const DESKTOP = import.meta.env.MODE === 'desktop';
+export const MP_AVAILABLE = !DESKTOP && import.meta.env.MODE !== 'artifact';
 
 const url = (p: string) => new URL(p, location.href);
 
