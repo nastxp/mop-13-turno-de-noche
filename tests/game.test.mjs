@@ -566,6 +566,26 @@ test('Mando estándar en menús y turno, zona muerta, herramientas y desconexió
   await press(8);
   assert.equal(await p.evaluate(() => __mop.ui.modal), 'map');
   await press(1);
+  const position = await p.evaluate(() => {
+    const w = __mop.scene(),
+      player = w.player;
+    const start = { x: player.x, y: player.y };
+    const wc = w.map.props.find((t) => t.kind === 'toilet' && t.spots.length);
+    w.emerg.clogToilet(wc);
+    Object.assign(player, w.map.tileCenter(wc.spots[0].tx, wc.spots[0].ty), { vx: 0, vy: 0 });
+    return start;
+  });
+  await press(0);
+  await p.locator('[data-repair=drain]').waitFor();
+  await press(5);
+  assert.equal(await p.evaluate(() => document.activeElement.dataset.part), '1');
+  await press(0);
+  assert.equal(await p.locator('[data-repair]').getAttribute('data-revision'), '1');
+  await press(1);
+  await p.locator('[data-repair]').waitFor({ state: 'detached' });
+  await p.evaluate((pos) => {
+    Object.assign(__mop.scene().player, pos);
+  }, position);
   await press(9);
   await p.locator('[data-act=resume]').waitFor();
   await press(9);
