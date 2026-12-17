@@ -5,6 +5,7 @@ import { GameScene } from './scenes/GameScene';
 import { ui } from './ui/UI';
 import { saves } from './systems/SaveManager';
 import { audio } from './systems/AudioManager';
+import { dailyShift } from './core/shiftBonus';
 import { randomSeedString } from './core/Rng';
 import { SHIFT_SECONDS } from './config';
 import { CHALLENGES, STORY } from './data/missions';
@@ -26,10 +27,10 @@ async function boot() {
   } catch { /* sin fuentes web: se usa monospace */ }
 
   const game = new Phaser.Game({
-    type: Phaser.AUTO,
+    type: Phaser.CANVAS,
     parent: 'game',
     backgroundColor: '#05040c',
-    pixelArt: true,
+    pixelArt: false,
     roundPixels: true,
     scale: {
       mode: Phaser.Scale.RESIZE,
@@ -60,7 +61,10 @@ async function boot() {
       const d = saves.data;
       seed = seed || randomSeedString();
       let cfg: ShiftConfig;
-      if (mode === 'historia') {
+      if (mode === 'diaria') {
+        const { day, ship, seed, duration } = dailyShift();
+        cfg = { mode, ship, daily: day, seed, duration, night: 1, difficulty: 1.15 };
+      } else if (mode === 'historia') {
         const night = d.night;
         // tras la última noche, la campaña repite misiones cada vez más difíciles
         const mission = night <= STORY.length ? STORY[night - 1].mission : STORY[1 + ((night - 2) % (STORY.length - 1))].mission;
@@ -71,6 +75,7 @@ async function boot() {
       } else if (mode === 'zen') cfg = { mode, night: 1, seed, difficulty: 0.5, duration: null };
       else if (mode === 'caos') cfg = { mode, night: 1, seed, difficulty: 1.55, duration: SHIFT_SECONDS };
       else cfg = { mode: 'infinito', night: 1, seed, difficulty: 1, duration: null };
+      cfg.ship ??= saves.data.settings.ship;
       // en una sala: el anfitrión simula para todos; un invitado que empieza solo abandona la sala
       const ses = mp.session;
       if (ses?.code && ses.isHost) cfg.netRole = 'host';

@@ -1,29 +1,42 @@
-# MOP-13 para Windows · Prueba individual
+# MOP-13 para Windows y preparación de Steam
 
-Este cliente abre el juego desde el disco con Electron. Ejecuta los mismos modos individuales, cuatro vistas y mezcla de audio que la web. El menú incluye **Salir al escritorio** y permite alternar pantalla completa con F11 o Alt + Intro. El perfil de escritorio se guarda localmente, separado de los datos del navegador.
+El cliente ejecuta el juego desde el disco con Electron. **La beta portátil funciona sin una cuenta de Steam.** La cuenta de Steamworks, el App ID y el Depot ID de Windows se necesitan para preparar la edición integrada. Ningún comando de este proyecto sube contenido ni publica la aplicación.
 
-## Preparar el cliente
+## Construcción reproducible de la beta
 
-Con Node.js y npm, desde la raíz del proyecto, ejecuta
+En la rama `codex/prototipo-windows`, usa Node 22 o posterior y ejecuta estos comandos desde la raíz. Descarga el [runtime oficial de Electron 45.8.1 para Windows x64](https://github.com/electron/electron/releases/tag/v45.8.1) en el directorio superior. El empaquetador verifica la huella SHA-256 antes de extraerlo. Windows utiliza tar.exe y Linux utiliza unzip.
 
 ```sh
 npm ci
-npm run build:desktop
+npm test
+npm run package:win -- ../electron-v45.8.1-win32-x64.zip
 ```
 
-El resultado es una aplicación Electron en `dist-desktop/`. Incluye el paquete de producción, un listado de los archivos que el protocolo interno puede servir, el proceso principal y las licencias. Para abrirla durante el desarrollo con una instalación de Electron 45.8.1, utiliza `electron dist-desktop`. La compilación normal de la web sigue usando `npm run build`.
+El resultado es `dist-pc/windows/content`. Distribuye su contenido completo incluyendo las licencias. Para desarrollo puedes abrir `electron dist-desktop` después de `npm run build:desktop`. El build web sigue usando `npm run build`. Las compilaciones regeneran las carpetas de salida. Guarda fuera de ellas las copias a conservar.
 
-## Preparar una prueba portátil
+### Pruebas sobre Windows
 
-1. Descarga el [runtime oficial de Electron 45.8.1](https://github.com/electron/electron/releases/tag/v45.8.1) para Windows x64 y contrasta el SHA-256 con `SHASUMS256.txt` del mismo lanzamiento. Para una edición pública, revisa primero las actualizaciones disponibles.
-2. En un directorio nuevo, extrae el paquete completo. Sustituye el ejemplo `resources/default_app.asar` por una carpeta `resources/app` con el contenido de `dist-desktop`. Debe quedar `resources/app/package.json`.
-3. Cambia `electron.exe` y `electron_wer.dll` a `MOP-13.exe` y `MOP-13_wer.dll` respectivamente. Conserva los archivos vecinos y las licencias. Comprime la carpeta completa. Consulta la [guía de distribución](https://www.electronjs.org/docs/latest/tutorial/application-distribution).
-4. Prueba en un perfil de Windows limpio. Sin conexión, inicia Historia, entra en Cubierta 3D, pulsa C para pasar a POV, comprueba los controles y termina un turno. Cierra y abre el juego para verificar que se mantiene el progreso.
+- En una cuenta Windows limpia arranca MOP-13.exe sin red y completa un turno. Alterna Cubierta 3D y POV, prueba escalas, F11, Alt + Intro, pérdida de foco, audio, rendimiento y mando físico. Comprueba el mapa, el radar, los modelos del vestuario y su rotación.
+- Cierra y abre el cliente. Comprueba créditos, logros y ajustes. Con el prototipo anterior, verifica que los datos de su navegador integrado se importan en el perfil local vacío.
+- Crea una sala con un segundo equipo. Prueba teclado y mando, conexión desde la web, desconexión y reentrada, capacidad de cuatro participantes y aceptación y rechazo del permiso de micrófono. Prueba las dos rutas de conectividad del servidor de producción y la voz desde dos redes diferentes.
+- Prueba el final de una guardia diaria. Confirma la puntuación y el cambio de jornada a medianoche UTC. En cooperativo la prima es compartida y la decisión corresponde al anfitrión.
 
-## Antes de distribuir en Steam
+La campaña individual funciona sin red. El cooperativo usa el host HTTPS fijado en `scripts/prepare-desktop.mjs` con WebSocket y sondeo largo de respaldo. La voz utiliza WebRTC. El juego funciona sin micrófono. No declares compatibilidad completa con mando, voz o Steam Deck sin validar hardware y redes reales.
 
-- Verificar rendimiento, sonido, ratón, foco, guardado y salida en equipos físicos con Windows. Revisar la presentación del ejecutable, el icono y la firma de la aplicación.
-- El prototipo desactiva las salas y la voz. La web utiliza rutas relativas en `/mp`. Para ofrecer cooperativo en PC habrá que elegir y probar un servidor accesible desde el cliente, el identificador de versión, las reconexiones y los permisos de voz. No se debe anunciar esta función en la ficha mientras esté pendiente.
-- Revisar mandos y accesibilidad. Si se incorpora Steam Cloud, definir el archivo de progreso por cuenta, su migración, la recuperación de copias y la resolución de conflictos antes de activar la sincronización.
-- Inventariar licencias y recursos creados con ayuda de IA, incluida la portada y el atlas de materiales. Revisar la [encuesta de contenido](https://partner.steamgames.com/doc/gettingstarted/contentsurvey?l=spanish).
-- Completar la [incorporación de Steamworks](https://partner.steamgames.com/doc/gettingstarted/onboarding?l=spanish), preparar la ficha y probar la compilación en una rama privada antes de la revisión. El prototipo es independiente de Steam, sin App ID ni claves de publicación.
+## Steamworks
+
+1. Completa el [alta de Steamworks](https://partner.steamgames.com/doc/gettingstarted/onboarding?l=spanish) y obtén el App ID de MOP-13 y el Depot ID para Windows. Configura el ejecutable de lanzamiento como `MOP-13.exe` con directorio de trabajo en la raíz del depot. No guardes credenciales ni tokens en el repositorio.
+2. Ejecuta `npm run steam:kit`. En `dist-pc/kit/logros.csv` se generan los 24 nombres de API, títulos y descripciones para dar de alta los [logros](https://partner.steamgames.com/doc/features/achievements). Es una hoja de referencia. Configura los permisos de cliente, añade los iconos y comprueba en un entorno de prueba que coinciden las claves. Los logros locales se concilian al cargar el perfil de Steam y al guardar. Una operación fallida se vuelve a intentar. Reiniciar los datos locales no elimina logros de Steam.
+3. En [Steam Auto-Cloud](https://partner.steamgames.com/doc/features/cloud) configura la raíz `WinAppDataRoaming`, subcarpeta `MOP-13/Profiles/{64BitSteamID}`, patrón `progress.json`, sin recursión y para Windows. Reserva cuota suficiente para el límite de 1 MiB por partida. Excluye la configuración de equipo, los temporales y las copias. Prueba dos cuentas en un equipo, dos equipos por cuenta y una partida sin conexión con posterior conflicto. El perfil `local` se mantiene separado y nunca se asigna automáticamente a otra identidad.
+4. Para generar la carpeta integrada, obtén el paquete con `npm pack steamworks.js@0.4.0 --ignore-scripts`. Comprueba los permisos de distribución del SDK y las dependencias nativas. El script contrasta la huella SHA-512 e incluye solo el enlace de Windows x64 y su licencia en la edición de Steam. El cliente valida la aplicación y la cuenta con Steam en el arranque. Un error evita abrir un perfil equivocado.
+
+Ejemplo de PowerShell una vez asignados ambos números en Steamworks
+
+```powershell
+$env:MOP13_APP_ID = Read-Host "App ID de MOP-13"
+$env:MOP13_DEPOT_ID = Read-Host "Depot ID de Windows"
+npm run package:steam -- ../electron-v45.8.1-win32-x64.zip ./steamworks.js-0.4.0.tgz
+```
+
+5. Comprueba las carpetas `dist-pc/steam/content` y `dist-pc/steam/scripts`. El archivo `app_preview.vdf` del kit tiene marcadores hasta que se construye la edición integrada. En [SteamPipe](https://partner.steamgames.com/doc/sdk/uploading) usa la configuración generada con los números asignados. `Preview` vale `1` y se omite `SetLive`. Se trata de una previsualización del manifiesto. La subida a una rama privada es una operación independiente.
+6. Antes de la distribución revisa licencias, firma, icono del ejecutable, avisos de privacidad, requisitos de red, versiones de Electron y Steamworks, capturas y ficha. Declara los recursos generados con asistencia de IA, incluida la portada y el atlas de materiales, según la [encuesta de contenido](https://partner.steamgames.com/doc/gettingstarted/contentsurvey?l=spanish). Valida en Steam la cuenta, el arranque, las invitaciones por código, la recuperación de progreso y los 24 logros antes de anunciar características de la tienda.

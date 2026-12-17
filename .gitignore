@@ -5,6 +5,7 @@ node_modules/
 dist/
 dist-artifact/
 dist-desktop/
+dist-pc/
 deploy/dist/
 deploy/slides/
 

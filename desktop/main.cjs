@@ -1,6 +1,9 @@
-const { app, BrowserWindow, Menu, protocol, session, dialog } = require('electron');
+const { app, BrowserWindow, Menu, protocol, session, dialog, ipcMain } = require('electron');
 const { readFile } = require('node:fs/promises');
 const { join, extname } = require('node:path');
+const runtime = require('./runtime.json');
+const { openProfile } = require('./profile.cjs');
+const { ws, relay } = require('./relay.cjs').createRelay(runtime.server);
 const files = require('./files.json');
 
 // Un origen estable para guardar el progreso sin abrir un puerto ni cargar el sitio público.
@@ -23,7 +26,7 @@ const policy = [
   "img-src 'self' data: blob:",
   "worker-src 'self' blob:",
   "media-src 'self' blob:",
-  "connect-src 'self' data: blob:",
+  `connect-src 'self' data: blob: ${ws}`,
   "object-src 'none'",
   "frame-src 'none'",
   "base-uri 'none'",
@@ -38,8 +41,22 @@ protocol.registerSchemesAsPrivileged([
 
 let win;
 async function start() {
+  const profile = openProfile(app.getPath('appData'), runtime);
+  const ownWindow = (contents) => contents === win?.webContents && !!contents && contents.getURL() === entry;
+  const trusted = (event) => ownWindow(event.sender) && event.senderFrame === event.sender.mainFrame;
+  ipcMain.on('profile:load', (event) => {
+    event.returnValue = trusted(event) ? { server: runtime.server, ...profile.load() } : null;
+  });
+  ipcMain.on('profile:save', (event, text) => {
+    try {
+      event.returnValue = trusted(event) && profile.save(text);
+    } catch {
+      event.returnValue = false;
+    }
+  });
   Menu.setApplicationMenu(null);
   protocol.handle('mop', async (request) => {
+    if (request.url.startsWith(host + '/mp/')) return relay(request);
     const file = paths.get(request.url);
     if (request.method !== 'GET' || !file) return new Response('No disponible', { status: 404 });
     const headers = {
@@ -49,10 +66,40 @@ async function start() {
     };
     return new Response(await readFile(file), { headers });
   });
-  const allow = (contents, key) =>
-    contents === win?.webContents && contents?.getURL() === entry && (key === 'pointerLock' || key === 'fullscreen');
-  session.defaultSession.setPermissionRequestHandler((contents, key, reply) => reply(allow(contents, key)));
-  session.defaultSession.setPermissionCheckHandler(allow);
+  const allow = (contents, key) => ownWindow(contents) && (key === 'pointerLock' || key === 'fullscreen');
+  let micAllowed = false;
+  session.defaultSession.setPermissionRequestHandler((contents, key, reply, details) => {
+    if (key !== 'media') return reply(allow(contents, key));
+    if (
+      !ownWindow(contents) ||
+      !details.isMainFrame ||
+      details.mediaTypes?.length !== 1 ||
+      details.mediaTypes[0] !== 'audio'
+    )
+      return reply(false);
+    if (micAllowed) return reply(true);
+    dialog
+      .showMessageBox(win, {
+        type: 'question',
+        buttons: ['Cancelar', 'Permitir esta sesión'],
+        cancelId: 0,
+        defaultId: 0,
+        title: 'MOP-13 · Chat de voz',
+        message: '¿Permitir el micrófono para hablar con la tripulación?',
+        detail: 'Puedes seguir jugando sin activar el micrófono.',
+      })
+      .then(
+        ({ response }) => {
+          micAllowed = response === 1 && ownWindow(contents);
+          reply(micAllowed);
+        },
+        () => reply(false),
+      );
+  });
+  session.defaultSession.setPermissionCheckHandler(
+    (contents, key, _origin, details) =>
+      allow(contents, key) || (key === 'media' && ownWindow(contents) && micAllowed && details.mediaType === 'audio'),
+  );
   win = new BrowserWindow({
     title: 'MOP-13 · Turno de noche',
     width: 1440,
@@ -62,6 +109,7 @@ async function start() {
     backgroundColor: '#06101c',
     show: false,
     webPreferences: {
+      preload: join(__dirname, 'preload.cjs'),
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,

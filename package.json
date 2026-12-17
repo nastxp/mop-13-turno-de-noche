@@ -3,13 +3,16 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "MOP-13 — Turno de noche en el espacio. Simulador de conserje espacial en 3D y pixel art.",
+  "description": "MOP-13 — Turno de noche en el espacio. Simulador de conserje espacial en Cubierta 3D y primera persona.",
   "scripts": {
     "dev": "vite --port 5173",
     "build": "tsc --noEmit && vite build",
     "build:desktop": "tsc --noEmit && vite build --mode desktop --outDir dist-desktop/game && node scripts/prepare-desktop.mjs",
+    "package:win": "npm run build:desktop && node scripts/pc-build.mjs windows",
+    "package:steam": "npm run build:desktop && node scripts/pc-build.mjs steam",
+    "steam:kit": "npm run build:desktop && node scripts/pc-build.mjs kit",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build && node --test tests/game.test.mjs tests/world.test.mjs",
+    "test": "npm run build && node --test tests/game.test.mjs tests/world.test.mjs tests/desktop.test.mjs",
     "preview": "vite preview --port 4173",
     "deploy:prepare": "npm run build && node scripts/prepare-deploy.mjs",
     "start": "node deploy/server.js"

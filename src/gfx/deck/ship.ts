@@ -1,3 +1,5 @@
+import { fleet, type ShipStyle } from '../../data/fleet';
+import { facade, aisle } from './architecture';
 import { cotLayout, isCot } from '../../core/posture';
 import type { ShipMap, Prop } from '../../world/ShipMap';
 import { Tile } from '../../world/ShipMap';
@@ -16,7 +18,17 @@ const decks: Record<RoomId, number> = {
   hidroponico: 0x91ada1,
 };
 
-function bulkhead(k: Parts, x: number, z: number, front: boolean, lamp: boolean, power: boolean, pov: boolean) {
+export function bulkhead(
+  k: Parts,
+  ship: ShipStyle,
+  x: number,
+  z: number,
+  front: boolean,
+  lamp: boolean,
+  power: boolean,
+  pov: boolean,
+) {
+  const hull = fleet[ship];
   const y = front ? 0.076 : pov ? 2.44 : 1.67;
   k.part('box', 'alloy', dark, x, y / 2, z, 1, y, 0.94);
   k.part('bevel', 'alloy', steel, x, y, z, 0.99, 0.08, 0.92);
@@ -27,10 +39,10 @@ function bulkhead(k: Parts, x: number, z: number, front: boolean, lamp: boolean,
   }
   const n = Math.floor(x) + Math.floor(z) * 3;
   const maintenance = n % 5 === 1 || n % 7 === 2;
-  const metal = n % 4 === 0 ? 0x829198 : 0xb7bdbe;
-  const light = power ? 0xd4faff : red;
+  const metal = n % 4 === 0 ? hull.edge : hull.wall;
+  const light = power ? hull.lamp : red;
   if (!pov) {
-    k.part('plane', maintenance ? 'service' : 'panel', 0x909eac, x, y + 0.094, z, 0.82, 0.59, 1, -quarter);
+    k.part('plane', maintenance ? 'service' : 'panel', hull.wall, x, y + 0.094, z, 0.82, 0.59, 1, -quarter);
     if (n % 4 === 1) k.part('plane', 'stripe', 0xefe9d4, x, y + 0.099, z - 0.22, 0.76, 0.048, 1, -quarter);
   }
   if (front) return;
@@ -56,23 +68,24 @@ function bulkhead(k: Parts, x: number, z: number, front: boolean, lamp: boolean,
     k.part('box', 'alloy', rubber, x, 0.216, side(0.55), 0.986, 0.156, 0.125);
     k.part('box', 'alloy', trim, x - 0.478, 0.15 + h * 0.52, side(0.532), 0.056, h + 0.34, 0.142);
     k.part('box', 'gasket', dark, x - 0.478, 0.15 + h * 0.5, side(0.611), 0.033, h * 0.74, 0.048);
-    k.part('box', 'light', power ? 0x81d0ed : red, x, 0.187, side(0.615), 0.689, 0.021, 0.015);
-    k.part('plane', 'glow', power ? 0x144265 : 0x651504, x, 0.019, side(0.76), 1.3, 1, 1, -quarter);
-    if (!maintenance && n % 3 !== 0) {
+    k.part('box', 'light', power ? hull.lamp : red, x, 0.187, side(0.615), 0.689, 0.021, 0.015);
+    k.part('plane', 'glow', power ? hull.glow : 0x651504, x, 0.019, side(0.76), 1.3, 1, 1, -quarter);
+    facade(k, ship, x, h, z, s, n, power);
+    if (!maintenance && n % 3 !== 0 && ship === 'fragua') {
       k.part('plane', 'panel-code', 0xe8edee, x + 0.166, 0.32 + h * 0.658, side(0.569), 0.231, 0.154, 1, 0, rot);
     }
     const rail = pov ? 2.16 : 1.43;
     for (const j of [0, 1]) {
       const r = rail + j * 0.105;
-      k.rod(j === 1 ? 0xc48755 : steel, j ? 0.069 : 0.113, x - 0.5, r, side(0.521), x + 0.5, r, side(0.521));
+      k.rod(j === 1 ? hull.stripe : hull.edge, j ? 0.069 : 0.113, x - 0.5, r, side(0.521), x + 0.5, r, side(0.521));
       k.rod(rubber, j ? 0.086 : 0.133, x - 0.375, r, side(0.521), x - 0.327, r, side(0.521), 'gasket');
     }
     if (lamp) {
       const ly = pov ? 1.942 : 1.302;
       k.part('bevel', 'alloy', rubber, x, ly, side(0.551), 0.924, 0.156, 0.193);
       k.part('box', 'light', light, x, ly, side(0.658), 0.732, 0.064, 0.046);
-      k.part('plane', 'glow', power ? 0x6199b6 : 0xb53913, x, ly, side(0.707), 1.8, 0.758, 1, 0, rot);
-      k.part('plane', 'glow', power ? 0x42778f : 0x64200f, x, 0.016, side(1.13), 2.02, 2.4, 1, -quarter);
+      k.part('plane', 'glow', power ? hull.glow : 0xb53913, x, ly, side(0.707), 1.8, 0.758, 1, 0, rot);
+      k.part('plane', 'glow', power ? hull.glow : 0x64200f, x, 0.016, side(1.13), 2.02, 2.4, 1, -quarter);
       for (const i of [-1, 1]) k.part('box', 'alloy', dark, x + i * 0.302, ly, side(0.691), 0.017, 0.12, 0.028);
     }
     if (pov) {
@@ -85,6 +98,7 @@ function bulkhead(k: Parts, x: number, z: number, front: boolean, lamp: boolean,
 
 export function buildDeck(
   k: Parts,
+  ship: ShipStyle,
   map: ShipMap,
   px: number,
   pz: number,
@@ -93,6 +107,7 @@ export function buildDeck(
   t: number,
   pov: boolean,
 ) {
+  const hull = fleet[ship];
   const near = (x: number, z: number) => Math.abs(x - px) < span && Math.abs(z - pz) < (pov ? span : 11);
   for (let z = Math.max(0, Math.floor(pz - (pov ? span : 11))); z <= Math.min(map.h - 1, pz + (pov ? span : 7)); z++) {
     for (let x = Math.max(0, Math.floor(px - span)); x <= Math.min(map.w - 1, px + span); x++) {
@@ -103,12 +118,24 @@ export function buildDeck(
       if (!k.inView(X, 1.21, Z, 1.95)) continue;
       if (tile === Tile.Wall) {
         const front = !pov && Z > pz && (map.isFloorish(x, z - 1) || Math.abs(px - X) < 1.2);
-        bulkhead(k, X, Z, front, x % 3 === 0, power, pov);
+        bulkhead(k, ship, X, Z, front, x % 3 === 0, power, pov);
         continue;
       }
       const room = map.roomAt[map.idx(x, z)] ?? 'pasillo';
       const rot = ((x * 13 + z * 3) % 4) * quarter;
-      k.part('plane', 'deck', decks[room], X, 0, Z, 1, 1, 1, -quarter, rot);
+      k.part(
+        'plane',
+        ship === 'fragua' && (x + z) % 4 === 1 ? 'service' : 'deck',
+        (x + z) % 5 === 1 ? decks[room] : hull.deck,
+        X,
+        0,
+        Z,
+        1,
+        1,
+        1,
+        -quarter,
+        rot,
+      );
       if (z === 13 && x % 11 === 5) {
         k.part('plane', 'stencil', 0xe9ebdb, X, 0.009, Z, 0.825, 0.741, 1, -quarter, -quarter);
         for (const side of [-1, 1])
@@ -118,13 +145,13 @@ export function buildDeck(
       if (map.tile(x + 1, z) === Tile.Wall) k.shade(X + 0.51, Z, 1.11, 2.04);
       if (map.tile(x, z + 1) === Tile.Wall) k.shade(X, Z + 0.49, 1.98, 1.04);
       if (pov) {
-        k.part('plane', (x + 2 * z) % 5 === 0 ? 'service' : 'panel', 0x758594, X, 2.46, Z, 1, 1, 1, quarter);
+        k.part('plane', (x + 2 * z) % 5 === 0 ? 'service' : 'panel', hull.wall, X, 2.46, Z, 1, 1, 1, quarter);
         if (z % 3 === 1 && x % 2 === 0) {
           k.part('bevel', 'alloy', rubber, X, 2.406, Z, 0.96, 0.1, 0.52);
-          k.part('plane', 'glow', power ? 0x52667c : 0x661703, X, 2.311, Z, 2.12, 1.22, 1, quarter);
-          k.part('plane', 'glow', power ? 0x263e50 : 0x4c0d0a, X, 0.023, Z, 2, 2.4, 1, -quarter);
+          k.part('plane', 'glow', power ? hull.glow : 0x661703, X, 2.311, Z, 2.12, 1.22, 1, quarter);
+          k.part('plane', 'glow', power ? hull.glow : 0x4c0d0a, X, 0.023, Z, 2, 2.4, 1, -quarter);
           for (const s of [-1, 1])
-            k.part('box', 'light', power ? 0xeaffff : 0x9e2915, X, 2.35, Z + s * 0.121, 0.82, 0.04, 0.092);
+            k.part('box', 'light', power ? hull.lamp : 0x9e2915, X, 2.35, Z + s * 0.121, 0.82, 0.04, 0.092);
         }
         if (x % 4 === 0) {
           k.part('bevel', 'alloy', dark, X, 2.284, Z, 0.16, 0.29, 1);
@@ -133,11 +160,11 @@ export function buildDeck(
             const edge = z === 12 ? -1 : 1;
             k.part('box', 'alloy', dark, X, 2.05, Z + edge * 0.29, 0.16, 0.21, 0.63, -edge * 0.72);
             k.part('box', 'alloy', dark, X, 1.2, Z + edge * 0.48, 0.18, 2.23, 0.17);
-            k.part('box', 'light', power ? amber : red, X, 1.45, Z + edge * 0.382, 0.072, 0.63, 0.03);
+            k.part('box', 'light', power ? hull.lamp : red, X, 1.45, Z + edge * 0.382, 0.072, 0.63, 0.03);
             k.part(
               'plane',
               'glow',
-              power ? 0xf78a24 : 0xa91410,
+              power ? hull.glow : 0xa91410,
               X,
               1.45,
               Z + edge * 0.35,
@@ -160,16 +187,14 @@ export function buildDeck(
               0,
               edge === 1 ? Math.PI : 0,
             );
-            k.part('plane', 'glow', power ? 0x924707 : 0x8e1210, X, 0.022, Z + edge * 0.28, 0.89, 2.14, 1, -quarter);
+            k.part('plane', 'glow', power ? hull.glow : 0x8e1210, X, 0.022, Z + edge * 0.28, 0.89, 2.14, 1, -quarter);
           }
         }
         if (x % 4 === 0) k.part('drum', 'alloy', steel, X + 0.445, 2.32, Z, 0.11, 1, 0.11, quarter);
       }
       if (z === 12 || z === 14) {
         const a = z === 12 ? -1 : 1;
-        k.part('box', 'paint', 0xe8a435, X, 0.006, Z + a * 0.26, 1, 0.01, 0.051);
-        k.part('box', 'alloy', rubber, X, 0.012, Z + a * 0.36, 1, 0.02, 0.1);
-        k.part('box', 'light', power ? cyan : red, X, 0.025, Z + a * 0.36, 0.48, 0.015, 0.022);
+        aisle(k, ship, X, Z, a, power);
         if (x % 4 === 0)
           for (const side of [-1, 1]) {
             k.part('plane', 'paint', 0xe3e6dc, X, 0.012, Z + side * 0.082, 0.096, 0.23, 1, -quarter, side * 0.67);

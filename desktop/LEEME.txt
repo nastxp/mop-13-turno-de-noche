@@ -1,0 +1,42 @@
+MOP-13 · TURNO DE NOCHE
+Windows x64 · Beta 2
+
+1. Extrae la carpeta completa. Abre MOP-13.exe en esa carpeta.
+2. En Nave, elige Aurora, Fragua o Nexo. Arrastra el modelo para inspeccionarlo.
+3. En Vista, elige Cubierta 3D o POV. Pulsa Historia y ficha para empezar.
+4. Si prefieres una partida corta, entra en Más modos y elige Guardia diaria.
+
+Controles
+WASD para moverte. Mayúsculas para correr. Apunta con el ratón.
+Clic o espacio para usar la herramienta. Mantén E para interactuar.
+Q cambia de herramienta. C cambia de cámara. G o el reloj activan el radar.
+M abre el mapa. Tab muestra las tareas. Esc abre la pausa.
+F11 o Alt + Intro alternan la pantalla completa.
+
+Mando con distribución estándar
+Palanca izquierda para moverte, derecha para apuntar o mirar, A para interactuar,
+LT para correr y RT para usar la herramienta. LB y RB cambian de herramienta.
+Y alterna cámara. Vista abre el mapa. Menú abre la pausa.
+Cruceta derecha activa el radar. Cruceta arriba muestra las tareas.
+En los menús, A acepta, B vuelve y LB o RB recorren los controles.
+
+Prima de la cuadrilla
+Encadena 4 residuos con menos de 12 segundos entre uno y otro. Deja que pasen
+9 segundos para cobrar 12 CR. Si prefieres arriesgar la prima, pulsa F o B.
+Entrará una plaga y tendrás 45 segundos para retirar 6 residuos más por 36 CR.
+
+El modo individual utiliza los recursos del equipo. Las dos cámaras requieren
+WebGL 2 y aceleración gráfica. Para mejorar el rendimiento activa Reducir efectos.
+El cooperativo usa el servidor web de MOP-13, requiere conexión y admite hasta
+cuatro conserjes por sala. La voz es opcional. Para jugar sin micrófono, cancela
+la solicitud de permiso. El anfitrión elige la nave y decide si arriesgar la prima.
+
+El perfil se guarda en %APPDATA%\MOP-13\Profiles\local.
+Al iniciar por primera vez se importa el progreso compatible del prototipo de PC.
+El juego conserva una copia anterior en progress.json.bak. La partida del
+navegador web es independiente. Los logros de esta beta son locales.
+
+Compilación de prueba independiente de Steam, sin firma del desarrollador.
+Verifica la procedencia antes de ejecutarla. No desactives la protección de Windows.
+Incluye Electron 45.8.1. Las licencias de Electron y Chromium están en la raíz.
+Las de Phaser, Three.js y las fuentes se encuentran en resources/app/licenses.

@@ -9,10 +9,13 @@ export class Minimap {
   private base: HTMLCanvasElement | null = null;
 
   constructor(public canvas: HTMLCanvasElement, public s: number) {
-    canvas.width = MAP_W * s;
-    canvas.height = MAP_H * s;
+    const density = s <= 4 ? 3 : 2;
+    this.s *= density;
+    canvas.width = MAP_W * this.s;
+    canvas.height = MAP_H * this.s;
+    if (s <= 4) canvas.style.width = MAP_W * s + 'px';
     this.ctx = canvas.getContext('2d')!;
-    this.ctx.imageSmoothingEnabled = false;
+    this.ctx.imageSmoothingEnabled = true;
   }
 
   setMap(map: ShipMap) {
@@ -56,18 +59,23 @@ export class Minimap {
       g.fillStyle = blink ? '#ff8a3d' : '#ffd23f';
       g.fillRect(f.tx * s, f.ty * s, s, s);
     }
-    const dot = Math.max(2, Math.round(s * 0.9));
+    const dot = Math.max(3, s * .85);
+    const beacon = (x: number, y: number, diameter: number) => {
+      g.beginPath();
+      g.arc(x, y, diameter/2, 0, 2*Math.PI);
+      g.fill();
+    };
     for (const c of w.crew) {
       if (!c.alive || c.hidden) continue;
       const [x, y] = P(c.x, c.y);
       g.fillStyle = c.state === 'knocked' ? (blink ? '#ff4d5a' : '#ffffff') : c.prof === 'inspector' ? '#b067ff' : '#e8e6f8';
-      g.fillRect(x - 1, y - 1, dot, dot);
+      beacon(x,y,dot);
     }
     for (const c of w.creatures) {
       if (!c.alive || c.hidden) continue;
       const [x, y] = P(c.x, c.y);
       g.fillStyle = blink ? '#5dff9b' : '#1fae6c';
-      g.fillRect(x - 1, y - 1, dot + 1, dot + 1);
+      beacon(x,y,dot+1);
     }
     // invitado: tripulación y criaturas que manda el anfitrión
     const nd = w.clientSync?.dots() ?? [];
@@ -75,7 +83,7 @@ export class Minimap {
       const [x, y] = P(nd[i], nd[i + 1]);
       const k = nd[i + 2];
       g.fillStyle = k === 3 ? (blink ? '#5dff9b' : '#1fae6c') : k === 1 ? (blink ? '#ff4d5a' : '#ffffff') : k === 2 ? '#b067ff' : '#e8e6f8';
-      g.fillRect(x - 1, y - 1, dot + (k === 3 ? 1 : 0), dot + (k === 3 ? 1 : 0));
+      beacon(x,y,dot+(k===3?1:0));
     }
     for (const a of alerts) {
       if (!a.x && !a.y) continue;
@@ -96,7 +104,7 @@ export class Minimap {
       g.fillStyle = '#000';
       g.fillRect(x - 2, y - 2, dot + 2, dot + 2);
       g.fillStyle = p.isLocal ? '#ffd23f' : '#4ff0ff';
-      g.fillRect(x - 1, y - 1, dot, dot);
+      beacon(x,y,dot);
     }
   }
 }

@@ -274,6 +274,11 @@ export class Foley {
         noise(3900, 750, 0.047, 0.075);
         tone(828, 0.068, 0.035, 398);
         break;
+      case 'scan':
+        tone(264, .28, .054, 1040, 0, 'sine');
+        tone(1040, .35, .033, 831, .23, 'sine');
+        tone(1320, .44, .016, 1024, .38, 'sine');
+        break;
       case 'pickup':
       case 'repair':
         noise(461, 720, 0.148, 0.22);

@@ -1,3 +1,4 @@
+import { fleet } from '../data/fleet';
 import { esc } from '../core/util';
 import { saves } from '../systems/SaveManager';
 import { mp, DESKTOP } from '../net/Net';
@@ -35,16 +36,19 @@ export function titleScreen(night: string, seed: string) {
       </header>
       <nav aria-label="Menú principal">
         ${action('story', 'Historia', `Noche ${String(d.night).padStart(2, '0')} · ${night}`)}
-        ${DESKTOP ? action('exit', 'Salir al escritorio', 'F11 · Pantalla completa') : action('mp', 'Multijugador', code ? `Volver a la sala ${code}` : 'Cooperativo · Hasta 4 jugadores')}
+        ${action('mp', 'Multijugador', code ? `Volver a la sala ${code}` : 'Cooperativo · Hasta 4 jugadores')}
         ${action('modes', 'Más modos')}
         ${action('profile', 'Mi conserje')}
         ${action('options', 'Opciones')}
         ${action('help', 'Cómo jugar')}
       </nav>
+      <button class="ship-choice" data-act="fleet">
+        <span>Nave</span><strong>${fleet[d.settings.ship].name}</strong><small>${fleet[d.settings.ship].type}</small><b aria-hidden="true">›</b>
+      </button>
       <div class="flight">
         <label class="camera-select">Vista
           <select aria-label="Vista de juego" data-k="camera">
-            ${Object.entries({ deck: 'Cubierta 3D', pov: 'POV · Primera persona', iso: 'Bloques isométricos', classic: 'Pixel art clásico' })
+            ${Object.entries({ deck: 'Cubierta 3D', pov: 'POV · Primera persona' })
               .map(([key,label]) => `<option value="${key}" ${key===d.settings.view?'selected':''}>${label}</option>`).join('')}
           </select>
         </label>
@@ -58,6 +62,8 @@ export function titleScreen(night: string, seed: string) {
         ${d.xp}/${xp} XP
         <b>${d.credits} CR</b>
       </footer>
+      ${DESKTOP ? `<div class="pc-row"><span>F11 · Pantalla completa</span>${action('exit', 'Salir al escritorio')}</div>` : ''}
+      <div class="pad-keys">A Aceptar · B Volver · LB / RB Recorrer menú</div>
     </div>
   </main>`;
 }

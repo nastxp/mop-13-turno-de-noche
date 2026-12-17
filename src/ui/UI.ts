@@ -1,8 +1,11 @@
 import { titleScreen } from './title';
-import { ICONS } from '../gfx/sprites';
-import { characterSheet, CHAR_FRAMES } from '../gfx/characters';
+import { dailyShift, type BonusStatus } from '../core/shiftBonus';
+import { icon } from './deckIcons';
+import { fleet, shipStyle, cameraView, shipIds } from '../data/fleet';
+import { showroom, type Exhibit } from '../gfx/deck/Showroom';
 import { WorldLabels } from './Labels';
 import { Minimap } from './Minimap';
+import { bindGamepad } from './GamepadControls';
 import { TouchControls } from './Touch';
 import { mp, MP_AVAILABLE, shareLink, DESKTOP } from '../net/Net';
 import { VoiceChat } from '../net/Voice';
@@ -10,7 +13,7 @@ import { esc, fmtTime } from '../core/util';
 import { TOOLS, TOOL_ORDER } from '../data/tools';
 import { UPGRADES, SPECIALIZATIONS, type SpecId } from '../data/upgrades';
 import { ROOM_NAMES } from '../data/rooms';
-import { UNIFORM_COLORS, playerLook, type HatStyle } from '../data/crew';
+import { UNIFORM_COLORS, type HatStyle } from '../data/crew';
 import { CHALLENGES, MISSIONS, STORY } from '../data/missions';
 import { CLORO } from '../data/lines';
 import { NOTES } from '../systems/SecretsSystem';
@@ -25,6 +28,7 @@ import type { GameScene } from '../scenes/GameScene';
 import type { ToolState } from '../entities/Player';
 
 export interface HudState {
+  bonus: BonusStatus | null;
   hp: number; maxHp: number; stamina: number; o2: number; status: string;
   night: number; mode: GameMode; modeLabel: string; timeStr: string; subStr: string; progress: number;
   clean: number; integrity: number; power: number; oxygen: number; morale: number; zeroG: boolean; contam: number;
@@ -37,7 +41,7 @@ export interface HudState {
 }
 
 type Modal = 'menu' | 'brief' | 'pause' | 'eval' | 'shop' | 'ship' | 'map' | 'help' | 'mp' | 'lobby' | null;
-export type StartMode = 'historia' | 'infinito' | 'zen' | 'caos' | 'desafio';
+export type StartMode = 'diaria' | 'historia' | 'infinito' | 'zen' | 'caos' | 'desafio';
 
 export interface UIHandlers {
   start: (mode: StartMode, seed: string, opts?: { challenge?: string }) => void;
@@ -47,9 +51,6 @@ export interface UIHandlers {
   mpJoin: (code: string, name: string) => Promise<void>;
   leaveRoom: () => void;
 }
-
-const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
-const icon = (k: string, cls = '') => `<img class="px ${cls}" data-icon="${k}" src="${ICONS[k] ?? BLANK}" alt="">`;
 
 /** Sombreros del vestuario y nivel necesario para desbloquearlos. */
 const HATS: { id: HatStyle; name: string; level: number }[] = [
@@ -97,6 +98,19 @@ export class UI {
     this.buildHud();
     document.addEventListener('keydown', (e) => this.onKey(e));
     this.touch = new TouchControls(this.root, () => this.scene, { map: () => this.toggleMap(), pause: () => this.pauseFromOutside() });
+    bindGamepad({
+      overlay: this.overlay,
+      modal: () => this.modal,
+      scene: () => this.inGame() ? this.scene : null,
+      back: () => {
+        const back = this.overlay.querySelector<HTMLButtonElement>('[data-act="back"], .lobby [data-act="menu"]');
+        if (back) back.click();
+        else this.onKey(new KeyboardEvent('keydown', { key: 'Escape' }));
+      },
+      pause: () => this.pauseFromOutside(),
+      map: () => this.toggleMap(),
+      tasks: () => this.toggleTasks(),
+    });
     this.applySettings();
     // pausa automática al cambiar de pestaña o de ventana
     const autoPause = () => {
@@ -149,7 +163,7 @@ export class UI {
         </div>
         <div class="clock panel">
           <div class="night" data-k="night"></div>
-          <div class="time" data-k="time">22:00</div>
+          <button class="time scan" type="button" data-k="scan" title="Escanear residuos · G" aria-label="Escanear residuos"><span data-k="time">22:00</span><small data-k="scanHint">G · RADAR</small></button>
           <div class="sub" data-k="sub"></div>
           <div class="prog"><i data-k="prog"></i></div>
           <div class="zerog hidden" data-k="zerog">GRAVEDAD CERO</div>
@@ -175,6 +189,7 @@ export class UI {
         <div class="hud-minimap panel" data-k="mm" title="Mapa [M]"><canvas data-k="mmc"></canvas><div class="room-name" data-k="room"></div></div>
         <div class="hud-msg idle" data-k="msg">${icon('cloro')}<div><div class="who">CL-0R0 · SUPERVISIÓN</div><div class="txt" data-k="msgtxt"></div></div></div>
         <div class="banner" data-k="banner"></div>
+        <button class="rush hidden" data-k="rush"></button>
         <div class="toasts"></div>
         <div data-k="arrows"></div>
       </div>
@@ -187,6 +202,8 @@ export class UI {
     this.toastsEl = this.hud.querySelector('.toasts')!;
     this.arrowsEl = this.$.arrows;
     this.minimap = new Minimap(this.$.mmc as HTMLCanvasElement, 3);
+    this.$.scan.addEventListener('click', () => { this.scene?.scan(); this.$.scan.blur(); });
+    this.$.rush.addEventListener('click', () => { this.scene?.acceptRush(); this.$.rush.blur(); });
     this.$.mm.style.pointerEvents = 'auto';
     this.$.mm.addEventListener('click', () => this.toggleMap());
     // micrófono del HUD: activar, silenciar (modo abierto) o mantener pulsado para hablar
@@ -227,15 +244,9 @@ export class UI {
     });
   }
 
-  /** Rellena los iconos del HUD una vez generadas las texturas. */
-  refreshIcons() {
-    this.root.querySelectorAll<HTMLImageElement>('img[data-icon]').forEach((img) => {
-      const src = ICONS[img.dataset.icon!];
-      if (src) img.src = src;
-    });
-  }
-
   attach(scene: GameScene) {
+    this.$.rush.classList.add('hidden');
+    this.$.rush.dataset.phase = '';
     this.scene = scene;
     this.minimap.setMap(scene.map);
     this.pinned = null;
@@ -279,8 +290,27 @@ export class UI {
     this.bar('o2', s.o2 / 100);
     this.$.o2row.classList.toggle('hidden', s.o2 >= 99.5 && s.oxygen > 30);
     this.$.status.textContent = s.status;
+    const bonus = s.bonus;
+    const indicator = this.$.rush as HTMLButtonElement;
+    indicator.classList.toggle('hidden', !bonus);
+    if (bonus) {
+      const guest = this.scene?.netRole === 'client';
+      const action = guest ? 'El anfitrión puede triplicar la prima' : this.touch.enabled ? 'Toca para optar a 36 CR' : 'F / B · Arriesgar por 36 CR';
+      const label = bonus.phase === 'offer' ? `+12 CR en ${bonus.left} s · ${action}` :
+        bonus.phase === 'rush' ? `Prima de 36 CR · ${bonus.count}/6 residuos · ${bonus.left} s` :
+        bonus.phase === 'paid' ? `Prima cobrada · +${bonus.amount} CR` :
+        bonus.phase === 'expired' ? 'Se agotó el tiempo · Prima perdida' : `Racha ×${bonus.count} · ${bonus.left} s`;
+      if (indicator.dataset.phase !== bonus.phase && ['offer','paid','rush'].includes(bonus.phase))
+        audio.sfx(bonus.phase === 'paid' ? 'coin' : 'pickup');
+      indicator.dataset.phase = bonus.phase;
+      indicator.disabled = bonus.phase !== 'offer' || guest;
+      if (indicator.textContent !== label) indicator.textContent = label;
+    }
     this.$.night.textContent = s.modeLabel;
     this.$.time.textContent = s.timeStr;
+    const remaining = this.scene?.scanLeft ?? 0;
+    this.$.scanHint.textContent = remaining > 0 ? (remaining > 5.5 ? 'RASTREO' : `${Math.ceil(remaining)} s`)
+      : this.touch.enabled ? 'RADAR' : 'G · RADAR';
     this.$.sub.textContent = s.subStr;
     (this.$.prog as HTMLElement).style.width = `${Math.round(s.progress * 100)}%`;
     this.$.zerog.classList.toggle('hidden', !s.zeroG);
@@ -477,6 +507,8 @@ export class UI {
   // ───────────────────────── modales ─────────────────────────
 
   private open(modal: Modal, html: string, dim = true) {
+    this.clearPreview?.();
+    this.clearPreview = undefined;
     this.modal = modal;
     this.overlay.innerHTML = `<div class="screen ${dim ? 'dim' : ''}">${html}</div>`;
     const first = this.overlay.querySelector<HTMLElement>('button.primary, button');
@@ -486,6 +518,8 @@ export class UI {
   }
 
   close() {
+    this.clearPreview?.();
+    this.clearPreview = undefined;
     this.modal = null;
     this.hud.inert = false;
     this.overlay.innerHTML = '';
@@ -533,15 +567,16 @@ export class UI {
     this.open('menu', titleScreen(this.nextNightName(), this.seed), false);
     const camera = this.overlay.querySelector<HTMLSelectElement>('[data-k="camera"]')!;
     camera.addEventListener('change', () => {
-      saves.data.settings.view = camera.value as typeof saves.data.settings.view;
+      saves.data.settings.view = cameraView(camera.value);
       saves.data.settings.viewSet = true;
       saves.save();
     });
     const field = this.overlay.querySelector<HTMLInputElement>('[data-k="seed"]')!;
     field.addEventListener('input', () => { this.seed = field.value.trim().toUpperCase(); });
     this.on('[data-act="story"]', () => this.handlers.start('historia', this.seed));
+    this.on('[data-act="fleet"]', () => this.showFleet());
     if (DESKTOP) this.on('[data-act="exit"]', () => window.close());
-    else this.on('[data-act="mp"]', () => (mp.session?.code ? this.showLobby() : this.showMultiplayer()));
+    this.on('[data-act="mp"]', () => (mp.session?.code ? this.showLobby() : this.showMultiplayer()));
     this.on('[data-act="modes"]', () => this.showModes());
     this.on('[data-act="profile"]', () => this.showProfile());
     this.on('[data-act="options"]', () => this.showOptions(() => this.showMenu()));
@@ -550,7 +585,12 @@ export class UI {
 
   private showModes() {
     const d = saves.data;
+    const daily = dailyShift();
     this.open('help', `<div class="card sub-menu"><h2>MÁS MODOS</h2>
+      <button class="daily-shift" data-act="daily">
+        <b>Guardia diaria · ${fleet[daily.ship].name}</b>
+        <span>3 minutos · ${d.daily?.day===daily.day?`Récord de hoy · ${d.daily.score} puntos`:'Consigue tu primera marca del día'}</span>
+      </button>
       <div class="menu-grid">
         <button data-act="infinite">Turno infinito<small>Récord ${fmtTime(d.bestInfinite)}</small></button>
         <button data-act="zen">Limpieza zen<small>Sin emergencias graves</small></button>
@@ -558,6 +598,7 @@ export class UI {
         <button data-act="challenges">Desafíos<small>${d.missionsDone.filter((x) => x.startsWith('c_')).length}/${CHALLENGES.length} superados</small></button>
       </div>
       <div class="row-btns"><button data-act="back">Volver</button></div></div>`);
+    this.on('[data-act="daily"]', () => this.handlers.start('diaria', ''));
     this.on('[data-act="infinite"]', () => this.handlers.start('infinito', this.seed));
     this.on('[data-act="zen"]', () => this.handlers.start('zen', this.seed));
     this.on('[data-act="chaos"]', () => this.handlers.start('caos', this.seed));
@@ -572,7 +613,7 @@ export class UI {
       <p>Nivel ${d.level} · ${d.xp}/${saves.xpForLevel(d.level)} XP · ${d.shifts} turnos</p>
       <div class="menu-grid">
         <button data-act="shop">Taquilla de mejoras<small>${d.credits} créditos</small></button>
-        <button data-act="wardrobe">Vestuario<small>Uniforme y gorro</small></button>
+        <button data-act="wardrobe">Vestuario<small>Uniforme y casco</small></button>
         <button data-act="spec" ${specOk ? '' : 'disabled'}>Especialización<small>${specOk ? (d.spec ? SPECIALIZATIONS[d.spec].name : 'Sin elegir') : 'Nivel 5'}</small></button>
         <button data-act="secrets">Archivo secreto<small>${this.secretCount()} hallazgos</small></button>
         <button data-act="badges">Logros<small>${d.achievements.length}/${Object.keys(ACHIEVEMENTS).length}</small></button>
@@ -609,6 +650,7 @@ export class UI {
     const name = this.mpName() || `MOP-${Math.floor(10 + Math.random() * 89)}`;
     this.open('mp', `<div class="card mp"><h2>MULTIJUGADOR COOPERATIVO</h2>
       <p style="color:var(--muted)">Hasta 4 conserjes en la misma nave. El anfitrión crea la sala y comparte el código; la tripulación, los bichos y las emergencias son los mismos para todos.</p>
+      ${DESKTOP ? `<p class="camera-tip">Servidor · ${esc(new URL(window.mopDesktop!.server).hostname)} · Micrófono opcional</p>` : ''}
       <div class="mp-row"><label>Tu nombre</label><input data-k="name" maxlength="16" value="${esc(name)}"></div>
       <div class="mp-cols">
         <div class="mp-box"><h3>CREAR SALA</h3><p>Serás el anfitrión: tu ordenador simula la nave.</p>
@@ -654,7 +696,7 @@ export class UI {
       ${host
         ? `<h3>MODO</h3><div class="mp-modes">
             <button class="primary" data-mode="historia">Historia · Noche ${saves.data.night}</button>
-            <button data-mode="infinito">Turno infinito</button><button data-mode="zen">Limpieza zen</button><button data-mode="caos">Modo caos</button></div>
+            <button data-mode="diaria">Guardia diaria · 3 min</button><button data-mode="infinito">Turno infinito</button><button data-mode="zen">Limpieza zen</button><button data-mode="caos">Modo caos</button></div>
             <p style="color:var(--muted)">Puedes empezar solo: quien se una después entrará directamente en la nave.</p>`
         : '<p class="mp-wait">Esperando a que el anfitrión empiece el turno…</p>'}
       <div class="row-btns"><button data-act="leave">Salir de la sala</button><button data-act="menu">Menú</button></div></div>`);
@@ -778,46 +820,86 @@ export class UI {
     this.on('[data-ch]', (el) => this.handlers.start('desafio', seed, { challenge: el.dataset.ch }));
   }
 
-  showWardrobe() {
-    const d = saves.data;
-    let uniform = d.look.uniform;
-    let hat = d.look.hat;
-    const render = () => {
-      this.open('help', `<div class="card wardrobe"><h2>VESTUARIO</h2>
-        <div class="wr">
-          <canvas class="preview" width="216" height="72"></canvas>
-          <div>
-            <h3>UNIFORME</h3>
-            <div class="opts">${Object.entries(UNIFORM_COLORS).map(([id, u]) => {
-              const lock = (UNIFORM_LEVEL[id] ?? 1) > d.level;
-              return `<button data-u="${id}" class="${id === uniform ? 'on' : ''}" ${lock ? 'disabled' : ''}><i style="background:${u.top}"></i>${esc(u.label)}${lock ? ` · nv ${UNIFORM_LEVEL[id]}` : ''}</button>`;
-            }).join('')}</div>
-            <h3>GORRO</h3>
-            <div class="opts">${HATS.map((h) => {
-              const lock = h.level > d.level;
-              return `<button data-h="${h.id}" class="${h.id === hat ? 'on' : ''}" ${lock ? 'disabled' : ''}>${esc(h.name)}${lock ? ` · nv ${h.level}` : ''}</button>`;
-            }).join('')}</div>
-          </div>
-        </div>
-        <div class="row-btns"><button class="primary" data-act="save">Guardar y volver</button><button data-act="back">Cancelar</button></div></div>`);
-      const cv = this.overlay.querySelector<HTMLCanvasElement>('.preview')!;
-      const g = cv.getContext('2d')!;
-      g.imageSmoothingEnabled = false;
-      const sheet = characterSheet(playerLook(uniform, hat));
-      // los fotogramas son cuadrados del alto de la hoja (64 texeles con la densidad actual)
-      const fw = sheet.height;
-      [0, 2 * CHAR_FRAMES, CHAR_FRAMES].forEach((f, i) => g.drawImage(sheet, f * fw, 0, fw, fw, i * 72 + 4, 4, 64, 64));
-      this.on('[data-u]', (el) => { uniform = el.dataset.u!; render(); });
-      this.on('[data-h]', (el) => { hat = el.dataset.h as HatStyle; render(); });
-      this.on('[data-act="back"]', () => this.showProfile());
-      this.on('[data-act="save"]', () => {
-        d.look = { uniform, hat };
-        saves.save();
-        audio.sfx('coin');
-        this.handlers.toMenu();
+private clearPreview?: () => void;
+
+  showGraphicsError() {
+    this.showHud(false);
+    this.open('help', `<div class="card"><h2>No se pudo iniciar la vista 3D</h2>
+      <p class="camera-tip">Cubierta 3D y POV requieren WebGL 2. Activa la aceleración gráfica o actualiza el controlador de tu tarjeta. Tu progreso se conserva.</p>
+      <div class="row-btns"><button class="primary" data-act="back">Volver al menú</button></div></div>`);
+    this.on('[data-act="back"]', () => this.handlers.toMenu());
+  }
+
+  private modelWindow(label: string) {
+    return `<div class="model-bay">
+      <canvas class="preview" aria-label="${label}"></canvas>
+      <div class="turntable"><button data-rotate="-1" aria-label="Girar a la izquierda">↶</button>
+      <span>Girar modelo</span><button data-rotate="1" aria-label="Girar a la derecha">↷</button></div></div>`;
+  }
+
+  private showFleet() {
+    const model: Exhibit = { ship: saves.data.settings.ship, specimen: 'invasor' };
+    this.open('help', `<div class="card showroom fleet"><div class="eyebrow">MOP-13 &nbsp; / &nbsp; Operaciones</div><h2>Elegir nave</h2>
+      <div class="wr">${this.modelWindow('Modelo tridimensional del espécimen')}
+      <section><div class="ship-list">${shipIds.map(id => `<button data-ship="${id}">
+        <i>${fleet[id].number}</i><span>${fleet[id].name}<small>${fleet[id].type}</small></span></button>`).join('')}</div>
+        <h3 data-k="species"></h3><p data-k="log"></p>
+        <div class="opts"><button data-specimen="invasor">Rasgador</button><button data-specimen="rata">Rata</button><button data-specimen="glorp">Glorp</button></div>
+      </section></div>
+      <div class="row-btns"><button class="primary" data-act="select">Elegir nave</button><button data-act="back">Cancelar</button></div></div>`);
+    const refresh = () => {
+      const current=fleet[model.ship];
+      this.overlay.querySelector<HTMLElement>('[data-k=species]')!.textContent=current.species;
+      this.overlay.querySelector<HTMLElement>('[data-k=log]')!.textContent=current.log;
+      this.overlay.querySelector<HTMLElement>('[data-act=select]')!.textContent='Embarcar en ' + current.name;
+      this.overlay.querySelectorAll<HTMLElement>('[data-ship], [data-specimen]').forEach(el => {
+        el.setAttribute('aria-pressed',String(el.dataset.ship === model.ship || el.dataset.specimen === model.specimen));
       });
     };
-    render();
+    this.on('[data-ship]', el => { model.ship=shipStyle(el.dataset.ship);refresh(); });
+    this.on('[data-specimen]', el => { model.specimen=el.dataset.specimen as Exhibit['specimen'];refresh(); });
+    this.on('[data-act=back]', () => this.showMenu());
+    this.on('[data-act=select]', () => {
+      saves.data.settings.ship=model.ship;
+      saves.save();
+      this.showMenu();
+    });
+    this.clearPreview = showroom(this.overlay.querySelector<HTMLCanvasElement>('.preview')!, model, saves.data.settings.reduceFx);
+    refresh();
+    this.overlay.querySelector<HTMLElement>('[data-ship][aria-pressed=true]')?.focus({preventScroll:true});
+  }
+
+  showWardrobe() {
+    const d = saves.data;
+    const model = {ship:d.settings.ship,...d.look};
+    this.open('help', `<div class="card wardrobe showroom">
+      <div class="eyebrow">MOP-13 &nbsp; / &nbsp; Equipo personal</div><h2>Vestuario</h2>
+      <div class="wr">${this.modelWindow('Uniforme y casco de tu conserje en 3D')}
+        <section>
+          <h3>Uniforme</h3>
+          <div class="opts swatches">${Object.entries(UNIFORM_COLORS).map(([id,u])=>{
+            const level = UNIFORM_LEVEL[id] ?? 1;
+            return `<button data-u="${id}" ${level>d.level?'disabled':''}><i style="background:${u.top}"></i>${esc(u.label)}${level>d.level?` · Nv. ${level}`:''}</button>`;
+          }).join('')}</div>
+          <h3>Casco y accesorios</h3>
+          <div class="opts">${HATS.map(h=>`<button data-h="${h.id}" ${h.level>d.level?'disabled':''}>${esc(h.name)}${h.level>d.level?` · Nv. ${h.level}`:''}</button>`).join('')}</div>
+        </section></div>
+      <div class="row-btns"><button class="primary" data-act="save">Guardar y volver</button><button data-act="back">Cancelar</button></div></div>`);
+    const refresh = () => this.overlay.querySelectorAll<HTMLElement>('[data-u], [data-h]').forEach(el => {
+      el.setAttribute('aria-pressed',String(el.dataset.u === model.uniform || el.dataset.h === model.hat));
+    });
+    this.on('[data-u]',el=>{model.uniform=el.dataset.u!;refresh();});
+    this.on('[data-h]',el=>{model.hat=el.dataset.h as HatStyle;refresh();});
+    this.on('[data-act=back]', () => this.showProfile());
+    this.on('[data-act=save]', () => {
+      d.look = {uniform:model.uniform,hat:model.hat};
+      saves.save();
+      audio.sfx('coin');
+      this.handlers.toMenu();
+    });
+    this.clearPreview = showroom(this.overlay.querySelector<HTMLCanvasElement>('.preview')!, model, d.settings.reduceFx);
+    refresh();
+    this.overlay.querySelector<HTMLElement>('[data-u][aria-pressed=true]')?.focus({preventScroll:true});
   }
 
   showSpecs() {
@@ -856,11 +938,9 @@ export class UI {
       ${this.volumeControls()}
       <div class="vol">
         <label for="uiscale">Tamaño de la interfaz</label><input id="uiscale" type="range" min="0.8" max="1.4" step="0.05" value="${s.uiScale}" data-k="uiscale">
-        <label for="viewsel">Estilo gráfico</label><select data-k="viewsel" id="viewsel">
+        <label for="viewsel">Cámara de juego</label><select data-k="viewsel" id="viewsel">
           <option value="deck" ${s.view === 'deck' ? 'selected' : ''}>Cubierta 3D</option>
-          <option value="pov" ${s.view === 'pov' ? 'selected' : ''}>POV · Primera persona</option>
-          <option value="iso" ${s.view === 'iso' ? 'selected' : ''}>Bloques isométricos</option>
-          <option value="classic" ${s.view === 'classic' ? 'selected' : ''}>Pixel art 3/4 (clásico)</option></select>
+          <option value="pov" ${s.view === 'pov' ? 'selected' : ''}>POV · Primera persona</option></select>
         <small class="view-note" data-k="viewnote" role="status"></small>
         <label for="touchsel">Controles táctiles</label><select id="touchsel" data-k="touchsel">
           <option value="auto" ${s.touch === 'auto' ? 'selected' : ''}>Automático</option>
@@ -876,12 +956,12 @@ export class UI {
     ts.addEventListener('change', () => { s.touch = ts.value as 'auto' | 'on' | 'off'; saves.save(); this.applySettings(); });
     const vs = this.overlay.querySelector<HTMLSelectElement>('[data-k="viewsel"]')!;
     vs.addEventListener('change', () => {
-      s.view = vs.value === 'iso' || vs.value === 'classic' || vs.value === 'pov' ? vs.value : 'deck';
+      s.view = cameraView(vs.value);
       s.viewSet = true;
       saves.save();
       // se aplica al reiniciar la escena (en partida, al empezar el siguiente turno)
       if (this.inGame()) {
-        this.overlay.querySelector<HTMLElement>('[data-k="viewnote"]')!.textContent = 'El estilo se aplicará en el próximo turno.';
+        this.overlay.querySelector<HTMLElement>('[data-k="viewnote"]')!.textContent = 'La cámara se aplicará en el próximo turno.';
       }
     });
     const ap = this.overlay.querySelector<HTMLInputElement>('[data-k="autopause"]')!;
@@ -922,6 +1002,9 @@ export class UI {
         <li><kbd>Q</kbd> / <kbd>1</kbd>–<kbd>8</kbd> cambiar herramienta · <kbd>TAB</kbd> tareas · <kbd>M</kbd> mapa · <kbd>ESC</kbd> pausa</li>
         <li>En móvil: joystick izquierdo para moverte, derecho para apuntar y usar, botón <kbd>E</kbd> para interactuar.</li>
       </ul>
+      <h3>MANDO</h3>
+      <p>Palanca izquierda para moverte y derecha para mirar o apuntar. Usa LT para correr, RT o X para limpiar y A para interactuar. Cambia de herramienta con LB y RB, y de cámara con Y. Abre el mapa con Vista, las tareas con ↑ y la pausa con Menú.</p>
+      <p>En los menús, usa la cruceta para moverte y ajustar valores, A para aceptar y B para volver. LB y RB recorren las opciones en orden. La palanca derecha desplaza el texto.</p>
       <h3>HERRAMIENTAS</h3>
       <ul>
         <li><b>Fregona</b>: limpia casi todo. Acláralo en la Estación del conserje. Deja el suelo mojado… también para los alienígenas.</li>
@@ -931,6 +1014,11 @@ export class UI {
         <li><b>Criogenia</b> (nivel 3): congela charcos, tuberías y criaturas. El hielo se derrite.</li>
         <li><b>Trampas</b> y <b>dron</b>: colócalos y deja que trabajen por ti.</li>
       </ul>
+      <h3>RADAR DE RESIDUOS</h3>
+      <p>Pulsa G, la derecha de la cruceta o el reloj para iluminar los residuos cercanos. El azul indica manchas, el ámbar con una barra indica sólidos y la cruz roja marca peligros eléctricos o corrosivos. Se recarga en nueve segundos.</p>
+      <h3>RACHAS Y GUARDIA DIARIA</h3>
+      <p>Encadena cuatro residuos con un máximo de 12 segundos entre ellos. Espera 9 segundos para cobrar 12 CR o pulsa F, B en el mando o el aviso para triplicar la prima. Entrará una plaga y tendrás 45 segundos para retirar otros seis residuos. Solo arriesgas esa prima. Hay dos oportunidades por turno y las decide el anfitrión. Las huellas, la espuma, el hielo y el agua no cuentan. En Zen no hay primas.</p>
+      <p>La guardia diaria cambia a las 00:00 UTC. Cada residuo suma 10 puntos, cada punto de limpieza 2, cada tarea 75 y cada prima triplicada 120. La mejor racha se multiplica por 15. Termina los tres minutos para guardar la puntuación del equipo.</p>
       <h3>CONSEJOS</h3>
       <ul>
         <li>Si alguien muere, recoge el cuerpo con [E] y llévalo a la cápsula médica de la enfermería. No, por el vertedero no.</li>
@@ -976,6 +1064,7 @@ export class UI {
 
   showBriefing(title: string, memo: string, tasks: Task[], onStart: () => void) {
     this.open('brief', `<div class="card brief"><h2>${esc(title)}</h2>
+      <div class="eyebrow">${fleet[this.scene!.shipStyle].name} &nbsp; / &nbsp; ${fleet[this.scene!.shipStyle].type}</div>
       <div class="memo"><div class="hdr"><span>MEMORÁNDUM INTERNO · CL-0R0</span><span>CONFIDENCIAL</span></div>
         <p>${esc(memo)}</p>
         <p><b>Tareas asignadas:</b></p>
@@ -984,7 +1073,7 @@ export class UI {
       ${this.scene?.deck ? `<p class="camera-tip">${this.scene.deck.pov
         ? this.touch.enabled ? 'POV · Palanca derecha para mirar y botón USAR para limpiar.' : 'POV · Clic para capturar el ratón. Gira con el ratón o con las flechas. Esc libera el cursor.'
         : 'Cubierta 3D · Rueda del ratón para acercar o alejar la cámara.'} Cambia la cámara con C o desde la pausa.</p>`
-        : ['deck', 'pov'].includes(saves.data.settings.view) ? '<p class="camera-tip">No hay WebGL 2 disponible. Este turno se mostrará en la vista clásica.</p>' : ''}
+        : ''}
       <div class="controls">
         ${this.touch.enabled ? `<div>Palanca izquierda para moverte</div>
         <div>${this.scene?.deck?.pov ? 'Palanca derecha para mirar' : 'Palanca derecha para apuntar y usar'}</div>
@@ -994,9 +1083,11 @@ export class UI {
         <div><kbd>CLIC</kbd>/<kbd>ESPACIO</kbd> usar herramienta</div>
         <div><kbd>E</kbd> (mantener) interactuar</div>
         <div><kbd>Q</kbd> <kbd>1</kbd>–<kbd>8</kbd> herramienta</div>
-        <div><kbd>TAB</kbd> tareas · <kbd>M</kbd> mapa</div>
+        <div><kbd>TAB</kbd> tareas · <kbd>M</kbd> mapa · <kbd>G</kbd> radar</div>
         <div><kbd>ESC</kbd> pausa</div>`}
       </div>
+      ${this.scene?.rules.has('zen') ? '' : '<p class="bonus-tip">Encadena 4 residuos en intervalos de 12 s. Cobra 12 CR o arriesga la prima ante una plaga y limpia 6 más en 45 s por 36 CR.</p>'}
+      <p class="pad-keys">A Interactuar · RT Usar · LT Correr · LB / RB Herramientas · Y Cámara · Menú Pausa</p>
       <div class="row-btns"><button class="primary" data-act="go">Fichar y empezar el turno</button></div></div>`);
     this.on('[data-act="go"]', () => { this.close(); onStart(); });
   }
@@ -1085,7 +1176,7 @@ export class UI {
   showEvaluation(r: Report, levelUps: number, onNext: () => void, onRetry: () => void, onMenu: () => void, opts: { guest?: boolean } = {}) {
     this.showHud(false);
     const ledger = r.ledger.map((l) => `<tr><td>${esc(l.label)}</td><td class="${l.amount >= 0 ? 'good' : 'bad'}">${l.amount >= 0 ? '+' : ''}${l.amount}</td></tr>`).join('');
-    const modeName: Record<string, string> = { historia: `Noche ${r.night}`, infinito: 'Turno infinito', zen: 'Limpieza zen', caos: 'Modo caos', desafio: 'Desafío' };
+    const modeName: Record<string, string> = { historia: `Noche ${r.night}`, infinito: 'Turno infinito', zen: 'Limpieza zen', caos: 'Modo caos', desafio: 'Desafío', diaria: 'Guardia diaria' };
     const d = saves.data;
     const specUnlocked = levelUps && d.level >= 5 && d.level - levelUps < 5;
     this.open('eval', `<div class="card eval" style="max-width:900px">
@@ -1120,6 +1211,8 @@ export class UI {
   private onKey(e: KeyboardEvent) {
     const sc = this.scene;
     const inGame = this.inGame();
+    if (e.code === 'KeyG' && inGame && !this.modal && !e.repeat) sc?.scan();
+    if (e.code === 'KeyF' && inGame && !this.modal && !e.repeat) sc?.acceptRush();
     if (e.code === 'KeyC' && inGame && !this.modal && !e.repeat) sc?.deck?.toggle();
     if (e.key === 'Tab' && inGame && !this.modal) {
       e.preventDefault();

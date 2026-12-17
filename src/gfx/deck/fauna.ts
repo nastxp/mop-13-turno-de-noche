@@ -1,3 +1,4 @@
+import { type ShipStyle } from '../../data/fleet';
 import { Parts, rubber, steel, trim, dark, amber, cyan, red, quarter } from './parts';
 import type { Pose } from './motion';
 import { Hunt } from '../../core/posture';
@@ -79,14 +80,82 @@ class Instinct {
 }
 const movement = new WeakMap<Pose, Instinct>();
 
+// Cada organismo conserva su volumen de colisión y las señales de ataque del servidor.
+// La cresta sigue el tórax, se repliega al caer y se abre al anticipar el salto.
+function crest(k: Parts, a: Instinct, id: ShipStyle, height: number, scale: number) {
+  const pulse = a.threat + a.coil * 0.65;
+  const reach = 1 - 0.6 * a.slump;
+  for (const s of sides) {
+    for (let i = 0; i < 3; i++) {
+      const z = -0.04 - i * 0.169,
+        h = height + scale * (0.158 - i * 0.022);
+      const flex = Math.sin(a.t * 3 - i * 0.84 + s * 0.4) * 0.03 + pulse * 0.073;
+      if (id === 'aurora') {
+        const tip = s * (0.334 + flex + i * 0.027) * scale;
+        const top = h + (0.456 - i * 0.075 + flex) * scale * reach;
+        k.rod(0x7584cc, 0.186 * scale, s * 0.108 * scale, h, z, tip, top, z - 0.181, 'visor', 'fang');
+        k.rod(0xb7ecff, 0.034 * scale, s * 0.133 * scale, h + 0.04, z + 0.018, tip, top, z - 0.174, 'light', 'spike');
+      } else if (id === 'fragua') {
+        const end = s * (0.387 + flex) * scale;
+        k.rod(
+          0x63332d,
+          0.143 * scale,
+          s * 0.104 * scale,
+          h,
+          z,
+          end,
+          h + 0.247 * scale * reach,
+          z - 0.15,
+          'chitin',
+          'sleeve',
+        );
+        k.rod(
+          0xd7aa76,
+          0.095 * scale,
+          end,
+          h + 0.247 * scale * reach,
+          z - 0.15,
+          end * 0.84,
+          h + 0.356 * scale * reach,
+          z + 0.113,
+          'shell',
+          'fang',
+        );
+        k.part('sphere', 'light', 0xfb5517, s * 0.216 * scale, h + 0.099 * scale, z, 0.052, 0.065, 0.061);
+      } else {
+        const elbow = s * (0.332 + i * 0.039 + flex) * scale;
+        const top = h + (0.385 + flex - i * 0.074) * scale * reach;
+        const claw = s * (0.496 + i * 0.05 + flex) * scale;
+        k.rod(0x849e9a, 0.069 * scale, s * 0.095 * scale, h, z, elbow, top, z - 0.072, 'alloy');
+        k.part('sphere', 'gasket', 0x101915, elbow, top, z - 0.072, 0.113, 0.113, 0.113);
+        k.part('sphere', 'light', 0x44ffb1, elbow, top, z - 0.022, 0.049, 0.049, 0.049);
+        k.rod(0x355452, 0.085 * scale, elbow, top, z - 0.072, claw, h + 0.053 * scale, z + 0.095, 'alloy', 'sleeve');
+        k.rod(
+          0x8cfff3,
+          0.051 * scale,
+          claw,
+          h + 0.053 * scale,
+          z + 0.095,
+          claw * 0.93,
+          h - 0.041 * scale,
+          z + 0.267,
+          'alloy',
+          'fang',
+        );
+      }
+    }
+  }
+}
+
 /** Columna arqueada, pelaje erizado y cola que arrastra, con retardo hacia la punta. */
-function rodent(k: Parts, a: Instinct) {
-  const hide = 0x564239,
-    pelt = 0x312529,
+function rodent(k: Parts, a: Instinct, id: ShipStyle) {
+  const hide = id === 'aurora' ? 0x8b92ab : id === 'nexo' ? 0x435e60 : 0x564239,
+    pelt = id === 'aurora' ? 0x394263 : id === 'nexo' ? 0x1d3439 : 0x312529,
     raw = 0x884243;
   const { t, walk, coil, leap, bite, slump, threat } = a,
     step = a.phase * 1.35;
   const arch = Math.sin(2 * step) * walk * 0.043 - 0.084 * coil - 0.066 * slump;
+  crest(k, a, id, 0.39 + arch, 0.535);
   const sniff = Math.sin(17 * t) * (0.5 + 0.5 * Math.sin(3 * t));
   const chin = 0.294 + arch * 0.48 + 0.027 * sniff + 0.077 * threat + 0.039 * bite;
   const z = 0.331 + 0.116 * leap - 0.071 * coil + 0.027 * sniff;
@@ -270,13 +339,14 @@ function rodent(k: Parts, a: Instinct) {
   }
 }
 /** El Rasgador se sostiene sobre dos trípodes alternos. Los brazos se pliegan al acechar. */
-function crawler(k: Parts, a: Instinct, large: boolean) {
-  const shell = large ? 0x182b39 : 0x552c36,
-    edge = large ? 0x425968 : 0xb04e2a,
+function crawler(k: Parts, a: Instinct, large: boolean, id: ShipStyle) {
+  const shell = id === 'aurora' ? 0x384777 : id === 'nexo' ? 0x102326 : large ? 0x271c1d : 0x552c36,
+    edge = id === 'aurora' ? 0x9caadd : id === 'nexo' ? 0x5d9483 : 0x8c4937,
     tendon = 0x79283a;
   const { t, walk, coil, leap, bite, slump, threat } = a,
     step = a.phase * (large ? 1 : 1.55);
   const height = 0.494 - 0.146 * coil + 0.032 * Math.sin(2 * step) * walk - 0.216 * slump;
+  crest(k, a, id, height + 0.026, large ? 1 : 0.79);
   const neck =
     height +
     (large ? 0.433 : 0.149) +
@@ -297,6 +367,61 @@ function crawler(k: Parts, a: Instinct, large: boolean) {
     k.rod(shell, 0.121, 0, y + 0.034, v, 0, y + 0.346 - 0.073 * u, v - 0.285, 'chitin', 'fang');
   }
   k.part('carapace', 'chitin', shell, 0, neck, z, 0.497, 0.381, 0.568, 0.071);
+  // El perfil se reconoce también de frente y a distancia. Las piezas siguen el cuello.
+  if (id === 'nexo') {
+    k.part('bevel', 'alloy', 0x37534f, 0, neck + 0.059, z + 0.15, 0.529, 0.245, 0.385, -0.11);
+    k.part('bevel', 'glass', 0x041611, 0, neck + 0.037, z + 0.323, 0.483, 0.132, 0.087);
+    const scan = 0.115 * Math.sin(t * 5);
+    k.part('box', 'light', 0x69ffbd, scan, neck + 0.034, z + 0.37, 0.178, 0.018, 0.009);
+    for (const s of sides) {
+      const sway = Math.sin(t * 4 + s) * 0.06;
+      k.rod(0x739595, 0.068, s * 0.17, neck + 0.11, z, s * 0.34, neck + 0.32 + sway, z - 0.087);
+      k.rod(0x213e40, 0.064, s * 0.34, neck + 0.32 + sway, z - 0.087, s * 0.56, neck + 0.198, z + 0.208);
+      k.part('sphere', 'light', 0x59ffca, s * 0.56, neck + 0.198, z + 0.208, 0.063, 0.071, 0.061);
+      k.rod(0x232e32, 0.085, s * 0.22, neck, z + 0.227, s * 0.305, neck - 0.234 - jaw, z + 0.328, 'alloy', 'sleeve');
+    }
+  } else if (id === 'aurora') {
+    for (const s of sides) {
+      for (let i = 0; i < 3; i++) {
+        const u = (i + 1) / 3,
+          flare = 0.09 * threat + 0.03 * Math.sin(3 * t + i);
+        const tip = s * (0.285 + u * 0.247 + flare),
+          top = neck + 0.39 - 0.245 * u;
+        k.rod(0x9388bc, 0.186, s * 0.13, neck + 0.069, z + 0.04, tip, top, z - 0.204 + u * 0.14, 'visor', 'fang');
+        k.rod(0x7af6ff, 0.022, s * 0.18, neck + 0.081, z + 0.079, tip, top, z - 0.17 + u * 0.14, 'light', 'spike');
+      }
+    }
+  } else {
+    k.part('carapace', 'chitin', 0x322022, 0, neck + 0.109, z - 0.103, 0.537, 0.348, 0.646, 0.06);
+    for (const s of sides) {
+      k.rod(0x7d4230, 0.13, s * 0.168, neck + 0.039, z + 0.08, s * 0.347, neck + 0.232, z - 0.081, 'chitin', 'sleeve');
+      k.rod(0xd0a174, 0.105, s * 0.347, neck + 0.232, z - 0.081, s * 0.211, neck + 0.39, z + 0.008, 'shell', 'fang');
+      k.rod(
+        0xe4c194,
+        0.089,
+        s * 0.223,
+        neck - 0.079,
+        z + 0.147,
+        s * (0.156 + jaw * 0.28),
+        neck - 0.361,
+        z + 0.391,
+        'shell',
+        'fang',
+      );
+    }
+    for (let i = 0; i < 3; i++)
+      k.part(
+        'box',
+        'light',
+        0xfe5518,
+        0,
+        neck + 0.113 + i * 0.032,
+        z + 0.207 - 0.01 * i,
+        0.107 - i * 0.019,
+        0.009,
+        0.012,
+      );
+  }
   k.part('sphere', 'wet', throat, 0, neck - 0.107, z + 0.175, 0.342, 0.185 + jaw, 0.239);
   k.part('carapace', 'chitin', shell, 0, neck - 0.157 - jaw * 0.54, z + 0.117, 0.305, 0.123, 0.365, 0.071 + jaw);
   for (const s of sides) {
@@ -445,16 +570,28 @@ function crawler(k: Parts, a: Instinct, large: boolean) {
   }
 }
 /** Faringe inclinada, con dos anillos de dientes que se contraen en contrafase. */
-function colony(k: Parts, a: Instinct, key: string) {
+function colony(k: Parts, a: Instinct, key: string, id: ShipStyle) {
   const queen = key === 'reina',
     slug = key === 'babosa',
     angry = queen || key === 'glorp_big';
-  const skin = queen ? 0x64304d : slug ? 0x856242 : angry ? 0x6a6127 : 0x567138;
+  const skin =
+    id === 'aurora'
+      ? 0x69659b
+      : id === 'nexo'
+        ? 0x245750
+        : queen
+          ? 0x64304d
+          : slug
+            ? 0x856242
+            : angry
+              ? 0x6a6127
+              : 0x567138;
   const spine = queen ? 0xb35563 : slug ? 0x423e41 : 0x374632;
   const { t, walk, coil, leap, bite, slump, threat } = a,
     step = a.phase * 1.16;
   const pulse = Math.sin(t * 4.3 + step * 0.25);
   const height = (slug ? 0.282 : 0.413) + 0.028 * pulse + 0.066 * Math.sin(step) * walk - 0.095 * (slump + coil);
+  crest(k, a, id, height + 0.085, slug ? 0.75 : 1);
   const cy = height + 0.049 + 0.068 * threat,
     cz = 0.285 + 0.132 * leap - 0.083 * coil + 0.061 * bite;
   const aperture = (slug ? 0.169 : 0.224) + 0.014 * pulse + 0.036 * threat + 0.047 * bite - 0.033 * coil;
@@ -603,7 +740,7 @@ function colony(k: Parts, a: Instinct, key: string) {
   }
 }
 
-export function drawCreature(k: Parts, key: string, p: Pose, size: number, flags: number) {
+export function drawCreature(k: Parts, key: string, p: Pose, size: number, flags: number, id: ShipStyle) {
   k.shade(p.x, p.z, 1.3 * size, 1.16 * size);
   if (key === 'rogue' || key === 'cleanbot' || key === 'rey') {
     k.origin(p.x, 0, p.z, p.yaw, size);
@@ -614,7 +751,7 @@ export function drawCreature(k: Parts, key: string, p: Pose, size: number, flags
     a = new Instinct(p);
     movement.set(p, a);
   }
-  a.update(p, flags, k.animation.dt);
+  a.update(p, flags, k.animation.dt * (id === 'nexo' ? 1.21 : id === 'aurora' ? 0.9 : 1));
   const spin = a.skid * 0.62 + a.slump * 0.27;
   const lift = 0.118 * a.leap + 0.121 * spin;
   k.origin(
@@ -626,9 +763,9 @@ export function drawCreature(k: Parts, key: string, p: Pose, size: number, flags
     spin,
     -0.107 * a.leap,
   );
-  if (key === 'rata') rodent(k, a);
-  else if (key === 'invasor' || key === 'insecto') crawler(k, a, key === 'invasor');
-  else colony(k, a, key);
+  if (key === 'rata') rodent(k, a, id);
+  else if (key === 'invasor' || key === 'insecto') crawler(k, a, key === 'invasor', id);
+  else colony(k, a, key, id);
 }
 export const creatureSize: Record<string, number> = {
   glorp: 0.884,
