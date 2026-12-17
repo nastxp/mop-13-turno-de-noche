@@ -1,3 +1,4 @@
+import { makeBoard, stepBoard, type RepairBoard, type RepairKind } from '../core/maintenance';
 import { TILE } from '../config';
 import { audio } from './AudioManager';
 import { bus } from '../core/EventBus';
@@ -14,6 +15,7 @@ export interface Interactable {
   act: () => void;
   range?: number;
   prio?: number;
+  repair?: RepairKind;
 }
 
 /** Interacciones con [E]: reparar, desatascar, reanimar, retirar cuerpos, vaciar, gadgets, secretos… */
@@ -22,6 +24,12 @@ export class Interaction {
   progress = 0;
   /** indicación para un conserje remoto (el anfitrión se la envía a su pantalla) */
   prompt: { label: string; x: number; y: number; progress: number } | null = null;
+  job: RepairBoard | null = null;
+  private serial = 0;
+  private pendingTap = false;
+
+  /** Un lote HTTP puede incluir la pulsación y su liberación en el mismo fotograma. */
+  tap() { this.pendingTap = true; }
   private coffeeCd = 0;
   private lock = false;
 
@@ -30,8 +38,7 @@ export class Interaction {
 
   /** multiplicador de duración para trabajos de mantenimiento */
   private repairMul() {
-    const w = this.w;
-    return (w.upg.reparador ? 0.6 : 1) * (w.spec === 'emergencias' ? 0.67 : 1);
+    return this.p.repairSpeed;
   }
 
   private gather(): Interactable[] {
@@ -66,7 +73,7 @@ export class Interaction {
     for (const f of m.fixtures) {
       const c = m.tileCenter(f.spot.tx, f.spot.ty);
       if (f.kind === 'panel' && f.broken) {
-        out.push({ id: `fix:${f.id}`, x: c.x, y: c.y - 4, label: f.isGravity ? 'Reparar el generador de gravedad' : 'Reparar panel eléctrico', dur: (f.isGravity ? 2.4 : 1.6) * rk, prio: 2,
+        out.push({ id: `fix:${f.id}`, x: c.x, y: c.y - 4, repair: 'circuit', label: f.isGravity ? 'Reparar el generador de gravedad' : 'Reparar panel eléctrico', dur: (f.isGravity ? 2.4 : 1.6) * rk, prio: 2,
           act: () => {
             if (w.dirt.surfaceAt(p.x, p.y).conductive) {
               p.hurt(8, 'descarga eléctrica');
@@ -79,12 +86,12 @@ export class Interaction {
           } });
       }
       if (f.kind === 'pipe' && f.leaking) {
-        out.push({ id: `fix:${f.id}`, x: c.x, y: c.y - 4, label: 'Reparar tubería', dur: 1.4 * rk, prio: 2, act: () => w.emerg.repairFixture(f) });
+        out.push({ id: `fix:${f.id}`, x: c.x, y: c.y - 4, repair: 'pipe', label: 'Reparar tubería', dur: 1.4 * rk, prio: 2, act: () => w.emerg.repairFixture(f) });
       }
     }
     for (const b of w.emerg.breaches) {
       if (b.sealed) continue;
-      out.push({ id: `breach:${b.id}`, x: b.x, y: b.y + 6, label: 'Parchear la brecha', dur: 2.4 * rk, prio: 3, range: 24, act: () => w.emerg.seal(b, 1, true) });
+      out.push({ id: `breach:${b.id}`, x: b.x, y: b.y + 6, repair: 'hull', label: 'Parchear la brecha', dur: 2.4 * rk, prio: 3, range: 24, act: () => w.emerg.seal(b, 1, true) });
     }
     for (const pr of m.props) {
       const sp = pr.spots[0];
@@ -96,12 +103,12 @@ export class Interaction {
       }, { d: 1e9, c: m.tileCenter(sp.tx, sp.ty) }).c;
       switch (pr.kind) {
         case 'toilet':
-          if (pr.state.clog) out.push({ id: `toilet:${pr.id}`, x: near.x, y: near.y, label: 'Desatascar inodoro', dur: 1.2 * rk, prio: 2, act: () => w.emerg.unclog(pr) });
+          if (pr.state.clog) out.push({ id: `toilet:${pr.id}`, x: near.x, y: near.y, repair: 'drain', label: 'Desatascar inodoro', dur: 1.2 * rk, prio: 2, act: () => w.emerg.unclog(pr) });
           else if (w.secrets.prophetToilet === pr && !w.secrets.usedProphecy)
             out.push({ id: `prophet:${pr.id}`, x: near.x, y: near.y, label: 'Mirar dentro del inodoro (brilla)', dur: 1, prio: 1, act: () => w.secrets.consultProphecy() });
           break;
         case 'reactorConsole':
-          if (w.emerg.overheating) out.push({ id: 'reactor', x: near.x, y: near.y, label: 'Purgar el reactor', dur: 1.4 * rk, prio: 3, act: () => w.emerg.vent(true) });
+          if (w.emerg.overheating) out.push({ id: 'reactor', x: near.x, y: near.y, repair: 'reactor', label: 'Purgar el reactor', dur: 1.4 * rk, prio: 3, act: () => w.emerg.vent(true) });
           break;
         case 'station': {
           const t = p.tools;
@@ -205,14 +212,54 @@ export class Interaction {
     return out;
   }
 
+  /** Se revisa la avería real antes de cada acción. Otro conserje o un técnico puede adelantarse. */
+  private target() {
+    const { w, p, current, job } = this;
+    if (!job || !current || w.over || !w.started || !p.active || p.dead || p.isDown) return;
+    return this.gather().find(it => it.id === current.id && it.repair === job.kind &&
+      Math.hypot(it.x - p.x, it.y - p.y) <= (it.range ?? 20));
+  }
+
+  private finish(reason: 'cancel' | 'done' | 'gone') {
+    this.job = null;
+    this.current = null;
+    this.progress = 0;
+    this.lock = true;
+    if (this.p.isLocal) {
+      this.w.consumeInteractKey();
+      this.w.ui.syncRepair(null, reason);
+    } else this.w.hostSync?.sendTo(this.p.netPid, { k: 'repairEnd', reason });
+  }
+
+  work(ticket: number, revision: number, index: number) {
+    const job = this.job;
+    if (!job || job.ticket !== ticket) return;
+    if (index === -1) return this.finish('cancel');
+    if (revision !== job.revision) return;
+    const target = this.target();
+    if (!target) return this.finish('gone');
+    const result = stepBoard(job, index);
+    if (result === 'done') {
+      this.finish('done');
+      target.act();
+    } else if (this.p.isLocal) this.w.ui.syncRepair(job);
+  }
+
   update(dt: number, holding: boolean) {
     const w = this.w;
     const p = this.p;
     p.restId = undefined;
     this.coffeeCd -= dt;
+    holding ||= this.pendingTap;
+    this.pendingTap = false;
     if (this.lock && !holding) this.lock = false;
     if (this.lock) holding = false;
     const hide = () => { if (p.isLocal) w.ui.labels.hide('prompt'); this.prompt = null; };
+    if (this.job) {
+      if (!this.target()) this.finish('gone');
+      hide();
+      return;
+    }
     if (!p.active || p.dead || p.isDown) { this.current = null; this.progress = 0; hide(); return; }
     let best: Interactable | null = null, bs = 1e9;
     for (const it of this.gather()) {
@@ -224,6 +271,15 @@ export class Interaction {
     if (!best || (this.current && best.id !== this.current.id) || (this.current && best.label !== this.current.label)) this.progress = 0;
     this.current = best;
     if (!best) { hide(); return; }
+    if (holding && best.repair) {
+      this.job = makeBoard(best.repair, ++this.serial, `${w.cfg.seed}/${best.id}/${this.serial}`, this.repairMul());
+      this.progress = 0;
+      p.vx = p.vy = 0;
+      p.moving = p.using = false;
+      hide();
+      if (p.isLocal) w.ui.syncRepair(this.job);
+      return;
+    }
     if (holding) {
       const bed = best.id.startsWith('bed:');
       if (bed && (p.moving || p.using)) this.progress = 0;

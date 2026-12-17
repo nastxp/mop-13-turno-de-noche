@@ -23,14 +23,14 @@ export const UPGRADES: UpgradeDef[] = [
   { id: 'traje_ignifugo', branch: 'Supervivencia', name: 'Traje ignífugo', desc: 'El fuego y el ácido te dañan un 60 % menos.', costs: [100], minLevel: 2 },
   { id: 'botas_adherencia', branch: 'Movilidad', name: 'Botas de adherencia', desc: 'Reduce un 60 % los resbalones y mejora el control sin gravedad.', costs: [80] },
   { id: 'patines', branch: 'Movilidad', name: 'Patines industriales', desc: '+12 % de velocidad y menos gasto de resistencia por nivel.', costs: [70, 160] },
-  { id: 'reparador', branch: 'Mantenimiento', name: 'Kit de reparación rápida', desc: 'Reparas, desatascas y sellas un 40 % más rápido.', costs: [90] },
+  { id: 'reparador', branch: 'Mantenimiento', name: 'Kit de reparación rápida', desc: 'Empiezas las reparaciones con parte del panel resuelta.', costs: [90] },
 ];
 
 export type SpecId = 'sanitario' | 'emergencias' | 'plagas' | 'antigravedad';
 
 export const SPECIALIZATIONS: Record<SpecId, { name: string; desc: string }> = {
   sanitario: { name: 'Conserje sanitario', desc: 'Desinfectante doble, curas al instante y la tripulación enferma menos a tu alrededor.' },
-  emergencias: { name: 'Técnico de emergencias', desc: 'Reparas un 50 % más rápido, +50 % de espuma y el fuego te daña la mitad.' },
+  emergencias: { name: 'Técnico de emergencias', desc: 'Menos pasos en los paneles, +50 % de espuma y la mitad de daño por fuego.' },
   plagas: { name: 'Cazador de plagas', desc: '+3 trampas, capturas mejor pagadas y tus golpes de fregona aturden más.' },
   antigravedad: { name: 'Especialista antigravedad', desc: 'Control total sin gravedad, inmune a resbalones en hielo y espuma, +10 % de velocidad.' },
 };

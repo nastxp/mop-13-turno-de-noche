@@ -95,6 +95,7 @@ export class Player extends Actor {
   o2Mul = 1;
   staminaMul = 1;
   zeroGControl = 0.5;
+  readonly repairSpeed: number;
   damageMul = 1;
   private wasUsing = false;
 
@@ -107,6 +108,7 @@ export class Player extends Actor {
     this.label = this.name;
     const u = opts.upg ?? w.upg;
     const spec = opts.spec !== undefined ? opts.spec : w.spec;
+    this.repairSpeed = (u.reparador ? 0.6 : 1) * (spec === 'emergencias' ? 0.67 : 1);
     const cap = (k: ToolId, base: number) => ({ charge: k === 'fregona' || k === 'aspiradora' ? 0 : base, cap: base, dur: 100, broken: false });
     this.tools = {
       fregona: cap('fregona', 100 * (1 + 0.4 * (u.fregona_absorbente ?? 0))),
@@ -334,6 +336,16 @@ export class Player extends Actor {
     this.shockCd -= dt;
     this.iframeT -= dt;
     this.invertT -= dt;
+
+    // El arnés de mantenimiento fija al operario mientras manipula el panel. El turno sigue en marcha.
+    if (w.ui.modal === 'repair') {
+      this.vx = this.vy = 0;
+      this.moving = this.acting = this.using = false;
+      this.stunT = Math.max(0, this.stunT - dt);
+      this.afterMove(dt, w.dirt.surfaceAt(this.x, this.y));
+      this.reticle.setVisible(false);
+      return;
+    }
 
     let ix = 0, iy = 0;
     const pov = w.deck?.pov;

@@ -23,6 +23,7 @@ const { slipPose, slideAxis, canSleep, cotLayout, sleepingPlace, cues, IMPACT } 
   await vite.ssrLoadModule('/src/core/posture.ts');
 const { Pose, Animation } = await vite.ssrLoadModule('/src/gfx/deck/motion.ts');
 const { coast, liftStep, liftOf, looseStep } = await vite.ssrLoadModule('/src/core/gravity.ts');
+const { makeBoard, validBoard, stepBoard, hint } = await vite.ssrLoadModule('/src/core/maintenance.ts');
 const { ShiftBonus, dailyShift } = await vite.ssrLoadModule('/src/core/shiftBonus.ts');
 
 test('Las noches, los desafíos y sus sucesos hacen referencia a datos existentes', () => {
@@ -239,4 +240,27 @@ test('Inercia sin gravedad, succión, rebote por ejes y aterrizaje', () => {
   for (let i = 0; i < 30; i++) looseStep(local, object, sprite, 0.05);
   assert.deepEqual(object, { x: 7, y: 0 });
   assert.equal(liftOf(sprite), 0);
+});
+
+test('Paneles resolubles con y sin mejoras, sin aceptar pasos fuera del tablero', () => {
+  for (const kind of ['drain', 'pipe', 'hull', 'reactor', 'circuit']) {
+    for (let seed = 0; seed < 128; seed++)
+      for (const mul of [1, 0.6, 0.67, 0.402]) {
+        const b = makeBoard(kind, 1, String(seed), mul);
+        assert.ok(validBoard(b));
+        assert.equal(stepBoard(b, 42), 'invalid');
+        assert.equal(stepBoard(b, 1.2), 'invalid');
+        assert.equal(b.revision, 0);
+        if (kind === 'drain') assert.equal(stepBoard(b, 2), 'retry');
+        if (kind === 'hull') assert.equal(stepBoard(b, (hint(b) + 1) % 6), 'retry');
+        let status;
+        for (let i = 0; i < 18; i++) {
+          status = stepBoard(b, hint(b));
+          if (status === 'done') break;
+          assert.notEqual(status, 'invalid');
+        }
+        assert.equal(status, 'done', JSON.stringify(b));
+      }
+  }
+  assert.equal(validBoard({ kind: '__proto__', cells: [1], ticket: 1, revision: 0, target: 3 }), false);
 });

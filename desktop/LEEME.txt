@@ -5,10 +5,12 @@ Windows x64 · Beta 2
 2. En Nave, elige Aurora, Fragua o Nexo. Arrastra el modelo para inspeccionarlo.
 3. En Vista, elige Cubierta 3D o POV. Pulsa Historia y ficha para empezar.
 4. Si prefieres una partida corta, entra en Más modos y elige Guardia diaria.
+5. En Más modos, abre el Taller de prácticas para probar las cinco averías.
 
 Controles
 WASD para moverte. Mayúsculas para correr. Apunta con el ratón.
-Clic o espacio para usar la herramienta. Mantén E para interactuar.
+Clic o espacio para usar la herramienta. Pulsa E junto a una avería.
+Mantén E para el resto de interacciones.
 Q cambia de herramienta. C cambia de cámara. G o el reloj activan el radar.
 M abre el mapa. Tab muestra las tareas. Esc abre la pausa.
 F11 o Alt + Intro alternan la pantalla completa.
@@ -19,6 +21,13 @@ LT para correr y RT para usar la herramienta. LB y RB cambian de herramienta.
 Y alterna cámara. Vista abre el mapa. Menú abre la pausa.
 Cruceta derecha activa el radar. Cruceta arriba muestra las tareas.
 En los menús, A acepta, B vuelve y LB o RB recorren los controles.
+
+Reparaciones
+Ajusta la presión del inodoro, gira los contactos del circuito, alinea las
+válvulas, fija el parche o regula el reactor. En el panel pulsa un número,
+haz clic en una pieza o elígela con la cruceta y pulsa A. Activar guía marca
+el siguiente paso. Para cancelar pulsa Esc o B. Durante las reparaciones
+el turno continúa. En el taller puedes practicar sin reloj.
 
 Prima de la cuadrilla
 Encadena 4 residuos con menos de 12 segundos entre uno y otro. Deja que pasen

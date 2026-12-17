@@ -1,4 +1,6 @@
 import { titleScreen } from './title';
+import { RepairPanel, repairShell } from './RepairPanel';
+import { makeBoard, stepBoard, validBoard, type RepairBoard, type RepairKind } from '../core/maintenance';
 import { dailyShift, type BonusStatus } from '../core/shiftBonus';
 import { icon } from './deckIcons';
 import { fleet, shipStyle, cameraView, shipIds } from '../data/fleet';
@@ -40,7 +42,7 @@ export interface HudState {
   roster?: string[];
 }
 
-type Modal = 'menu' | 'brief' | 'pause' | 'eval' | 'shop' | 'ship' | 'map' | 'help' | 'mp' | 'lobby' | null;
+type Modal = 'repair' | 'menu' | 'brief' | 'pause' | 'eval' | 'shop' | 'ship' | 'map' | 'help' | 'mp' | 'lobby' | null;
 export type StartMode = 'diaria' | 'historia' | 'infinito' | 'zen' | 'caos' | 'desafio';
 
 export interface UIHandlers {
@@ -72,6 +74,7 @@ export class UI {
   scene: GameScene | null = null;
   handlers!: UIHandlers;
   modal: Modal = null;
+  private repairs?: RepairPanel;
   pinned: string | null = null;
   touch!: TouchControls;
   private hud!: HTMLElement;
@@ -509,6 +512,7 @@ export class UI {
   private open(modal: Modal, html: string, dim = true) {
     this.clearPreview?.();
     this.clearPreview = undefined;
+    this.repairs = undefined;
     this.modal = modal;
     this.overlay.innerHTML = `<div class="screen ${dim ? 'dim' : ''}">${html}</div>`;
     const first = this.overlay.querySelector<HTMLElement>('button.primary, button');
@@ -520,6 +524,7 @@ export class UI {
   close() {
     this.clearPreview?.();
     this.clearPreview = undefined;
+    this.repairs = undefined;
     this.modal = null;
     this.hud.inert = false;
     this.overlay.innerHTML = '';
@@ -529,6 +534,31 @@ export class UI {
 
   private on(sel: string, fn: (el: HTMLElement) => void) {
     this.overlay.querySelectorAll<HTMLElement>(sel).forEach((el) => el.addEventListener('click', () => { audio.sfx('click'); fn(el); }));
+  }
+
+  syncRepair(board: RepairBoard | null, reason?: 'done' | 'cancel' | 'gone') {
+    const sc = this.scene;
+    if (!board) {
+      if (this.modal !== 'repair') return;
+      this.close();
+      sc?.consumeInteractKey();
+      sc?.releaseInput();
+      if (reason === 'done') { this.toast('Mantenimiento completado', 'task'); audio.sfx('ok'); }
+      else if (reason === 'gone') this.toast('La intervención ya no está disponible', 'task');
+      return;
+    }
+    if (!sc || !this.inGame() || (this.modal && this.modal !== 'repair') || !validBoard(board)) return;
+    if (!this.repairs) {
+      sc.releaseInput();
+      this.open('repair', repairShell, false);
+      this.labels.hide('prompt');
+      this.repairs = new RepairPanel(this.overlay.querySelector<HTMLElement>('.maintenance')!, (ticket, revision, index) => {
+        if (sc.netRole === 'client') sc.netAction({ a: 'repair', ticket, revision, index });
+        else sc.interaction.work(ticket, revision, index);
+      });
+      audio.sfx('click');
+    }
+    this.repairs.update(board);
   }
 
   private volumeControls(): string {
@@ -595,6 +625,7 @@ export class UI {
         <button data-act="infinite">Turno infinito<small>Récord ${fmtTime(d.bestInfinite)}</small></button>
         <button data-act="zen">Limpieza zen<small>Sin emergencias graves</small></button>
         <button data-act="chaos">Modo caos<small>Todo, a la vez</small></button>
+        <button data-act="workshop">Taller de prácticas<small>Cinco averías sin límite de tiempo</small></button>
         <button data-act="challenges">Desafíos<small>${d.missionsDone.filter((x) => x.startsWith('c_')).length}/${CHALLENGES.length} superados</small></button>
       </div>
       <div class="row-btns"><button data-act="back">Volver</button></div></div>`);
@@ -603,7 +634,43 @@ export class UI {
     this.on('[data-act="zen"]', () => this.handlers.start('zen', this.seed));
     this.on('[data-act="chaos"]', () => this.handlers.start('caos', this.seed));
     this.on('[data-act="challenges"]', () => this.showChallenges(this.seed));
+    this.on('[data-act="workshop"]', () => this.showWorkshop());
     this.on('[data-act="back"]', () => this.showMenu());
+  }
+
+  /** Usa las mismas piezas y reglas del turno. No modifica la nave, los créditos ni el guardado. */
+  private showWorkshop(done = new Set<RepairKind>(), last?: RepairKind) {
+    const stations: [RepairKind, string, string][] = [
+      ['drain', 'Inodoro', 'Ajustar la presión'],
+      ['circuit', 'Cortocircuito', 'Restablecer la corriente'],
+      ['pipe', 'Fuga', 'Alinear válvulas'],
+      ['hull', 'Brecha', 'Fijar el parche'],
+      ['reactor', 'Reactor', 'Regular la potencia'],
+    ];
+    this.open('help', `<div class="card sub-menu"><h2>Taller de prácticas</h2>
+      <p role="status">${last ? '¡Reparación completada! ' : ''}${done.size} de ${stations.length} en esta sesión.</p>
+      <p>Practica sin reloj ni gastos. Puedes repetir cada avería y pedir una pista en cualquier momento.</p>
+      <div class="menu-grid">${stations.map(([id, name, label]) => `<button data-practice="${id}">${name}
+        <small>${done.has(id) ? '✓ Completado · Repetir' : label}</small></button>`).join('')}</div>
+      <div class="row-btns"><button data-act="back">Volver</button></div></div>`);
+    for (const [kind] of stations) {
+      this.on(`[data-practice="${kind}"]`, () => {
+        const board = makeBoard(kind, 1, `práctica/${kind}/${Date.now()}`);
+        this.open('repair', repairShell, false);
+        const el = this.overlay.querySelector<HTMLElement>('.maintenance')!;
+        const panel = new RepairPanel(el, (_, revision, index) => {
+          if (index === -1) return this.showWorkshop(done);
+          if (revision !== board.revision) return;
+          if (stepBoard(board, index) === 'done') {
+            audio.sfx('ok');
+            this.showWorkshop(done.add(kind), kind);
+          } else panel.update(board);
+        }, true);
+        this.repairs = panel;
+        panel.update(board);
+      });
+    }
+    this.on('[data-act="back"]', () => this.showModes());
   }
 
   private showProfile() {
@@ -997,7 +1064,8 @@ private clearPreview?: () => void;
       <ul>
         <li><kbd>WASD</kbd>/<kbd>FLECHAS</kbd> moverse · <kbd>SHIFT</kbd> correr (gasta resistencia y resbalas más)</li>
         <li><kbd>CLIC IZQ.</kbd> o <kbd>ESPACIO</kbd> usar herramienta (apunta con el ratón)</li>
-        <li><kbd>E</kbd> mantener para interactuar: reparar, desatascar, reanimar, recoger cuerpos, vaciar papeleras, bloquear puertas…</li>
+        <li>Pulsa <kbd>E</kbd> en una avería para abrir su panel. Acciona las piezas con un clic, un toque o su número. «Activar guía» marca el siguiente paso. Sal con Esc o B. El turno sigue en marcha.</li>
+        <li>Mantén <kbd>E</kbd> para reanimar, recoger cuerpos, vaciar papeleras o bloquear puertas.</li>
         <li><kbd>C</kbd> alterna Cubierta 3D y POV. En 3D, usa la rueda para acercar la cámara. En POV, gira con las flechas o haz clic para mirar con el ratón. Esc libera el cursor.</li>
         <li><kbd>Q</kbd> / <kbd>1</kbd>–<kbd>8</kbd> cambiar herramienta · <kbd>TAB</kbd> tareas · <kbd>M</kbd> mapa · <kbd>ESC</kbd> pausa</li>
         <li>En móvil: joystick izquierdo para moverte, derecho para apuntar y usar, botón <kbd>E</kbd> para interactuar.</li>
@@ -1015,6 +1083,7 @@ private clearPreview?: () => void;
         <li><b>Trampas</b> y <b>dron</b>: colócalos y deja que trabajen por ti.</li>
       </ul>
       <h3>RADAR DE RESIDUOS</h3>
+      <p>Pulsa E, A en el mando o el botón de interacción junto a una avería para abrir su panel. Ajusta la presión del inodoro, gira los contactos, alinea las válvulas, fija el parche o equilibra el reactor. Puedes activar la guía para ver el siguiente paso. El turno sigue en marcha. Esc o B te permite salir.</p>
       <p>En gravedad cero flotan también la tripulación, los bichos y los drones. Frena con impulsos cortos en sentido contrario y aléjate de las brechas. Si falla el generador, repara el panel del puente. En la misión Gravedad cero dura todo el turno.</p>
       <p>Pulsa G, la derecha de la cruceta o el reloj para iluminar los residuos cercanos. El azul indica manchas, el ámbar con una barra indica sólidos y la cruz roja marca peligros eléctricos o corrosivos. Se recarga en nueve segundos.</p>
       <h3>RACHAS Y GUARDIA DIARIA</h3>
@@ -1078,11 +1147,11 @@ private clearPreview?: () => void;
       <div class="controls">
         ${this.touch.enabled ? `<div>Palanca izquierda para moverte</div>
         <div>${this.scene?.deck?.pov ? 'Palanca derecha para mirar' : 'Palanca derecha para apuntar y usar'}</div>
-        <div>Mantén <kbd>E</kbd> para interactuar</div>
+        <div>Pulsa <kbd>E</kbd> para reparar. Mantén para otras tareas.</div>
         <div>Pulsa <kbd>⟳</kbd> para cambiar de herramienta</div>` :
         `<div><kbd>WASD</kbd> moverse · <kbd>SHIFT</kbd> correr</div>
         <div><kbd>CLIC</kbd>/<kbd>ESPACIO</kbd> usar herramienta</div>
-        <div><kbd>E</kbd> (mantener) interactuar</div>
+        <div><kbd>E</kbd> reparar · mantener para otras tareas</div>
         <div><kbd>Q</kbd> <kbd>1</kbd>–<kbd>8</kbd> herramienta</div>
         <div><kbd>TAB</kbd> tareas · <kbd>M</kbd> mapa · <kbd>G</kbd> radar</div>
         <div><kbd>ESC</kbd> pausa</div>`}
@@ -1210,6 +1279,7 @@ private clearPreview?: () => void;
   }
 
   private onKey(e: KeyboardEvent) {
+    if (this.modal === 'repair') { this.repairs?.key(e); return; }
     const sc = this.scene;
     const inGame = this.inGame();
     if (e.code === 'KeyG' && inGame && !this.modal && !e.repeat) sc?.scan();
