@@ -1,0 +1,96 @@
+/* Consola de mantenimiento. El número de cada control es también su atajo. */
+.screen:has(.maintenance) {background:radial-gradient(ellipse,#06121655,#02090ecd);backdrop-filter:blur(4px);padding:10px}
+.card.maintenance {
+ --good:#7cf1c9;--brass:#ffc15c;--edge:#425e68;
+ width:min(745px,100%);max-height:calc(100dvh - 20px);padding:0;zoom:1;
+ container-type:inline-size;overflow:auto;border:1px solid #6c838c;border-top:3px solid #a1c6cb;
+ background:linear-gradient(130deg,#182c36,#09171e 62%);box-shadow:0 25px 100px #000b, inset 0 0 0 4px #0e1e25;
+}
+.maintenance header {display:flex;justify-content:space-between;align-items:center;gap:6px;padding:13px 20px;border-bottom:1px solid #58767b77;
+ font:700 12px var(--px);text-transform:uppercase;letter-spacing:.13em;color:#d4eef1}
+.maintenance header b {color:#ffd48b;font-size:10px}
+.maintenance header b::before{content:'';display:inline-block;width:6px;height:6px;background:#ffb74c;margin-right:8px;box-shadow:0 0 8px #f80}
+.station-grid{display:grid;grid-template-columns:1.04fr 1fr;gap:26px;padding:22px;align-items:center}
+.maintenance .service {min-width:0}
+.maintenance .service h2{color:#f3fafa;letter-spacing:.005em;margin:8px 0 12px;line-height:1.04;font-size:clamp(22px,4cqw,31px)}
+.maintenance .service p{color:#c0d3d9;font:500 17px/1.3 var(--body);margin:0 0 15px}
+.maintenance .service small{display:block;color:#9eb8c2;font-size:13px;margin:12px 0 0}
+.maintenance .eyebrow{font-size:11px;color:var(--brass)}
+.maintenance .readout{border-left:3px solid var(--good);padding:10px 12px;background:#102e30;color:var(--good);font:700 15px/1.25 var(--px)}
+.maintenance .readout.bad{background:#391e18;color:#ffaf8a;border-color:#ff8c56}
+.maintenance .repair-actions {display:flex;gap:8px;margin-top:18px}
+.maintenance .repair-actions button{flex:1;padding:10px 6px;font-size:13px;min-height:44px}
+.maintenance button[data-guide]{color:var(--brass);border-color:#a88a50}
+.maintenance button[data-guide][aria-pressed=true]{color:#1c1e1b;background:var(--brass)}
+.maintenance button:focus-visible {outline:2px solid white;outline-offset:1px;z-index:2}
+.maintenance .instrument{min-width:0;display:grid;place-items:center;aspect-ratio:1;position:relative;
+ border:1px solid var(--edge);outline:4px solid #081217;background:linear-gradient(#6c909015 1px,transparent 1px) 50% 50%/18px 18px,
+ linear-gradient(90deg,#6c909015 1px,transparent 1px) 50% 50%/18px 18px,radial-gradient(ellipse,#153341,#040f17);
+ box-shadow:inset 0 0 28px #000a}
+.maintenance .instrument::before,.maintenance .instrument::after{content:'';position:absolute;inset:5px 5px auto auto;
+ width:6px;height:6px;background:linear-gradient(135deg,#7a949d 40%,#14202b 41% 58%,#7a949d 59%);border-radius:50%;box-shadow:0 1px 3px #000}
+.maintenance .instrument::after{inset:auto auto 5px 5px}
+.maintenance svg{display:block;width:100%;height:auto;pointer-events:none}
+.maintenance .part{display:grid;place-items:center;min-width:0;padding:0;line-height:1;position:relative;color:#96aeb8;
+ background:linear-gradient(140deg,#2c4752,#101e25);border:1px solid #5a7682;box-shadow:inset 0 2px #c5e1e120,0 3px 4px #0009;touch-action:manipulation}
+.maintenance .part.powered {color:var(--good);border-color:#5bcbb2;background:radial-gradient(ellipse,#29605b,#0d292d)}
+.maintenance .part.powered svg {filter:drop-shadow(0 0 4px #59efca64)}
+.maintenance .part.ready {color:#ffce76;border-color:#ffc35d;background:#533714}
+.maintenance .part kbd {position:absolute;top:3px;left:4px;font:700 12px var(--px);color:#e0eaef;background:#071219d9;border:0;padding:1px 3px}
+.maintenance .part.guided {outline:3px solid var(--brass);outline-offset:-3px;z-index:2;box-shadow:inset 0 0 18px #ee9a2c66,0 0 16px #fbb8505e}
+.maintenance .part:disabled{opacity:1;cursor:default}
+.maintenance .relay{position:relative;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:3px;width:80%;aspect-ratio:1}
+.relay .blank{border:1px solid #243b45;background:repeating-linear-gradient(45deg,#162c3680 0 4px,#13242b70 4px 8px);display:grid;place-items:center}
+.relay .blank i{width:26%;aspect-ratio:1;background:#0b141a;border:1px solid #3b555e;border-radius:50%;box-shadow:inset 0 1px 5px #000}
+.relay .terminal{position:absolute;font:700 11px var(--px);color:var(--brass);writing-mode:vertical-rl;letter-spacing:.07em;padding-block:3px}
+.relay .terminal.in{top:16.5%;right:100%;transform:translateY(-50%);border-right:4px solid var(--good);color:var(--good)}
+.relay .terminal.out{top:83.5%;left:100%;transform:translateY(-50%);border-left:4px solid}
+.maintenance .pump{width:100%;display:grid;justify-items:center;gap:8px}
+.maintenance .pump svg{width:64%}
+.maintenance .pump>div {width:92%;display:flex;gap:4px}
+.maintenance .pump button {flex:1;min-height:59px;font-size:clamp(10px,1.7cqw,13px);padding:16px 2px 6px;letter-spacing:0}
+.maintenance .pump b{font-size:17px;color:var(--brass)}
+.maintenance .valves{width:96%;display:grid;grid-template-columns:repeat(3,1fr);gap:4px;position:relative}
+.maintenance .valves::before{content:'';position:absolute;top:34%;height:34%;width:100%;background:linear-gradient(#183443,#899da7,#24343b,#0b171b)}
+.maintenance .valves .part{color:#ffc15c;padding:14px 0;border-radius:7px}
+.maintenance .valves .powered{color:var(--good)}
+.maintenance .patch{width:91%;aspect-ratio:1;position:relative}
+.maintenance .patch button{position:absolute;width:23%;border-radius:50%;transform:translate(-50%,-50%);aspect-ratio:1}
+.maintenance .patch kbd{top:-2px;left:0}
+.maintenance .patch button.ready{box-shadow:0 0 15px #fb3a;animation:pin-beacon .65s infinite alternate}
+@keyframes pin-beacon{to{box-shadow:0 0 23px #ffcd67;filter:brightness(1.35)}}
+@media (prefers-reduced-motion:reduce){.maintenance .patch button.ready{animation:none}}
+.maintenance .bank {width:90%}
+.maintenance .meter{color:#accbd3;text-align:center;font:700 20px var(--px)}
+.maintenance .meter strong{font-size:40px;color:var(--good)}
+.maintenance .meter.over strong{color:#ff8c56}
+.maintenance .segments{display:flex;gap:2px;height:26px;margin:8px 0 18px}
+.maintenance .segments i{flex:1;background:#314953}
+.maintenance .segments .lit{background:var(--good)}
+.maintenance .segments .goal{outline:2px solid var(--brass);outline-offset:1px}
+.maintenance .breakers{display:flex;gap:4px}
+.maintenance .breakers button{flex:1;padding:22px 0 10px;font-size:18px}
+.maintenance .breakers i{display:block;width:55%;height:55px;margin-top:10px;border:2px solid #172129;background:#040d12;box-shadow:inset 0 2px 6px #000}
+.maintenance .breakers i::before{content:'';display:block;width:100%;height:44%;border-radius:2px;background:linear-gradient(#708993,#344953,#22323a);border-top:3px solid currentColor;transform:translateY(112%)}
+.maintenance .breakers .powered i::before{transform:none}
+@container(max-width:570px){
+ .maintenance header{padding:10px;font-size:10px;letter-spacing:.05em}
+ .maintenance .station-grid{grid-template-columns:1fr;padding:16px;gap:17px}
+ .maintenance .instrument{width:min(100%,36dvh);min-width:min(222px,100%);justify-self:center}
+ .maintenance .service h2{margin:0 0 5px;font-size:21px}
+ .maintenance .service p{font-size:15px;margin-bottom:8px}
+ .maintenance .service small,.maintenance .eyebrow{display:none}
+ .maintenance .repair-actions{margin-top:9px}
+ .maintenance .readout{padding:7px 10px;font-size:14px}
+ .maintenance .pump svg{width:60%}
+ .maintenance .part kbd{font-size:10px}
+}
+@media(max-height:460px) and (min-width:600px){
+ .maintenance header{display:none}
+ .maintenance .station-grid{padding:12px 16px;grid-template-columns:min(78dvh,43%) 1fr;gap:17px}
+ .maintenance .service h2{font-size:21px;margin:4px 0}
+ .maintenance .service p{font-size:15px;margin:4px 0 8px}
+ .maintenance .service small{display:none}
+ .maintenance .repair-actions{margin-top:10px}
+ .maintenance .pump svg{width:56%}
+}

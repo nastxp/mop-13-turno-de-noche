@@ -119,6 +119,7 @@ export class GameScene extends Phaser.Scene {
   private hudT = 0;
   private cds: Record<string, number> = { foam: 0, purge: 0 };
   private interactLock = false;
+  private tapped = false;
   private causedMsgT = -99;
   private artFrame: Phaser.GameObjects.Image | null = null;
   private artWarnT = -99;
@@ -154,7 +155,7 @@ export class GameScene extends Phaser.Scene {
 
   init(data: ShiftConfig) {
     this.view = saves.data.settings.view;
-    this.interactLock = false;
+    this.interactLock = this.tapped = false;
     this.mouseMovedAt = this.causedMsgT = this.artWarnT = -99;
     this.hudT = 0;
     this.memoryFoamResist = this.memoryMoldResist = false;
@@ -607,6 +608,7 @@ export class GameScene extends Phaser.Scene {
     const kb = this.input.keyboard!;
     this.keys = kb.addKeys('W,A,S,D,UP,DOWN,LEFT,RIGHT,E,SPACE,SHIFT,Q,ONE,TWO,THREE,FOUR,FIVE,SIX,SEVEN,EIGHT', false) as Record<string, Phaser.Input.Keyboard.Key>;
     const can = () => this.started && !this.over && !this.attract && !ui.modal;
+    kb.on('keydown-E', (e: KeyboardEvent) => { if (can() && !e.repeat) this.tapInteract(); });
     kb.on('keydown-Q', () => { if (can()) this.player.cycleTool(); });
     ['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT'].forEach((k, i) => kb.on(`keydown-${k}`, () => {
       if (!can()) return;
@@ -655,7 +657,8 @@ export class GameScene extends Phaser.Scene {
 
   mouseActive() { return this.mouseDown || this.t - this.mouseMovedAt < 3; }
 
-  consumeInteractKey() { this.interactLock = true; }
+  tapInteract() { this.tapped = true; }
+  consumeInteractKey() { this.interactLock = true; this.tapped = false; }
 
   /** Herramientas disponibles según nivel, mejoras, misión y reglas del desafío. */
   availableTools(): ToolId[] {
@@ -970,6 +973,7 @@ export class GameScene extends Phaser.Scene {
 
   /** la ventana pierde el foco: se sueltan teclas, ratón y mandos (y el anfitrión deja de ver a este conserje usando la herramienta) */
   releaseInput() {
+    this.tapped = false;
     this.pad = null;
     this.mouseDown = false;
     this.spaceUse = false;
@@ -1252,7 +1256,8 @@ export class GameScene extends Phaser.Scene {
   // ───────────────────────── bucle ─────────────────────────
 
   private readInteraction(hasTarget: boolean) {
-    const e = this.keys.E.isDown || this.analog.interact;
+    const e = this.tapped || this.keys.E.isDown || this.analog.interact;
+    this.tapped = false;
     const space = this.keys.SPACE.isDown;
     if (!e && !space) this.interactLock = false;
     // En 3D Espacio siempre acciona la herramienta, incluso al pasar junto a una consola.
@@ -1268,6 +1273,7 @@ export class GameScene extends Phaser.Scene {
     if (this.started && !this.over) this.scanLeft = Math.max(0, this.scanLeft - dt);
     if (this.netRole === 'client') { this.updateClient(dt); return; }
     if (this.netRole === 'host') this.inputBlocked = !!ui.modal;
+    else this.inputBlocked = ui.modal === 'repair';
     if (!this.started || this.over) {
       this.hostSync?.tick(dt);
       return;

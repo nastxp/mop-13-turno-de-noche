@@ -246,6 +246,43 @@ test('Sala local con anfitrión WebSocket e invitado táctil por sondeo HTTP', a
     w.emerg.repairFixture(w.map.fixtures.find((f) => f.isGravity));
   });
   await guest.waitForFunction(() => __mop.scene().ship.gravity);
+  // El invitado en POV debe poder terminar su panel sin bloquear la pantalla del anfitrión.
+  const pipe = await guest.evaluate(() => {
+    const w = __mop.scene(),
+      f = w.map.fixtures.find((f) => f.kind === 'pipe');
+    Object.assign(w.player, w.map.tileCenter(f.spot.tx, f.spot.ty), { vx: 0, vy: 0 });
+    return f.id;
+  });
+  await a.evaluate((id) => {
+    const w = __mop.scene();
+    w.emerg.startLeak(w.map.fixtures.find((f) => f.id === id));
+  }, pipe);
+  await a.waitForFunction((id) => {
+    const w = __mop.scene(),
+      p = w.players.find((p) => p.kind === 'remote');
+    return w.interactions.get(p)?.current?.id === 'fix:' + id;
+  }, pipe);
+  await guest.tap('[data-t=e]');
+  await guest.locator('[data-repair=pipe]').waitFor();
+  assert.equal(await a.locator('.maintenance').count(), 0);
+  assert.ok(
+    await guest.evaluate(() =>
+      Array.from(document.querySelectorAll('.maintenance button')).every((el) => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }),
+    ),
+    'Las tareas y alertas deben quedar debajo del panel',
+  );
+  await guest.tap('[data-guide]');
+  const panel = guest.locator('[data-repair]');
+  for (let n = 0; n < 9 && (await panel.count()); n++) {
+    const rev = await panel.getAttribute('data-revision');
+    await guest.tap('[data-part].guided');
+    await guest.waitForFunction((rev) => document.querySelector('[data-repair]')?.dataset.revision !== rev, rev);
+  }
+  assert.equal(await panel.count(), 0);
+  assert.equal(await a.evaluate((id) => !__mop.scene().map.fixtures.find((f) => f.id === id).leaking, pipe), true);
   await guest.setViewportSize({ width: 320, height: 640 });
   const use = await guest.locator('[data-t=use]').boundingBox();
   const pause = await guest.locator('[data-t=pause]').boundingBox();
@@ -529,6 +566,26 @@ test('Mando estándar en menús y turno, zona muerta, herramientas y desconexió
   await press(8);
   assert.equal(await p.evaluate(() => __mop.ui.modal), 'map');
   await press(1);
+  const position = await p.evaluate(() => {
+    const w = __mop.scene(),
+      player = w.player;
+    const start = { x: player.x, y: player.y };
+    const wc = w.map.props.find((t) => t.kind === 'toilet' && t.spots.length);
+    w.emerg.clogToilet(wc);
+    Object.assign(player, w.map.tileCenter(wc.spots[0].tx, wc.spots[0].ty), { vx: 0, vy: 0 });
+    return start;
+  });
+  await press(0);
+  await p.locator('[data-repair=drain]').waitFor();
+  await press(5);
+  assert.equal(await p.evaluate(() => document.activeElement.dataset.part), '1');
+  await press(0);
+  assert.equal(await p.locator('[data-repair]').getAttribute('data-revision'), '1');
+  await press(1);
+  await p.locator('[data-repair]').waitFor({ state: 'detached' });
+  await p.evaluate((pos) => {
+    Object.assign(__mop.scene().player, pos);
+  }, position);
   await press(9);
   await p.locator('[data-act=resume]').waitFor();
   await press(9);
@@ -754,3 +811,104 @@ test(
     });
   },
 );
+
+test('Cinco paneles jugables, fallo, cancelación y reparación simultánea', { timeout: 140000 }, async (t) => {
+  const p = await page(t);
+  await p.fill('[data-k=seed]', 'MOP13');
+  await start(p);
+  await p.evaluate(() => {
+    const w = __mop.scene(),
+      prop = w.map.props.find((t) => t.kind === 'toilet' && t.spots.length);
+    w.emerg.clogToilet(prop);
+    Object.assign(w.player, w.map.tileCenter(prop.spots[0].tx, prop.spots[0].ty), { vx: 0, vy: 0 });
+  });
+  await p.keyboard.press('e');
+  await p.locator('[data-repair=drain]').waitFor();
+  await p.keyboard.press('3');
+  await p.locator('.maintenance .readout.bad').waitFor();
+  assert.deepEqual(
+    await p.evaluate(() => {
+      const it = __mop.scene().interaction,
+        job = it.job;
+      it.work(job.ticket, job.revision - 1, 0);
+      return [job.fault, job.revision];
+    }),
+    [true, 1],
+  );
+  await p.keyboard.press('Escape');
+  await p.locator('[data-repair]').waitFor({ state: 'detached' });
+  assert.ok(await p.evaluate(() => __mop.scene().map.props.some((pr) => pr.state.clog)));
+  // Ensaya el ciclo real de interacción y los cambios de estado en el mismo fotograma para evitar que un NPC se adelante.
+  const result = await p.evaluate(() => {
+    const w = __mop.scene(),
+      it = w.interaction,
+      m = w.map,
+      p = w.player;
+    const go = (t) => Object.assign(p, m.tileCenter(t.tx, t.ty), { vx: 0, vy: 0 });
+    const open = () => {
+      it.update(0, false);
+      it.update(0.01, true);
+    };
+    const complete = (kind, check) => {
+      open();
+      if (document.querySelector('[data-repair]')?.dataset.repair !== kind) throw Error('Falta el panel ' + kind);
+      const n = w.stats.emergenciesResolved;
+      document.querySelector('[data-guide]').click();
+      for (let i = 0; i < 16 && it.job; i++) document.querySelector('[data-part].guided').click();
+      return !it.job && !document.querySelector('[data-repair]') && check() && w.stats.emergenciesResolved === n + 1;
+    };
+    const toilet = m.props.find((t) => t.kind === 'toilet' && t.spots.length);
+    go(toilet.spots[0]);
+    const drain = complete('drain', () => !toilet.state.clog);
+    const panel = m.fixtures.find((f) => f.isGravity);
+    w.emerg.breakPanel(panel, 'prueba', false);
+    go(panel.spot);
+    const circuit = complete('circuit', () => !panel.broken && w.ship.gravity);
+    const tube = m.fixtures.find((f) => f.kind === 'pipe');
+    w.emerg.startLeak(tube);
+    go(tube.spot);
+    const pipe = complete('pipe', () => !tube.leaking);
+    const b = w.emerg.startBreach('comedor');
+    Object.assign(p, { x: b.x, y: b.y + 13, vx: 0, vy: 0 });
+    const hull = complete('hull', () => b.sealed);
+    const rc = m.props.find((t) => t.kind === 'reactorConsole' && t.spots.length);
+    w.emerg.startOverheat();
+    go(rc.spots[0]);
+    const reactor = complete('reactor', () => !w.emerg.overheating);
+    w.emerg.startLeak(tube);
+    go(tube.spot);
+    open();
+    const late = it.job,
+      n = w.stats.emergenciesResolved;
+    w.emerg.repairByCrew(tube, w.crew[0]);
+    it.work(late.ticket, late.revision, 1);
+    const concurrent = !it.job && !w.ui.modal && w.stats.emergenciesResolved === n + 1;
+    return { drain, circuit, pipe, hull, reactor, concurrent };
+  });
+  assert.deepEqual(result, { drain: true, circuit: true, pipe: true, hull: true, reactor: true, concurrent: true });
+});
+
+test('El taller permite practicar las cinco averías sin iniciar turno ni dar créditos', async (t) => {
+  const p = await page(t, { touch: true });
+  await click(p, 'modes');
+  await click(p, 'workshop');
+  const before = await p.evaluate(() => JSON.stringify(__mop.saves.data));
+  await p.tap('[data-practice=hull]');
+  await p.tap('[data-act=back]');
+  assert.match(await p.innerText('.sub-menu [role=status]'), /0 de 5/);
+  const kinds = await p.evaluate(() => {
+    const ids = Array.from(document.querySelectorAll('[data-practice]'), (el) => el.dataset.practice);
+    for (const id of ids) {
+      document.querySelector('[data-practice=' + id + ']').click();
+      document.querySelector('[data-guide]').click();
+      for (let n = 0; n < 18 && document.querySelector('[data-repair]'); n++)
+        document.querySelector('[data-part].guided').click();
+    }
+    return ids;
+  });
+  assert.deepEqual(kinds, ['drain', 'circuit', 'pipe', 'hull', 'reactor']);
+  assert.match(await p.innerText('.sub-menu [role=status]'), /5 de 5/);
+  assert.equal(await p.evaluate(() => JSON.stringify(__mop.saves.data)), before);
+  await click(p, 'back');
+  await p.locator('[data-act=workshop]').waitFor();
+});
