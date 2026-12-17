@@ -1,3 +1,6 @@
+import { clamp01, cues, IMPACT, slideAxis, slipPose } from '../core/posture';
+import type { Prop } from '../world/ShipMap';
+import { audio } from '../systems/AudioManager';
 import Phaser from 'phaser';
 import { DEPTH, sortDepth, TILE } from '../config';
 import { EMOTES, charFrame, HD } from '../gfx/sprites';
@@ -88,13 +91,46 @@ export class Actor {
     this.emoteT = dur;
   }
 
-  /** Caída por resbalón: gira el sprite y desliza. */
+  fallDuration = 1.3;
+  fallYaw = 0;
+  get fallPhase() { return clamp01(1 - this.fallT / this.fallDuration); }
+
   fall(dirX: number, dirY: number, dur = 1.3) {
-    if (this.fallT > 0) return;
-    this.fallT = dur;
-    this.vx = dirX * 70;
-    this.vy = dirY * 70;
+    if (this.isDown || this.ko) return;
+    this.fallDuration = this.fallT = dur;
+    const speed = Math.min(93, Math.max(34, Math.hypot(this.vx, this.vy) * 0.96));
+    this.fallYaw = Math.atan2(dirX, dirY);
+    this.vx = Math.sin(this.fallYaw) * speed;
+    this.vy = Math.cos(this.fallYaw) * speed;
+    this.moving = this.acting = false;
     this.setEmote('dizzy', dur + 0.4);
+  }
+
+  protected slide(dt: number) {
+    const elapsed = this.fallDuration - this.fallT;
+    const step = Math.min(this.fallT, dt);
+    const x = slideAxis(this.vx, elapsed, this.fallDuration, step);
+    const y = slideAxis(this.vy, elapsed, this.fallDuration, step);
+    const {hitX, hitY} = this.move(x.distance, y.distance);
+    this.fallT = Math.max(0, this.fallT - step);
+    this.vx = hitX || !this.fallT ? 0 : x.speed;
+    this.vy = hitY || !this.fallT ? 0 : y.speed;
+    if (elapsed < this.fallDuration * IMPACT && elapsed + step >= this.fallDuration * IMPACT) {
+      const dx = this.x - this.w.player.x;
+      const gain = 1 / (1 + Math.hypot(dx, this.y - this.w.player.y) / 55);
+      audio.sfx('landing', Math.max(-0.75, Math.min(0.75, dx / 80)), gain);
+    }
+  }
+
+  /** La posición lógica permanece junto a la cama para salir sin atravesar el mueble. */
+  protected restOn(bed: Prop) {
+    const by = bed.ty * TILE;
+    const bx = (bed.tx + bed.w / 2) * TILE;
+    cues.set(this.sprite, ['bed', bed.id]);
+    this.sprite.setFrame(8).setFlipX(false).setAngle(0).setCrop(0, 0, 16 / HD, 9.5 / HD)
+      .setPosition(bx, by + (bed.kind === 'bed' ? 13 : 12)).setDepth(sortDepth((bed.ty + bed.h) * TILE) + 0.01);
+    this.shadow.setVisible(false);
+    if (this.emoteT > 0) this.emote.setPosition(bx + 5, by - 1);
   }
 
   /** Probabilidad de resbalar según la superficie actual. */
@@ -116,12 +152,15 @@ export class Actor {
 
   /** Actualiza fotograma, profundidad, flotación y emoticono. */
   updateSprite(dt: number) {
+    cues.delete(this.sprite);
+    if (this.sprite.isCropped) this.sprite.setCrop();
     this.animT += dt;
     const zeroG = this.w.ship.zeroG;
     const targetFloat = zeroG && this.fallT <= 0 ? 6 + Math.sin(this.animT * 2 + this.floatPh) * 2 : 0;
     this.floatOff += (targetFloat - this.floatOff) * Math.min(1, dt * 4);
     let mode: 'idle' | 'walk' | 'act' | 'up' | 'upwalk' | 'ko' = 'idle';
     if (this.ko) mode = 'ko';
+    else if (this.isDown && this.fallT < 10) mode = 'up';
     else if (this.armsUp) mode = this.moving ? 'upwalk' : 'up';
     else if (this.acting) mode = 'act';
     else if (this.moving) mode = 'walk';
@@ -131,7 +170,15 @@ export class Actor {
     if (this.sprite.texture.key.startsWith('char_')) this.sprite.setFrame(frame);
     this.sprite.setFlipX(this.facing === 'left');
     this.sprite.setPosition(Math.round(this.x), Math.round(this.y + 1 - this.floatOff) + bob);
-    if (this.fallT > 0 || this.ko) {
+    const slipping = this.isDown && !this.ko && this.fallT < 10;
+    if (slipping) {
+      const u = this.fallPhase, pose = slipPose(u);
+      cues.set(this.sprite, ['slip', Math.round(u * 1000), Math.round(this.fallYaw * 1000)]);
+      const sign = Math.sin(this.fallYaw) > 0 ? -1 : 1;
+      const tilt = sign * (-pose.pitch + 0.07 * pose.impact);
+      this.sprite.setRotation(tilt);
+      this.sprite.setPosition(this.x - 6 * Math.sin(tilt), this.y + 1 - 4 * (1 - Math.cos(tilt)));
+    } else if (this.fallT > 0 || this.ko) {
       this.sprite.setAngle(this.vx < 0 ? -90 : 90);
       this.sprite.setPosition(Math.round(this.x), Math.round(this.y - 3));
     } else if (zeroG) {
@@ -142,7 +189,7 @@ export class Actor {
     this.sprite.setDepth(sortDepth(this.y));
     this.sprite.setVisible(!this.hidden);
     this.shadow.setPosition(this.x, this.y).setVisible(!this.hidden);
-    this.shadow.setScale(1 - this.floatOff / 14);
+    this.shadow.setScale(slipping ? 1 + Math.abs(Math.sin(this.sprite.rotation)) * 0.7 : 1 - this.floatOff / 14, 1 - this.floatOff / 14);
     if (this.emoteT > 0) {
       this.emoteT -= dt;
       this.emote.setPosition(Math.round(this.x), Math.round(this.y - 17 - this.floatOff));

@@ -1,4 +1,4 @@
-import { col, rampOf, RAMPS, Raster, type Ramp } from './raster';
+import { rampOf, RAMPS, Raster } from './raster';
 
 /** Hojas de sprites HD de criaturas, robots y jefes. Todas miran a la derecha (se voltean en juego). */
 
@@ -15,49 +15,40 @@ function sheet(fw: number, fh: number, n: number, draw: (r: Raster, f: number) =
   return out.toCanvas();
 }
 
-function eyeball(r: Raster, x: number, y: number, rad: number, state: 'normal' | 'angry' | 'stun', look = 0) {
-  r.blob(x, y, rad, rad, RAMPS.white, { spec: true });
-  if (state === 'stun') {
-    r.line(x - 1.5, y - 1.5, x + 1.5, y + 1.5, '#14101c');
-    r.line(x + 1.5, y - 1.5, x - 1.5, y + 1.5, '#14101c');
-  } else {
-    r.rect(Math.round(x - 1 + look), Math.round(y - 0.5), 2, 2, state === 'angry' ? '#e8203a' : '#14101c');
-    if (state === 'angry') r.line(x - rad, y - rad, x + rad, y - rad + 1.5, '#14101c');
+function maw(r: Raster, x: number, y:number, radius:number) {
+  r.blob(x,y,radius+1,radius+1,rampOf('#9a2c39',5),{spec:true});
+  r.blob(x,y,radius,radius,['#100911','#25131a','#310d11']);
+  for(let i=0;i<12;i++){
+    const a=i*Math.PI/6, u=Math.cos(a), v=Math.sin(a);
+    const inner=radius*(i%2?.61:.39);
+    r.line(x+u*radius,y+v*radius,x+u*inner,y+v*inner,i%2?'#bb9872':'#ffe6b4');
   }
 }
 
-/** Glorp: gelatina alienígena. 0-1 reposo, 2-3 movimiento, 4 furia, 5 aturdido */
 export function glorpSheet(big: boolean) {
-  const ramp: Ramp = big ? RAMPS.purple : RAMPS.slime;
-  return sheet(32, 32, 6, (r, f) => {
-    const squish = f === 1 || f === 3;
-    const cx = 16 + (f === 2 || f === 3 ? 1 : 0);
-    const cy = squish ? 23 : 22;
-    const rx = squish ? 11 : 9.5, ry = squish ? 6 : 7.5;
-    r.blob(cx, cy, rx, ry, ramp, { spec: true });
-    for (let y = Math.floor(cy - ry * 0.4); y < cy + ry * 0.4; y++)
-      for (let x = Math.floor(cx - rx * 0.45); x < cx + rx * 0.3; x++) {
-        const nx = (x - cx + rx * 0.08) / (rx * 0.45), ny = (y - cy) / (ry * 0.4);
-        if (nx * nx + ny * ny < 1) r.blend(x, y, ramp[ramp.length - 2], 0.25);
-      }
-    r.blob(cx + rx - 2, cy + ry - 1, 1.5, 2, ramp);
-    if (big) for (let i = 0; i < 4; i++) r.line(cx - 6 + i * 4, cy - ry + 1, cx - 5 + i * 4, cy - ry - 2, ramp[5]);
-    const top = cy - ry;
-    r.capsule(cx - 3, top + 2, cx - 5, top - 4, 1.3, ramp);
-    r.capsule(cx + 3, top + 2, cx + 5, top - 4, 1.3, ramp);
-    const st = f === 5 ? 'stun' : f === 4 ? 'angry' : 'normal';
-    eyeball(r, cx - 5.5, top - 5, 3, st, f === 2 || f === 3 ? 1 : 0);
-    eyeball(r, cx + 5.5, top - 5, 3, st, f === 2 || f === 3 ? 1 : 0);
-    if (f === 4) {
-      r.shadeRect(cx - 4, cy - 1, 8, 4, RAMPS.red, (u, v) => 0.2 + v * 0.1, 1);
-      for (let x = cx - 3; x < cx + 4; x += 2) r.p(x, cy - 1, '#ffffff');
-    } else r.rect(cx - 2, cy + 1, 4, 1, '#0a2a1e');
+  const ramp = rampOf(big?'#897230':'#5c7935',7);
+  return sheet(32,32,6,(r,f)=>{
+    const squish=f===1||f===3||f===5;
+    const h=squish?7:8.5, y=29-h, x=f===2||f===4?17:15;
+    for(let i=0;i<6;i++){
+      const v=x-9+3.3*i;
+      r.capsule(v,y,v-3,y-h-2-i%2,1.3,RAMPS.dark);
+      r.line(v-3,y-h-2-i%2,v-5,y-h-5-i%2,'#acba79');
+    }
+    r.blob(x,y,11+(squish?1:0),h,ramp,{spec:true});
+    for(let j=0;j<5;j++){
+      const v=x-9+j*4;
+      r.capsule(v,y+2,v-1,y+h-1,1.6,ramp);
+      r.line(v-1,y+h-1,v+(j%2?-4:3),29-f%2,'#8ba153');
+      if(f!==5)r.p(x-6+j%2,y-4+j*1.6,big?'#ff611e':'#c5ed26');
+    }
+    maw(r,x+4,y-.5,f===4?6.6:f===5?3:5.25);
   });
 }
 
 /** «Rasgador»: invasor hostil. 0-1 caminar, 2-3 ataque, 4 herido, 5 muerto */
 export function invaderSheet() {
-  const body = RAMPS.chrome;
+  const body = rampOf('#385169',7);
   const belly = RAMPS.bone;
   return sheet(32, 32, 6, (r, f) => {
     const dead = f === 5;
@@ -80,50 +71,66 @@ export function invaderSheet() {
     for (let i = 0; i < 4; i++) r.line(10 + i * 3, 13, 11 + i * 3, 9, i % 2 ? '#d8cfb4' : '#a89c80');
     for (let i = 0; i < 5; i++) r.lineN(9 + i * 2.6, 14.5, 9.6 + i * 2.6, 20.5, '#4a5c6c');
     for (let i = 0; i < 3; i++) r.blob(7 - i * 1.7, 17 - i * 1.4 + step * 0.3, 1.3, 1.1, RAMPS.bone);
-    const attack = f === 2 || f === 3;
-    const hx = attack ? 26 : 25;
-    r.blob(hx, 14, 5.6, 4.6, body, { bias, spec: true });
-    if (attack) {
-      r.shadeRect(hx, 16, 7, 4, RAMPS.red, (u, v) => 0.2 + v * 0.2, 1);
-      for (let x = hx; x < hx + 7; x += 2) { r.p(x, 16, '#ffffff'); r.p(x + 1, 19, '#ffffff'); }
-    }
-    r.blob(hx + 2, 12.5, 1.3, 0.9, RAMPS.amber, { spec: true }); r.blob(hx + 5, 12.5, 1.3, 0.9, RAMPS.amber, { spec: true });
-    r.lineN(hx - 3, 10, hx + 4, 9, '#9db4c6');
+    const hx=f===2?20:f===3?25:22, hy=f===2?16:f===3?12:11+step;
+    r.capsule(16,18,hx,hy,3.8,body);
+    r.blob(hx,hy,5.6,4.6,body,{bias,spec:true});
+    r.line(hx-3,hy-2,hx-7,hy-7,'#68849a');
+    r.blob(hx+2,hy+3,4,f===3?3:2,RAMPS.dark);
+    for(let i=0;i<4;i++)r.line(hx+i*1.6,hy+1,hx+.6+i*1.6,hy+3+i%2,'#ffe6b4');
+    r.line(hx,hy-2,hx+4,hy-.5,hurt?'#08080a':'#fe4918');
+    const elbow=f===2?13:19, claw=f===3?29:22, v=f===2?19:f===3?9:16;
+    r.capsule(15,18,elbow,7,1.55,rampOf('#981f34',5));
+    r.capsule(elbow,7,claw,v,1.35,body);
+    r.line(claw,v,claw+1,v+4,'#c7af86');
+    r.line(claw+1,v+4,claw-2,v+6,'#ffe3bd');
   });
 }
 
 /** Babosa gigante: 4 fotogramas de reptación */
 export function slugSheet() {
-  const ramp = rampOf('#c8d84a', 7);
-  const mantle = rampOf('#8aa83a', 6);
+  const ramp = rampOf('#946c46',7);
+  const mantle = rampOf('#484348',6);
   return sheet(40, 24, 4, (r, f) => {
     const sq = f % 2 === 0 ? 0 : 1;
     r.blob(19, 16 + sq * 0.5, 16 - sq, 6 + sq * 0.5, ramp, { spec: true });
     r.blob(16, 12 + sq * 0.5, 9.5, 5, mantle, { spec: true });
     for (let i = 0; i < 4; i++) r.line(10 + i * 4, 9 + sq, 11 + i * 4, 15 + sq, mantle[1]);
-    r.capsule(31, 13, 33, 5 + sq, 1.1, ramp);
-    r.capsule(33, 13, 37, 6 + sq, 1.1, ramp);
-    r.blob(33, 4 + sq, 1.7, 1.7, RAMPS.dark);
-    r.blob(37, 5 + sq, 1.7, 1.7, RAMPS.dark);
-    r.rect(34, 17, 3, 1, '#4a5a1a');
+    for(let i=0;i<5;i++){
+      const x=9+i*4, h=6+Math.sin(f*Math.PI/2+i);
+      r.capsule(x,13,x-2,h,1.6,mantle);
+      r.line(x-2,h,x-4,h-3,'#9b8763');
+    }
+    r.capsule(29,13,31,6+sq,1.1,mantle);
+    r.line(31,6+sq,36,4+sq,'#ffdea2');
+    maw(r,32,14+sq,4.65);
   });
 }
 
-/** Rata basurera: 0-1 correr, 2 con botín, 3 herida */
 export function ratSheet() {
-  const fur = rampOf('#7a7a8e', 6);
-  return sheet(24, 24, 4, (r, f) => {
-    const leg = f === 1 ? 1 : 0;
-    r.line(6, 16, 1, 10 - leg, '#c88a9a');
-    r.line(1, 10 - leg, 2, 8, '#c88a9a');
-    r.blob(11, 15, 7, 5, fur, { bias: f === 3 ? 0.25 : 0, spec: true });
-    r.blob(17.5, 12, 4.6, 4, fur, { bias: f === 3 ? 0.25 : 0 });
-    r.blob(15, 7.5, 2.6, 2.6, fur);
-    r.blob(15, 7.5, 1.3, 1.3, rampOf('#e88aa0', 4));
-    r.rect(19, 11, 2, 2, '#ff3040'); r.p(19, 11, '#ffd0d0');
-    r.blob(22, 13, 1.2, 1, rampOf('#ff8aa0', 3));
-    for (const x of [7, 10, 13, 16]) r.rect(x + ((x / 3) % 2 ? leg : -leg), 19, 2, 2, '#4a4a5a');
-    if (f === 2) { r.rect(21, 12, 4, 3, '#e8e6f0'); r.p(22, 13, '#ff5d6c'); }
+  const fur=rampOf('#65463c',7);
+  return sheet(24,24,4,(r,f)=>{
+    const step=f===1?1:-1, head=f===2||f===3?16:13;
+    r.line(7,15,2,17,'#90534c');
+    r.line(2,17,1,11+step,'#90534c');
+    r.line(1,11+step,3,7+step,'#ad6960');
+    for(const x of [7,15])for(const s of [-1,1]){
+      const foot=x+s*step*(x>10?3:-3);
+      r.capsule(x,15,foot,20,1,fur);
+      r.line(foot,20,foot+2,21,'#d89877');
+    }
+    for(let i=0;i<6;i++)r.line(8+i*1.5,12,5+i*1.5,6+i%2,'#503636');
+    r.blob(10,13,6.6,5.7,fur,{bias:f===3?.24:0});
+    r.capsule(16,head,13,head-7,1.65,fur);
+    r.line(16,head-2,13,head-7,'#984941');
+    r.blob(16,head,4.5,3.9,fur);
+    r.capsule(16,head,21,head+1,1.9,fur);
+    r.blob(19,head+2,2.7,1.5,RAMPS.dark);
+    r.line(20,head+1,21,head+4,'#ffe5ab');
+    r.line(17,head-2,19,head-1,f===3?'#3e2525':'#ff2a0a');
+    r.p(18,head-1,'#ffbe53');
+    r.p(22,head+1,'#0e0710');
+    r.lineN(20,head,23,head-2,'#d5b68f');
+    for(let i=0;i<3;i++)r.lineN(9+2*i,12,7+2*i,15,'#976852');
   });
 }
 
@@ -167,9 +174,7 @@ export function moldQueenSheet() {
     r.blob(45, 27, 12 + p, 7, cap, { spec: true });
     r.blob(32, 17, 10 + p, 7, cap, { spec: true });
     for (const [x, y] of [[16, 29], [22, 32], [42, 24], [48, 28], [29, 14], [35, 16]]) r.blob(x, y, 1.6, 1.4, RAMPS.white);
-    r.blob(27, 34, 2.6, 3, RAMPS.yellow, { spec: true }); r.blob(37, 34, 2.6, 3, RAMPS.yellow, { spec: true });
-    r.rect(26, 34, 2, 2, '#14101c'); r.rect(36, 34, 2, 2, '#14101c');
-    r.shadeRect(27, 40, 10, 3 + Math.max(0, p), RAMPS.dark, () => 0.3, 1);
+    maw(r,32,37,8.5+p);
     for (const [x, y] of [[10, 44], [54, 42], [14, 52], [50, 52]]) r.blob(x, y, 3.5 + p * 0.6, 3.5 + p * 0.6, RAMPS.yellow, { spec: true });
   });
 }
@@ -219,4 +224,4 @@ export function ghostCanvas() {
   return r.toCanvas();
 }
 
-export { col };
+export { col } from './raster';

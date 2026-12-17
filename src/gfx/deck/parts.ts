@@ -34,7 +34,50 @@ function splash() {
   geo.computeVertexNormals();
   return geo;
 }
+/** Funda con caída lateral, pliegues y volumen sobre rodillas y pies. */
+function duvet() {
+  const geo = new T.PlaneGeometry(1, 1, 30, 30);
+  const a = geo.attributes.position;
+  for (let i = 0; i < a.count; i++) {
+    const x = a.getX(i),
+      z = -a.getY(i);
+    const edge = (1 - Math.pow(Math.abs(x) * 2, 6)) * (1 - Math.pow(2 * Math.max(z, 0), 12));
+    const quilt = 0.8 + 0.1 * Math.cos(z * 5) - 0.085 * Math.cos(21 * x) + 0.028 * Math.sin(38 * z + 12 * x);
+    a.setXYZ(i, x, edge * quilt, z);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+/** Caparazón abombado, estrías longitudinales y extremo afilado hacia delante. */
+function carapace() {
+  const shell = new T.SphereGeometry(0.5, 24, 16);
+  const a = shell.attributes.position;
+  for (let i = 0; i < a.count; i++) {
+    const x = a.getX(i),
+      y = a.getY(i),
+      z = a.getZ(i);
+    const rib = 0.955 + 0.044 * Math.cos(32 * x + 3 * z);
+    const taper = 1 - 0.65 * z;
+    a.setXYZ(i, x * taper, y * taper * rib - 0.19 * z * z, z);
+  }
+  shell.computeVertexNormals();
+  return shell;
+}
+
 const shapes = () => ({
+  carapace: carapace(),
+  duvet: duvet(),
+  spike: new T.ConeGeometry(0.5, 1, 8),
+  fang: profile(
+    [
+      [-0.5, 0],
+      [-0.5, 0.4],
+      [-0.33, 0.5],
+      [0.13, 0.31],
+      [0.5, 0.008],
+    ],
+    10,
+  ),
   splash: splash(),
   shell: new T.SphereGeometry(0.5, 32, 20),
   sleeve: profile([
@@ -112,9 +155,10 @@ export class Parts {
     this.origin();
   }
 
-  origin(x = 0, y = 0, z = 0, angle = 0, scale = 1, roll = 0) {
+  origin(x = 0, y = 0, z = 0, angle = 0, scale = 1, roll = 0, pitch = 0, pivot = 0) {
     this.root.position.set(x, y, z);
-    this.root.rotation.set(0, angle, roll, 'YXZ');
+    this.root.rotation.set(pitch, angle, roll, 'YXZ');
+    if (pivot) this.root.translateY(-pivot * scale);
     this.root.scale.setScalar(scale);
     this.root.updateMatrix();
   }
@@ -139,7 +183,7 @@ export class Parts {
     if (this.eye.distanceToSquared(this.bound.center) > 112) {
       if (shape === 'bevel') shape = 'box';
       if (shape === 'sleeve') shape = 'drum';
-      if (shape === 'shell') shape = 'sphere';
+      if (shape === 'shell' || shape === 'carapace') shape = 'sphere';
     }
     const key = shape + '/' + material;
     let batch = this.batches.get(key);

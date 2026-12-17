@@ -1,3 +1,4 @@
+import { cotLayout, sleepingPlace, slipPose } from '../../core/posture';
 import * as T from 'three';
 import { blend, integrateAxis, stickStrength } from '../../core/motion';
 import type { GameScene } from '../../scenes/GameScene';
@@ -286,17 +287,20 @@ export class DeckView {
       p,
       x,
       z,
-      Math.atan2(p.aim.x, p.aim.y),
+      p.isDown && !p.dead ? p.fallYaw : Math.atan2(p.aim.x, p.aim.y),
       0,
       p.using,
-      p.isDown || p.dead ? quarter : 0,
+      p.dead ? quarter : 0,
       p.floatOff / 16,
     );
     pose.stride = p.gaitPhase * Math.PI;
     const h = pose.float;
     if (this.pov) {
       const bob = fx ? (pose.lift - 0.011 * pose.weight) * 0.83 + Math.sin(t * 2.35) * 0.0023 : 0;
-      const eye = 1.335 + h + bob - 1.01 * Math.sin(pose.roll);
+      const slip = p.isDown && !p.dead ? slipPose(p.fallPhase) : null;
+      const bed = sleepingPlace(p.sprite, w.map.props);
+      const cot = bed && cotLayout(bed);
+      const eye = cot ? cot.neck + 0.26 : slip ? slip.eye : 1.335 + h + bob - 1.01 * Math.sin(pose.roll);
       // El origen de Phaser está en las botas. El casco necesita espacio para
       // pasar junto a pilares y marcos, también al andar de lado.
       const tx = Math.floor(x),
@@ -311,9 +315,15 @@ export class DeckView {
         tz + (w.map.isWalkable(tx, tz - 1) ? 0 : 0.34),
         tz + (w.map.isWalkable(tx, tz + 1) ? 1 : 0.66),
       );
-      cam.position.set(cx, eye, cz);
-      cam.lookAt(cx + Math.sin(this.yaw), eye + Math.tan(this.pitch), cz + Math.cos(this.yaw));
-      if (fx) cam.rotateZ(0.005 * pose.across + 0.0027 * pose.weight * Math.sin(pose.stride));
+      const pitch = clamp(this.pitch + (fx && slip ? slip.look : 0), -1.23, 1.22);
+      if (cot) {
+        cam.position.set(cot.x, eye, cot.z + cot.pillow);
+        cam.lookAt(cot.x, eye + 0.69, cot.z + 0.44);
+      } else {
+        cam.position.set(cx, eye, cz);
+        cam.lookAt(cx + Math.sin(this.yaw), eye + Math.tan(pitch), cz + Math.cos(this.yaw));
+        if (fx) cam.rotateZ(slip ? slip.roll : 0.005 * pose.across + 0.0027 * pose.weight * Math.sin(pose.stride));
+      }
     } else {
       const k = !dt || !fx || Math.hypot(this.follow.x - x, this.follow.y - z) > 1.65 ? 1 : blend(21, dt);
       this.follow.x += (x - this.follow.x) * k;
@@ -354,10 +364,11 @@ export class DeckView {
     this.rim.color.setHex(power ? 0x7ce9ff : 0xff2e1d);
     this.spill.position.set(x - 2.66, 1.6, z + 0.7);
     this.spill.intensity = power ? 6.4 : 1.6 * pulse;
-    this.lamp.position.set(x, 1.34 + h, z);
+    const lampY = this.pov ? cam.position.y : 1.34 + h;
+    this.lamp.position.set(x, lampY, z);
     this.lamp.target.position.set(
       x + p.aim.x * 2.3,
-      this.pov ? 1.34 + 2.3 * Math.tan(this.pitch) : 0,
+      this.pov ? lampY + 2.3 * Math.tan(this.pitch) : 0,
       z + p.aim.y * 2.3,
     );
     this.lamp.intensity = power ? (this.pov ? 7.1 : 3.7) : 15;

@@ -1,3 +1,4 @@
+import { canSleep } from '../core/posture';
 import Phaser from 'phaser';
 import { sortDepth, TILE } from '../config';
 import { Actor } from './Actor';
@@ -408,6 +409,7 @@ export class Crew extends Actor {
     const spots: Spot[] = [];
     for (const p of props) {
       if (p.kind === 'toilet' && p.state.clog) continue;
+      if (best.pose === 'sleep' && !canSleep(p)) continue;
       for (const sp of p.spots) if (!sp.taken) spots.push(sp);
     }
     if (!spots.length) { this.activity = null; return; }
@@ -748,11 +750,9 @@ export class Crew extends Actor {
     }
 
     if (this.fallT > 0) {
-      this.fallT -= dt;
-      const damp = Math.max(0, 1 - dt * 3);
-      this.vx *= damp; this.vy *= damp;
-      this.move(this.vx * dt, this.vy * dt);
-      if (this.fallT <= 0) { this.vx = 0; this.vy = 0; this.path = []; if (this.state !== 'respond') this.state = 'idle'; }
+      this.releaseSpot();
+      this.slide(dt);
+      if (!this.isDown) { this.path = []; if (this.state !== 'respond') this.state = 'idle'; }
       this.updateSprite(dt);
       this.updateCup();
       return;
@@ -857,14 +857,8 @@ export class Crew extends Actor {
     this.updateSprite(dt);
     if (this.slugT > 0) this.sprite.setFrame(Math.floor(this.animT * 4) % 4).setAngle(0).setFlipX(this.vx < -3);
     if (this.state === 'act' && this.activity?.pose === 'sleep' && this.spot?.prop && this.slugT <= 0) {
-      // dormido DENTRO de la litera: cabeza en la almohada, ojos cerrados y el cuerpo bajo la manta
-      const p = this.spot.prop;
-      const bx = p.tx * TILE + 8, by = p.ty * TILE;
-      this.sprite.setFrame(8).setFlipX(false).setAngle(0).setCrop(0, 0, 16 / HD, 9.5 / HD)
-        .setPosition(bx, by + 15).setDepth(sortDepth((p.ty + p.h) * TILE) + 0.01);
-      this.shadow.setVisible(false);
-      if (this.emoteT > 0) this.emote.setPosition(bx + 5, by - 1);
-    } else if (this.sprite.isCropped) this.sprite.setCrop();
+      this.restOn(this.spot.prop);
+    }
     if (this.frozenT <= 0 && this.slugT <= 0) {
       if (this.foamedT > 0) this.sprite.setTint(0xdde8ff);
       else if (this.rageT > 0) this.sprite.setTint(0xff9a9a);
@@ -875,7 +869,7 @@ export class Crew extends Actor {
   }
 
   private updateCup() {
-    const show = this.carry === 'cafe' && this.state !== 'knocked' && !this.hidden && this.fallT <= 0 && this.slugT <= 0;
+    const show = !this.sprite.isCropped && this.carry === 'cafe' && this.state !== 'knocked' && !this.hidden && this.fallT <= 0 && this.slugT <= 0;
     this.cup.setVisible(show);
     if (show) {
       const side = this.facing === 'left' ? -5 : 5;

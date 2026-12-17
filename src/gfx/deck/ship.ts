@@ -1,3 +1,4 @@
+import { cotLayout, isCot } from '../../core/posture';
 import type { ShipMap, Prop } from '../../world/ShipMap';
 import { Tile } from '../../world/ShipMap';
 import type { RoomId } from '../../types';
@@ -275,11 +276,15 @@ export function buildDeck(
     k.origin(x, 0, z);
     if (p.blocks) k.shade(0, 0, p.w + 1, p.h + 0.95);
     // Recorte de los muebles delante del conserje.
-    const cut = !pov && z > pz && z - pz < p.h * 0.5 + 1.86 && Math.abs(x - px) < p.w * 0.5 + 0.61;
+    const cut = !pov && !isCot(p) && z > pz && z - pz < p.h * 0.5 + 1.86 && Math.abs(x - px) < p.w * 0.5 + 0.61;
     if (cut) k.part('bevel', 'alloy', steel, 0, 0.085, 0, p.w - 0.05, 0.17, p.h - 0.05);
     else equipment(k, p, power, t);
   }
   k.origin();
+}
+
+export function linen(p: Prop) {
+  return p.kind === 'bed' ? [0x42598c, 0x904360, 0x2b7064, 0xa9702a][p.variant % 4] : 0x428e94;
 }
 
 function equipment(k: Parts, p: Prop, power: boolean, t: number) {
@@ -331,13 +336,27 @@ function equipment(k: Parts, p: Prop, power: boolean, t: number) {
       break;
     case 'bed':
     case 'medBed':
-    case 'medPod':
-      box(dark, 0.2, 0.39);
-      box(trim, 0.45, 0.16, w - 0.09, d - 0.1, 0, 0, 'suit');
-      box(p.kind === 'bed' ? 0x37536e : 0x428e94, 0.55, 0.09, w - 0.06, 1.13, 0, 0.28, 'suit');
-      box(0xe4e9e9, 0.58, 0.13, 0.61, 0.33, 0, -0.65, 'suit');
-      if (p.kind === 'medPod') for (const z of [-0.58, 0.58]) box(steel, 0.83, 0.14, w + 0.12, 0.14, 0, z, 'alloy');
+    case 'medPod': {
+      const { surface: y, pillow } = cotLayout(p);
+      const color = linen(p);
+      box(dark, (y - 0.14) / 2, y - 0.14);
+      box(steel, y - 0.147, 0.06, w + 0.026, d, 0, 0, 'alloy');
+      box(0xcdd4d7, y - 0.07, 0.14, w - 0.04, d - 0.05, 0, 0, 'suit');
+      box(color, y + 0.028, 0.056, 0.829, 1.204, 0, 0.273, 'suit');
+      box(0xe8edeb, y + 0.053, 0.113, 0.681, 0.391, 0, pillow, 'suit');
+      box(steel, y - 0.057, 0.358, w + 0.02, 0.076, 0, -0.92, 'alloy');
+      box(c, y + 0.054, 0.021, 0.42, 0.019, 0, -0.877, 'light');
+      box(0xcbd6d3, y + 0.059, 0.021, 0.816, 0.047, 0, -0.235, 'suit');
+      for (const s of [-1, 1]) {
+        box(dark, y - 0.134, 0.112, 0.037, 1.85, s * 0.454, 0, 'gasket');
+        if (p.kind !== 'bed') box(trim, y + 0.022, 0.113, 0.034, 1.08, s * 0.442, 0.207, 'alloy');
+        if (p.kind === 'medPod') {
+          box(steel, y + 0.083, 0.268, 0.086, 1.74, s * 0.45, 0, 'alloy');
+          box(c, y + 0.221, 0.014, 0.042, 1.27, s * 0.45, 0, 'light');
+        }
+      }
       break;
+    }
     case 'gravityGen':
     case 'reactor':
     case 'tank':

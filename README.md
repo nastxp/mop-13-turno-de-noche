@@ -27,6 +27,16 @@ En **Vista** elige **Cubierta 3D** para ver al conserje desde arriba o **POV · 
 
 Vistas exportadas del motor con la semilla `ORBITA`, la interfaz oculta y el encuadre ajustado para comparar las cámaras. [Ver el laboratorio](docs/img/laboratorio.webp) · [Tripulación reunida para comparar los trajes](docs/img/equipo.webp) · [Revisión técnica, pruebas y mejoras pendientes](docs/REVISION.md)
 
+### Fauna del turno de noche
+
+El Rasgador recoge las garras y baja el cuerpo antes de saltar. En cuanto se lanza, cambia de dirección para esquivarlo. La rata corre por ráfagas y el Glorp abre una corona de dientes al atacar.
+
+| Cubierta 3D | Desde el casco |
+|---|---|
+| ![Rata, Rasgador y Glorp en el pasillo](docs/img/fauna.webp) | ![Mandíbulas del Rasgador en primera persona](docs/img/acecho.webp) |
+
+[Caída sobre el charco](docs/img/resbalon.webp) · [Tripulación en las literas](docs/img/literas.webp). Estas capturas muestran posiciones preparadas dentro del motor.
+
 ---
 
 ## Índice
@@ -247,7 +257,7 @@ npx playwright install chromium
 npm test
 ```
 
-También se puede indicar la ruta de un Chromium compatible mediante la variable de entorno `CHROMIUM_PATH`. El comando compila, levanta un servidor local temporal y comprueba la navegación, los datos de las misiones, el reloj, las cámaras, la limpieza, la respuesta de los controles, el audio estéreo, el guardado y el cooperativo. Las pruebas 3D utilizan WebGL 2 con SwiftShader.
+También se puede indicar la ruta de un Chromium compatible mediante la variable de entorno `CHROMIUM_PATH`. El comando compila, levanta un servidor local temporal y comprueba la navegación, los datos de las misiones, el reloj, las cámaras, la limpieza, la respuesta de los controles, el audio estéreo, el guardado, el cooperativo, el descanso en cama, los resbalones y la embestida del Rasgador. Las pruebas 3D utilizan WebGL 2 con SwiftShader.
 
 ### Versión de producción en local
 

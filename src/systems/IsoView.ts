@@ -1,3 +1,4 @@
+import { cues, sleepingPlace } from '../core/posture';
 import Phaser from 'phaser';
 import { MAP_W, TILE } from '../config';
 import { HD } from '../gfx/sprites';
@@ -265,7 +266,7 @@ export class IsoView {
       if (!a || !a.sprite) continue;
       actorOf.set(a.sprite, a);
       const f = { x: a.x, y: a.y };
-      const bed = a.sprite.isCropped ? a.spot?.prop : null;
+      const bed = sleepingPlace(a.sprite, w.map.props);
       if (bed) {
         // dormido: el «zzz» sale de la almohada y se dibuja por encima de la litera
         const front = bed.tx * TILE + bed.w * TILE + (bed.ty + bed.h) * TILE - 2;
@@ -345,18 +346,18 @@ export class IsoView {
         s.key = key; s.frame = go.frame.name; s.flip = go.flipX; s.ox = go.originX; s.oy = go.originY;
         go.setOrigin(ISO_CHAR_FOOT.x / ISO_CHAR_W, ISO_CHAR_FOOT.y / ISO_CHAR_H);
         const sleeper = go.isCropped ? actorOf.get(go) : null;
-        const bed = sleeper?.spot?.prop;
+        const bed = sleepingPlace(go, w.map.props);
         if (bed) {
           // dormido: tumbado a lo largo de la litera, cabeza en la almohada, encima del colchón
           s.crop = true;
           go.isCropped = false;
           go.setTexture(isoKey, CHAR_FRAMES + 9).setFlipX(false);
           const cx = (bed.tx + bed.w / 2) * TILE, cy = (bed.ty + bed.h / 2) * TILE;
-          const off = lift(0, bed.kind === 'medBed' ? -5.5 : -4);
+          const off = lift(0, bed.kind === 'medPod' ? -9 : bed.kind === 'medBed' ? -5.5 : -4);
           go.setPosition(cx + off.x, cy - bed.h * 8 + 9 + off.y);
           const front = bed.tx * TILE + bed.w * TILE + (bed.ty + bed.h) * TILE - 2;
           go.setRotation(ROT).setScale(go.scaleX, go.scaleY * 2).setDepth(10 + front / 200 + 0.003);
-          sleepers.add(sleeper);
+          if (sleeper) sleepers.add(sleeper);
           continue;
         }
         if (Math.abs(go.angle) >= 45) {
@@ -374,6 +375,7 @@ export class IsoView {
         go.setTexture(isoKey, nrow * CHAR_FRAMES + fr);
         go.setFlipX(flip);
         this.stand(go, go.x, go.y);
+        if (cues.get(go)?.[0] === 'slip') go.setRotation(ROT + .72 * s.rot);
         continue;
       }
       if (key.startsWith('prop_')) {

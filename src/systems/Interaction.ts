@@ -143,7 +143,7 @@ export class Interaction {
           break;
         }
         case 'medBed': case 'medPod':
-          if (p.hp < p.maxHp - 20 && !w.combat.corpses.length) out.push({ id: `bed:${pr.id}`, x: near.x, y: near.y, label: 'Tumbarse un momento (recupera salud)', dur: 3, prio: 0,
+          if (p.hp < p.maxHp - 20 && !w.combat.corpses.length && !w.players.some(other => other !== p && other.restId === pr.id)) out.push({ id: `bed:${pr.id}`, x: near.x, y: near.y, label: 'Tumbarse un momento (recupera salud)', dur: 3, prio: 0,
             act: () => { p.hp = Math.min(p.maxHp, p.hp + 30); p.stamina = 100; p.say('Cinco minutitos…', true); audio.sfx('ok'); } });
           break;
         case 'secretLocker':
@@ -208,6 +208,7 @@ export class Interaction {
   update(dt: number, holding: boolean) {
     const w = this.w;
     const p = this.p;
+    p.restId = undefined;
     this.coffeeCd -= dt;
     if (this.lock && !holding) this.lock = false;
     if (this.lock) holding = false;
@@ -224,10 +225,15 @@ export class Interaction {
     this.current = best;
     if (!best) { hide(); return; }
     if (holding) {
-      this.progress += dt / best.dur;
-      if (Math.random() < dt * 6 && best.dur > 1) audio.sfx('repair');
+      const bed = best.id.startsWith('bed:');
+      if (bed && (p.moving || p.using)) this.progress = 0;
+      else this.progress += dt / best.dur;
+      if (bed) {
+        if (this.progress > 0) p.restId = Number(best.id.slice(4));
+      } else if (Math.random() < dt * 6 && best.dur > 1) audio.sfx('repair');
       if (this.progress >= 1) {
         this.progress = 0;
+        p.restId = undefined;
         best.act();
         this.lock = true;
         if (p.isLocal) w.consumeInteractKey();

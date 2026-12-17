@@ -351,3 +351,65 @@ test('El conserje regula el paso con la palanca y deja de caminar al llegar a la
   assert.equal(state.held.phase, state.wall.phase);
   assert.ok(state.back.vy < 0 && state.back.y < state.wall.y);
 });
+test('Descanso en litera y enfermería, caída con herramienta y salto interrumpible del Rasgador', async (t) => {
+  const p = await page(t);
+  await view(p, 'classic');
+  await p.fill('[data-k=seed]', 'ORBITA');
+  await start(p);
+  const state = await p.evaluate(() => {
+    const w = __mop.scene(),
+      player = w.player,
+      crew = w.crew.find((c) => c.organic);
+    const dt = 1 / 60,
+      bed = w.map.props.find((b) => b.kind === 'bed');
+    const spot = bed.spots[0],
+      place = w.map.tileCenter(spot.tx, spot.ty);
+    crew.releaseSpot();
+    Object.assign(crew, place, { spot, state: 'act', activity: { id: 'dormir', pose: 'sleep' }, actT: 10, percT: 5 });
+    spot.taken = crew;
+    crew.update(dt);
+    const asleep =
+      crew.sprite.isCropped &&
+      !crew.shadow.visible &&
+      crew.sprite.angle === 0 &&
+      crew.sprite.x === (bed.tx + bed.w * 0.5) * 16 &&
+      crew.x === place.x &&
+      crew.y === place.y;
+    crew.fall(1, 0);
+    crew.update(dt);
+    const released = !spot.taken && !crew.sprite.isCropped && crew.shadow.visible;
+    const med = w.map.props.find((b) => b.kind === 'medBed');
+    player.hp = player.maxHp - 42;
+    Object.assign(player, w.map.tileCenter(med.spots[0].tx, med.spots[0].ty), {
+      vx: 0,
+      vy: 0,
+      moving: false,
+      using: false,
+    });
+    w.interaction.update(dt, true);
+    player.update(dt);
+    const healing = player.restId === med.id && player.sprite.isCropped && !player.toolSprite.visible;
+    w.interaction.update(dt, false);
+    player.update(dt);
+    const awake = !player.sprite.isCropped && player.restId === undefined;
+    Object.assign(player, { x: 16.5 * 16, y: 13.5 * 16, vx: 72, vy: 0 });
+    player.fall(1, 0);
+    for (let i = 0; i < 24; i++) player.update(dt);
+    const down = player.isDown && !player.toolSprite.visible && Math.abs(player.sprite.angle) > 60;
+    for (let i = 0; i < 62; i++) player.update(dt);
+    const recovered = !player.isDown && player.sprite.angle === 0 && player.toolSprite.visible;
+    const c = w.spawnCreature('invasor', player.x + 26, player.y, 1, 'test', true);
+    Object.assign(c, { state: 'chase', chaseTarget: player, thinkT: 4, noticed: true });
+    c.update(dt);
+    const warned = c.windupT > 0 && c.lungeT === 0 && !c.moving;
+    c.stunT = 0.065;
+    c.update(dt);
+    const stopped = !c.windupT && !c.lungeT;
+    c.stunT = 0;
+    c.lungeCd = 0;
+    for (let i = 0; i < 15; i++) c.update(dt);
+    const leap = c.lungeT > 0 && c.vx < 0;
+    return { asleep, released, healing, awake, down, recovered, warned, stopped, leap };
+  });
+  for (const [phase, ok] of Object.entries(state)) assert.equal(ok, true, phase);
+});

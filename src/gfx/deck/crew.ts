@@ -1,3 +1,6 @@
+import { cues, sleepingPlace, slipPose } from '../../core/posture';
+import { falling, rest, steadyHands } from './postures';
+import { HD } from '../sprites';
 import { creatureSize, drawCreature } from './fauna';
 import { suit, glove } from './suit';
 import type { Pose } from './motion';
@@ -234,21 +237,33 @@ export function buildCast(
       const f = Number(go.frame.name),
         row = Math.floor(f / CHAR_FRAMES),
         index = f % CHAR_FRAMES;
-      const down = index === 9 || Math.abs(go.angle) >= 45 || go.isCropped;
+      const cue = cues.get(go);
+      const bed = sleepingPlace(go, w.map.props);
+      if (bed) {
+        rest(k, bed, hex(arch.look.top), arch.look.hat, arch.id);
+        continue;
+      }
+      const sliding = cue?.[0] === 'slip';
+      const down = !sliding && (index === 9 || Math.abs(go.angle) >= 45);
       if (!k.inView(x, 0.75, z, 1.34)) continue;
       const yaw = row === 0 ? 0 : row === 1 ? Math.PI : go.flipX ? -quarter : quarter;
-      const pose = k.animation.pose(go, x, z, yaw, 19, false, down ? quarter : 0);
+      const pose = k.animation.pose(go, x, z, sliding ? cue[2] / 1000 : yaw, 19, false, down ? quarter : 0);
+      if (sliding) {
+        falling(k, pose, hex(arch.look.top), arch.look.hat, arch.id, cue[1] / 1000, pose.yaw);
+        continue;
+      }
       k.shade(pose.x, pose.z, 1.13, 0.86);
       k.origin(pose.x, 0.22 * Math.sin(pose.roll), pose.z, pose.yaw, 0.94, pose.roll);
       suit(k, pose, hex(arch.look.top), arch.look.hat, arch.id);
       k.origin();
     } else if (creatureSize[key]) {
-      const size = creatureSize[key];
-      if (!k.inView(x, 0.42, z, size)) continue;
-      const pose = k.animation.pose(go, x, z, go.flipX ? -quarter : quarter, 23);
-      k.shade(pose.x, pose.z, 1.3 * size, 1.16 * size);
-      k.origin(pose.x, 0, pose.z, pose.yaw, size);
-      drawCreature(k, key);
+      const cue = cues.get(go);
+      const animal = cue?.[0] === 'hunt';
+      const size = creatureSize[key] * (animal ? Math.min(2, go.scaleX / HD) * go.alpha : 1);
+      if (size < 0.01 || !k.inView(x, 0.42, z, size * 1.35)) continue;
+      const yaw = animal ? cue[1] / 1000 : go.flipX ? -quarter : quarter;
+      const pose = k.animation.pose(go, x, z, yaw, 23);
+      drawCreature(k, key, pose, size, animal ? cue[2] : 0);
       k.origin();
     } else if (
       key === 'fx_trap' ||
@@ -290,7 +305,14 @@ export function buildCast(
       fps = local && pov;
     const uniform = local ? saves.data.look.uniform : p.sprite.texture.key.split('_')[3];
     const col = uniform === 'amarillo' ? 0xffb20d : hex(playerLook(uniform).top ?? '#ffb20d');
-    const yaw = fps ? heading : Math.atan2(p.aim.x, p.aim.y);
+    const bed = sleepingPlace(p.sprite, w.map.props);
+    const hat = local ? saves.data.look.hat : p.texKey.split('_')[4];
+    if (bed) {
+      if (!fps) rest(k, bed, col, hat);
+      continue;
+    }
+    const sliding = p.isDown && !p.dead;
+    const yaw = sliding ? p.fallYaw : fps ? heading : Math.atan2(p.aim.x, p.aim.y);
     const down = p.fallT > 0 || p.dead;
     const pose = local
       ? localPose
@@ -301,14 +323,23 @@ export function buildCast(
           yaw,
           p.kind === 'remote' ? 23 : 0,
           p.using,
-          down ? quarter : 0,
+          p.dead ? quarter : 0,
           p.floatOff / 16,
         );
+    if (sliding) {
+      if (fps) {
+        if (!saves.data.settings.reduceFx)
+          steadyHands(k, eyeX, eyeZ, heading, slipPose(p.fallPhase).eye, p.fallPhase, col);
+      } else {
+        falling(k, pose, col, hat, undefined, p.fallPhase, pose.yaw, p.tool === 'fregona' || p.tool === 'superfregona');
+      }
+      continue;
+    }
     if (!fps) {
       if (pov && Math.hypot(pose.x - eyeX, pose.z - eyeZ) < 0.48) continue;
       k.shade(pose.x + 0.064, pose.z + 0.04, 1.42, 1.15);
       k.origin(pose.x, pose.float + 0.24 * Math.sin(pose.roll), pose.z, pose.yaw, 1, pose.roll);
-      suit(k, pose, col, local ? saves.data.look.hat : p.texKey.split('_')[4]);
+      suit(k, pose, col, hat);
     } else k.origin(eyeX, pose.float, eyeZ, yaw);
     if (!down) equipment(k, p, t, fps, col, pose);
     k.origin();

@@ -12,6 +12,16 @@ En **Vista**, elige **Cubierta 3D** y escribe `ORBITA` en la semilla. Empieza Hi
 
 Imágenes del lienzo 3D con encuadre controlado y sin el HUD. La [vista del laboratorio](img/laboratorio.webp) muestra los residuos y el mobiliario. La portada es una ilustración independiente.
 
+## Fauna, resbalones y descanso
+
+- La [rata, el Rasgador y el Glorp](img/fauna.webp) articulan las patas y el cuerpo según la distancia recorrida. La rata alterna carreras y pausas, el Rasgador despliega las garras y los Glorps contraen la boca. La babosa ondula el pie bajo el caparazón. En [POV](img/acecho.webp) se ve la misma animación desde el casco.
+- La preparación del salto dura 117 ms para la rata y 205 ms para el Rasgador o el Glorp. Se puede interrumpir aturdiendo a la criatura. La trayectoria queda fijada al saltar. El daño base y el tiempo entre mordiscos se conservan.
+- En el [resbalón](img/resbalon.webp) la velocidad inicial determina cuánto se deslizan las botas. El golpe se oye al contactar con el suelo. La frenada cambia en ese instante y el conserje se levanta apoyando las manos. Reducir efectos desactiva el balanceo adicional del casco.
+- Cada [litera](img/literas.webp) admite una persona, aunque tenga dos accesos. La cabeza se alinea con la almohada del extremo norte. La posición para caminar permanece al lado de la cama. La camilla y la cápsula admiten al jugador mientras mantiene la interacción de curación en reposo.
+- Los invitados reciben la cama por identificador, la fase y orientación del resbalón y el estado de cada criatura. Las poses no modifican las colisiones.
+
+Las pruebas de frenada cubren 20, 30, 60, 90 y 144 Hz. También se comprueban la liberación de la litera, la curación, la ocultación de la herramienta y la interrupción de la embestida. Las capturas usan la semilla `ORBITA` y posiciones controladas para comparar los modelos.
+
 ## Segunda revisión de Cubierta 3D y POV
 
 La [foto de grupo](img/equipo.webp) reúne a varios personajes en el pasillo para comparar sus modelos. Durante la partida se distribuyen por la nave.
