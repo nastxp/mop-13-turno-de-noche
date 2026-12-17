@@ -20,6 +20,7 @@ export interface Report {
   stats: { label: string; value: string; cls?: string }[];
   ledger: { label: string; amount: number }[];
   total: number;
+  dailyScore?: number;
   xp: number;
   badges: { name: string; desc: string }[];
   playerCaused: string[];
@@ -47,6 +48,7 @@ export function buildReport(w: GameScene, reason: EndReason): Report {
   // ── libro de cuentas ──
   const ledger: { label: string; amount: number }[] = [];
   const minutes = w.t / 60;
+  if (w.bonus.credits) ledger.push({ label: 'Prima por rachas de limpieza', amount: w.bonus.credits });
   if (w.cfg.duration) ledger.push({ label: reason === 'time' ? 'Salario del turno' : 'Salario proporcional', amount: Math.round(reason === 'time' ? 100 : 100 * Math.min(1, w.t / w.cfg.duration)) });
   else ledger.push({ label: `Salario (${fmtTime(w.t)} de ${untimedMode})`, amount: Math.round(minutes * 14) });
   ledger.push({ label: `Bonificación por limpieza (${clean} %)`, amount: Math.round(clean * 0.6) });
@@ -128,9 +130,14 @@ export function buildReport(w: GameScene, reason: EndReason): Report {
   if (s.secretsFound) stats.push({ label: 'Secretos encontrados', value: `${s.secretsFound}`, cls: 'good' });
   if (s.falseAlarms) stats.push({ label: 'Falsas alarmas comprobadas', value: `${s.falseAlarms}` });
   const xp = Math.max(10, Math.round(score * 2));
+  const dailyScore = w.cfg.mode === 'diaria' && reason === 'time'
+    ? s.residuesRemoved * 10 + w.bonus.best * 15 + w.bonus.completed * 120 + clean * 2 + s.tasksDone * 75 : undefined;
+  if (w.bonus.best >= 2) stats.push({ label: 'Mejor racha de limpieza', value: `×${w.bonus.best}`, cls: 'good' });
+  if (w.bonus.completed) stats.push({ label: 'Primas triplicadas', value: String(w.bonus.completed), cls: 'good' });
+  if (dailyScore !== undefined) stats.unshift({ label: 'Guardia diaria', value: `${dailyScore} puntos`, cls: 'good' });
   const survived = w.cfg.duration ? (reason === 'time' ? 'Turno completado (06:00)' : `Turno interrumpido a los ${fmtTime(w.t)}`) : `${reason === 'quit' ? 'Salida registrada' : 'Turno interrumpido'} tras ${fmtTime(w.t)} de ${untimedMode}`;
   return {
-    reason, mode: w.cfg.mode, night: w.cfg.night, seed: w.cfg.seed, grade, gradeLine: pick(GRADE_LINES[grade]), corporate, cleanPct: clean,
+    reason, dailyScore, mode: w.cfg.mode, night: w.cfg.night, seed: w.cfg.seed, grade, gradeLine: pick(GRADE_LINES[grade]), corporate, cleanPct: clean,
     stats, ledger, total, xp, badges, playerCaused: s.playerCaused.slice(0, 6), survived, story: s.story.slice(-6),
   };
 }

@@ -1,0 +1,98 @@
+{
+  "fregona_letal": {
+    "name": "Fregona letal",
+    "desc": "Ahuyenta a una criatura a golpe de fregona."
+  },
+  "cazador": {
+    "name": "Cazador de Glorps",
+    "desc": "Captura una criatura con la aspiradora."
+  },
+  "bombero": {
+    "name": "Bombero accidental",
+    "desc": "Apaga 10 focos de incendio en un turno."
+  },
+  "impecable": {
+    "name": "Impecable (por un segundo)",
+    "desc": "Lleva la nave al 95 % de limpieza."
+  },
+  "resbalon": {
+    "name": "Resbalón olímpico",
+    "desc": "Resbala 3 veces en un turno."
+  },
+  "heroe": {
+    "name": "Héroe sin capa",
+    "desc": "Reanima a 2 tripulantes."
+  },
+  "profesional": {
+    "name": "Profesionalidad ignífuga",
+    "desc": "Friega una sala mientras arde."
+  },
+  "trampa": {
+    "name": "Suelo trampa",
+    "desc": "Haz que una criatura resbale en tu suelo recién fregado."
+  },
+  "astronauta": {
+    "name": "Conserje astronauta",
+    "desc": "Restablece la gravedad."
+  },
+  "sellador": {
+    "name": "Sellador nato",
+    "desc": "Sella una fuga de oxígeno."
+  },
+  "mecenas": {
+    "name": "Mecenas involuntario",
+    "desc": "Termina el turno sin destruir la obra de arte."
+  },
+  "manos_limpias": {
+    "name": "Manos limpias",
+    "desc": "Termina un turno sin provocar incidentes."
+  },
+  "forense": {
+    "name": "Forense de guardia",
+    "desc": "Lleva 3 cuerpos a la cápsula médica en un turno."
+  },
+  "exterminador": {
+    "name": "Jefe de planta",
+    "desc": "Derrota a un jefe de la nave."
+  },
+  "curandero": {
+    "name": "Curandero de pasillo",
+    "desc": "Cura a 2 tripulantes con desinfectante."
+  },
+  "arqueologo": {
+    "name": "Arqueólogo de manchas",
+    "desc": "Encuentra una nota secreta bajo la suciedad."
+  },
+  "calcetin": {
+    "name": "El calcetín perdido",
+    "desc": "Recoge un calcetín misterioso."
+  },
+  "profeta": {
+    "name": "Lo vio venir",
+    "desc": "Consulta al inodoro profético."
+  },
+  "trampero": {
+    "name": "Trampero espacial",
+    "desc": "Atrapa 3 plagas con trampas en un turno."
+  },
+  "legado": {
+    "name": "El legado de MOP-1",
+    "desc": "Encuentra la Superfregona experimental."
+  },
+  "sin_bajas": {
+    "name": "Nadie se queda atrás",
+    "desc": "Sobrevive a un abordaje sin que muera ningún tripulante."
+  },
+  "eterno": {
+    "name": "Mito de Sísifo",
+    "desc": "Limpia la Mancha Eterna 3 veces (en total)."
+  },
+  "dron": {
+    "name": "Delegar es de sabios",
+    "desc": "Tu dron elimina 15 residuos en un turno."
+  },
+  "zen": {
+    "name": "Nirvana del fregado",
+    "desc": "Pasa 10 minutos en modo zen."
+  }
+}

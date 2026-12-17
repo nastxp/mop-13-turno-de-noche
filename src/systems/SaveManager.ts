@@ -1,3 +1,4 @@
+import { shipStyle, cameraView, type ShipStyle } from '../data/fleet';
 import { UPGRADES, SPECIALIZATIONS, type SpecId, type UpgradeId } from '../data/upgrades';
 import { UNIFORM_COLORS, type HatStyle } from '../data/crew';
 
@@ -9,9 +10,10 @@ export interface SaveData {
   night: number;
   shifts: number;
   bestInfinite: number;
+  daily?: { day: string; score: number };
   upgrades: Partial<Record<UpgradeId, number>>;
   achievements: string[];
-  settings: { master: number; music: number; sfx: number; reduceFx: boolean; uiScale: number; autoPause: boolean; touch: 'auto' | 'on' | 'off'; view: 'classic' | 'iso' | 'deck' | 'pov'; viewSet: boolean };
+  settings: { master: number; music: number; sfx: number; reduceFx: boolean; uiScale: number; autoPause: boolean; touch: 'auto' | 'on' | 'off'; ship: ShipStyle; view: 'deck' | 'pov'; viewSet: boolean };
   lastSeed: string;
   history: { date: string; mode: string; grade: string; credits: number; night: number }[];
   spec: SpecId | null;
@@ -27,7 +29,7 @@ const KEY = 'mop13-save-v1';
 
 const fresh = (): SaveData => ({
   version: 2, credits: 0, xp: 0, level: 1, night: 1, shifts: 0, bestInfinite: 0, upgrades: {}, achievements: [],
-  settings: { master: 0.8, music: 0.45, sfx: 0.8, reduceFx: false, uiScale: 1, autoPause: true, touch: 'auto', view: 'deck', viewSet: false },
+  settings: { master: 0.8, music: 0.45, sfx: 0.8, reduceFx: false, uiScale: 1, autoPause: true, touch: 'auto', ship: 'aurora', view: 'deck', viewSet: false },
   lastSeed: '', history: [], spec: null, look: { uniform: 'amarillo', hat: 'cap' },
   secrets: { notes: [], socks: 0, prophecies: 0, conspiracy: [], eternalCleans: 0, lockers: 0 },
   memory: { roomClean: {}, foam: [], disinfect: [], helped: {} },
@@ -37,7 +39,8 @@ const fresh = (): SaveData => ({
 /** Recupera cada campo de forma independiente para conservar los avances válidos. */
 function normalize(d: SaveData, defaults: SaveData) {
   const s = d.settings;
-  if (!s.viewSet || !['classic', 'iso', 'deck', 'pov'].includes(s.view)) s.view = 'deck';
+  s.view = cameraView(s.view);
+  s.ship = shipStyle(s.ship);
   if (!['auto', 'on', 'off'].includes(s.touch)) s.touch = 'auto';
   for (const key of ['master', 'music', 'sfx', 'uiScale'] as const) {
     const [min, max] = key === 'uiScale' ? [.8, 1.4] : [0, 1];
@@ -47,6 +50,7 @@ function normalize(d: SaveData, defaults: SaveData) {
     if (!Number.isSafeInteger(d[key]) || d[key] < defaults[key]) d[key] = defaults[key];
   }
   if (d.xp >= 100 + (d.level - 1) * 80) d.xp = 0;
+  if (!d.daily || !/^\d{4}-\d{2}-\d{2}$/.test(d.daily.day) || !Number.isSafeInteger(d.daily.score) || d.daily.score < 0) delete d.daily;
   if (!Number.isFinite(d.bestInfinite) || d.bestInfinite < 0) d.bestInfinite = 0;
   if (!Object.prototype.hasOwnProperty.call(UNIFORM_COLORS, d.look.uniform)) d.look.uniform = 'amarillo';
   if (!Object.prototype.hasOwnProperty.call(SPECIALIZATIONS, d.spec ?? '')) d.spec = null;
@@ -70,13 +74,15 @@ function normalize(d: SaveData, defaults: SaveData) {
   d.secrets.conspiracy = numbers(d.secrets.conspiracy);
 }
 
-/** Guardado en localStorage (tolerante a navegadores que lo bloquean). */
+/** El prototipo de PC guardaba en el navegador integrado. Solo se importa en el perfil local vacío. */
 class SaveManager {
   data: SaveData = fresh();
 
   load(): SaveData {
     try {
-      const raw = localStorage.getItem(KEY);
+      const pc = window.mopDesktop;
+      const profile = pc?.read();
+      const raw = profile ?? ((!pc || pc.local) ? localStorage.getItem(KEY) : null);
       if (raw) {
         const old = JSON.parse(raw);
         const f = fresh();
@@ -84,18 +90,40 @@ class SaveManager {
           secrets: { ...f.secrets, ...(old.secrets ?? {}) }, memory: { ...f.memory, ...(old.memory ?? {}) } };
         // La elección manual de las versiones anteriores tiene prioridad.
         normalize(this.data, f);
+        if (pc && !profile) this.save();
       }
     } catch { /* almacenamiento no disponible */ }
     return this.data;
   }
 
   save() {
-    try { localStorage.setItem(KEY, JSON.stringify(this.data)); } catch { /* ignorar */ }
+    const value = JSON.stringify(this.data);
+    if (window.mopDesktop) {
+      let ok = false;
+      try { ok = window.mopDesktop.write(value); } catch { /* se avisa abajo */ }
+      const warning = document.getElementById('profile-warning');
+      if (ok) warning?.remove();
+      else if (!warning) {
+        const el = document.createElement('div');
+        el.id = 'profile-warning';
+        el.setAttribute('role', 'alert');
+        el.textContent = 'No se pudo guardar la partida. Comprueba el espacio y los permisos de la carpeta de usuario.';
+        document.body.append(el);
+      }
+      return;
+    }
+    try { localStorage.setItem(KEY, value); } catch { /* navegador sin almacenamiento */ }
   }
 
   reset() {
     this.data = fresh();
     this.save();
+  }
+
+  recordDaily(day?: string, score?: number) {
+    if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isSafeInteger(score) || score! < 0) return;
+    if (this.data.daily && (this.data.daily.day > day || (this.data.daily.day === day && this.data.daily.score >= score!))) return;
+    this.data.daily = { day, score: score! };
   }
 
   xpForLevel(level: number) { return 100 + (level - 1) * 80; }

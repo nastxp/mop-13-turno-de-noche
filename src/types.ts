@@ -1,6 +1,6 @@
 export type RoomId = 'puente' | 'comedor' | 'banos' | 'laboratorio' | 'ingenieria' | 'dormitorios' | 'enfermeria' | 'hidroponico' | 'pasillo';
 export type Facing = 'down' | 'up' | 'left' | 'right';
-export type GameMode = 'historia' | 'infinito' | 'zen' | 'caos' | 'desafio' | 'attract';
+export type GameMode = 'historia' | 'infinito' | 'zen' | 'caos' | 'desafio' | 'diaria' | 'attract';
 export type ToolId = 'fregona' | 'espuma' | 'aspiradora' | 'desinfectante' | 'crio' | 'trampa' | 'robot' | 'superfregona';
 export type EmoteId =
   | 'alert' | 'question' | 'anger' | 'sweat' | 'disgust' | 'heart'
@@ -9,6 +9,8 @@ export type EmoteId =
 export interface Vec { x: number; y: number }
 
 export interface ShiftConfig {
+  ship?: import('./data/fleet').ShipStyle;
+  daily?: string;
   mode: GameMode;
   night: number;
   seed: string;

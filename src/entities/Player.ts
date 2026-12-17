@@ -10,7 +10,6 @@ import { blend, integrateAxis, stepLength, stickStrength } from '../core/motion'
 import { TOOLS, TOOL_ORDER } from '../data/tools';
 import type { ToolId } from '../types';
 import type { GameScene } from '../scenes/GameScene';
-import { IsoView } from '../systems/IsoView';
 import type { Corpse } from '../systems/CombatSystem';
 import type { SpecId, UpgradeId } from '../data/upgrades';
 
@@ -341,28 +340,24 @@ export class Player extends Actor {
     if (k.D.isDown || (!pov && k.RIGHT.isDown)) ix += 1;
     if (k.W.isDown || (!pov && k.UP.isDown)) iy -= 1;
     if (k.S.isDown || (!pov && k.DOWN.isDown)) iy += 1;
-    if (w.touch.active) { ix += w.touch.dx; iy += w.touch.dy; }
+    if (w.analog.active) { ix += w.analog.dx; iy += w.analog.dy; }
     const input = pov ? w.deck!.firstPersonInput(ix, iy, dt) : null;
     if (input) { ix = input.dx; iy = input.dy; }
-    if (w.iso) { const r = IsoView.remap(ix, iy); ix = r.x; iy = r.y; }
     if (w.inputBlocked) { ix = 0; iy = 0; }
     if (this.invertT > 0) { ix = -ix; iy = -iy; }
     const inp = norm(ix, iy);
-    // La transformación isométrica multiplica la longitud por la raíz de dos.
-    const radius = w.iso ? inp.len * Math.SQRT1_2 : inp.len;
-    const strength = w.touch.active ? stickStrength(radius) : Math.min(1, radius);
+    const radius = inp.len;
+    const strength = w.analog.active ? stickStrength(radius) : Math.min(1, radius);
     if (!strength) inp.x = inp.y = inp.len = 0;
 
     const hx = this.x, hy = this.y - 6;
     if (input) this.aim = input.aim;
-    else if (w.touch.active && w.touch.aimActive) {
-      // La proyección isométrica comprime el eje vertical a la mitad.
-      const { ax, ay } = w.touch;
-      const v = w.iso ? IsoView.remap(ax, ay * 2) : { x: ax, y: ay };
-      const a = norm(v.x, v.y);
+    else if (w.analog.active && w.analog.aimActive) {
+      const { ax, ay } = w.analog;
+      const a = norm(ax, ay);
       this.aim = { x: a.x, y: a.y };
     }
-    else if (w.mouseActive()) {
+    else if (!w.pad && w.mouseActive()) {
       const a = norm(w.aimWorld.x - hx, w.aimWorld.y - hy);
       if (a.len > 2) this.aim = { x: a.x, y: a.y };
     } else if (inp.len > 0) this.aim = { x: inp.x, y: inp.y };
@@ -378,11 +373,11 @@ export class Player extends Actor {
       return;
     }
 
-    const wantsRun = (k.SHIFT.isDown || w.touch.run) && inp.len > 0 && this.stamina > 3;
+    const wantsRun = (k.SHIFT.isDown || w.analog.run) && inp.len > 0 && this.stamina > 3;
     if (wantsRun) this.stamina = Math.max(0, this.stamina - 20 * this.staminaMul * dt);
     else this.stamina = Math.min(100, this.stamina + (inp.len > 0 ? 9 : 16) * dt);
 
-    const wantsUse = (w.mouseDown || w.spaceUse || w.touch.use) && !this.carrying && this.stunT <= 0 && !w.inputBlocked;
+    const wantsUse = (w.mouseDown || w.spaceUse || w.analog.use) && !this.carrying && this.stunT <= 0 && !w.inputBlocked;
     const placeTool = this.tool === 'trampa' || this.tool === 'robot';
     if (wantsUse && !this.wasUsing && placeTool) this.useOnce();
     this.wasUsing = wantsUse;

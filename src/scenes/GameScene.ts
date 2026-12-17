@@ -10,9 +10,9 @@ import type { ProfessionId } from '../data/crew';
 import { TOOL_UNLOCK_LEVEL, type SpecId, type UpgradeId } from '../data/upgrades';
 import { MISSIONS, STORY, type MissionDef, type MissionRule } from '../data/missions';
 import { TOOL_ORDER } from '../data/tools';
-import { HD, propTextureKey, genPlayerTexture, refreshPlayerIcon } from '../gfx/sprites';
+import { HD, propTextureKey, genPlayerTexture } from '../gfx/sprites';
 import { playerLook } from '../data/crew';
-import { drawShipCanvas, layoutDecor, makePlanet, makeSpaceBackground, type Decor } from '../gfx/tiles';
+import { layoutDecor, type Decor } from '../gfx/tiles';
 import { DeckView } from '../gfx/deck/DeckView';
 import { ShipMap, type Door } from '../world/ShipMap';
 import { Navigation } from '../world/Navigation';
@@ -28,8 +28,8 @@ import { EventDirector } from '../systems/EventDirector';
 import { MissionManager } from '../systems/MissionManager';
 import { HumorSystem } from '../systems/HumorSystem';
 import { ShiftStats } from '../systems/ShiftStats';
-import { Lighting } from '../systems/Lighting';
-import { IsoView } from '../systems/IsoView';
+import { encounters, ShiftBonus } from '../core/shiftBonus';
+import { fleet, shipStyle, type ShipStyle } from '../data/fleet';
 import { Fx } from '../systems/Fx';
 import { Interaction } from '../systems/Interaction';
 import { CombatSystem } from '../systems/CombatSystem';
@@ -65,12 +65,16 @@ export class GameScene extends Phaser.Scene {
   director!: EventDirector;
   missions!: MissionManager;
   stats!: ShiftStats;
+  bonus = new ShiftBonus();
+  private dailyAlarm = false;
+  scanLeft = 0;
+  scanX = 0;
+  scanZ = 0;
   humor!: HumorSystem;
-  lighting: Lighting | null = null;
   deck: DeckView | null = null;
   /** La vista se fija al empezar. Las opciones de pausa rigen desde el próximo turno. */
   view: typeof saves.data.settings.view = 'deck';
-  iso: IsoView | null = null;
+  shipStyle: ShipStyle = 'aurora';
   fx!: Fx;
   interaction!: Interaction;
   combat!: CombatSystem;
@@ -87,6 +91,8 @@ export class GameScene extends Phaser.Scene {
   spec: SpecId | null = null;
   rules = new Set<MissionRule>();
   mission: MissionDef | null = null;
+  pad: TouchState | null = null;
+  get analog() { return this.pad ?? this.touch; }
   touch: TouchState = { active: false, dx: 0, dy: 0, aimActive: false, ax: 0, ay: 1, run: false, use: false, interact: false };
   purgedAt = new Map<RoomId, number>();
   memoryFoamResist = false;
@@ -152,6 +158,7 @@ export class GameScene extends Phaser.Scene {
     this.hudT = 0;
     this.memoryFoamResist = this.memoryMoldResist = false;
     this.cfg = data && data.mode ? data : { mode: 'attract', night: 1, seed: randomSeedString(), difficulty: 0.6, duration: null };
+    this.shipStyle = shipStyle(this.cfg.ship ?? saves.data.settings.ship);
     this.crew = [];
     this.creatures = [];
     this.inspector = null;
@@ -175,6 +182,7 @@ export class GameScene extends Phaser.Scene {
     this.lampGlows = [];
     this.navGlows = [];
     this.runwayGlows = [];
+    this.pad = null;
     this.touch = { active: false, dx: 0, dy: 0, aimActive: false, ax: 0, ay: 1, run: false, use: false, interact: false };
     this.netRole = this.cfg.netRole && mp.session?.open ? this.cfg.netRole : 'solo';
     this.players = [];
@@ -211,10 +219,7 @@ export class GameScene extends Phaser.Scene {
     // el vestuario cambia la textura del conserje entre turnos
     const lookKey = JSON.stringify(saves.data.look);
     if (this.registry.get('lookKey') !== lookKey) {
-      if (this.textures.exists('iso_char_player')) this.textures.remove('iso_char_player');
       genPlayerTexture(this.textures, playerLook(saves.data.look.uniform, saves.data.look.hat));
-      refreshPlayerIcon(this.textures);
-      ui.refreshIcons();
       this.registry.set('lookKey', lookKey);
     }
     const seedNum = seedFromString(this.cfg.seed);
@@ -224,22 +229,20 @@ export class GameScene extends Phaser.Scene {
     this.spec = this.attract ? null : saves.data.spec;
     this.map = new ShipMap(this.rng, { secretLocker: !this.attract && this.rng.chance(0.3) && !this.rules.has('sin_agua') && !this.rules.has('solo_fregona') });
     this.nav = new Navigation(this.map);
-    if (this.textures.exists('shipmap')) this.textures.remove('shipmap');
     this.decor = layoutDecor(this.map, seedNum);
     this.deck = DeckView.open(this);
-    if (!this.deck && (this.view === 'deck' || this.view === 'pov')) this.view = 'classic';
-    if (!this.textures.exists('bg_space')) this.textures.addCanvas('bg_space', makeSpaceBackground(1337));
-    if (!this.textures.exists('bg_planet')) this.textures.addCanvas('bg_planet', makePlanet());
-    this.netLocal(() => {
-      if (this.deck) return;
-      this.add.tileSprite(-420, -320, WORLD_W + 840, WORLD_H + 640, 'bg_space').setOrigin(0).setScrollFactor(0.25).setDepth(-20).setTileScale(HD, HD);
-      this.add.image(WORLD_W - 40, -36, 'bg_planet').setScrollFactor(0.12).setDepth(-19).setScale(HD);
-      const floor = drawShipCanvas(this.map, seedNum, this.decor, { iso: this.view === 'iso' });
-      this.textures.addCanvas('shipmap', floor);
-      this.add.image(0, 0, 'shipmap').setOrigin(0).setDepth(DEPTH.floor).setScale(HD);
-    });
-
+    if (!this.deck) {
+      this.cameras.main.setVisible(false);
+      this.events.off(Phaser.Scenes.Events.ADDED_TO_SCENE, this.onAdded, this);
+      this.scene.stop();
+      audio.stopLoops();
+      ui.showGraphicsError();
+      return;
+    }
     this.stats = new ShiftStats();
+    this.bonus = new ShiftBonus();
+    this.dailyAlarm = false;
+    this.scanLeft = 0;
     this.ship = new ShipSystems(this);
     this.fx = this.netLocal(() => new Fx(this));
     this.fx.reduced = saves.data.settings.reduceFx;
@@ -274,13 +277,11 @@ export class GameScene extends Phaser.Scene {
       this.seedDirt();
       this.secrets.setup();
     }
-    this.lighting = this.deck ? null : this.netLocal(() => new Lighting(this));
     this.setupCamera();
-    this.iso = this.view === 'iso' ? this.netLocal(() => new IsoView(this)) : null;
-    const projection = this.deck ?? this.iso;
+    const projection = this.deck;
     ui.labels.project = projection ? (x, y) => projection.worldToScreen(x, y) : null;
     ui.labels.projectHeight = this.deck ? (x, y, h) => this.deck!.worldToScreen(x, y, h) : null;
-    this.cameras.main.setVisible(!this.deck);
+    this.cameras.main.setVisible(false);
     this.setupInput();
     this.setupBus();
     if (this.rules.has('gravedad_cero')) this.ship.gravity = false;
@@ -326,6 +327,7 @@ export class GameScene extends Phaser.Scene {
   briefTitle(): string {
     const c = this.cfg;
     if (c.mode === 'historia') return `NOCHE ${c.night} · ${this.mission ? this.mission.name.toUpperCase() : 'TURNO 22:00 – 06:00'}`;
+    if (c.mode === 'diaria') return 'GUARDIA DIARIA · ' + fleet[this.shipStyle].name.toUpperCase();
     if (c.mode === 'zen') return 'LIMPIEZA ZEN';
     if (c.mode === 'caos') return 'MODO CAOS';
     if (c.mode === 'desafio') return `DESAFÍO · ${(c.challengeName ?? this.mission?.name ?? '').toUpperCase()}`;
@@ -334,6 +336,7 @@ export class GameScene extends Phaser.Scene {
 
   briefMemo(): string {
     const c = this.cfg;
+    if (c.mode === 'diaria') return `Tres minutos en ${fleet[this.shipStyle].name}. A los 50 segundos llega una incidencia. ${encounters[this.shipStyle].label}. Elimina residuos y encadena limpiezas. El récord solo se registra si terminas el turno.`;
     let memo: string;
     if (c.mode === 'historia') memo = this.mission?.memo ?? STORY[0].memo!;
     else if (c.mode === 'zen') memo = 'Esta noche no hay emergencias graves. Solo usted, la fregona y el zumbido del soporte vital. Puede fichar la salida desde la pausa cuando quiera.';
@@ -575,7 +578,6 @@ export class GameScene extends Phaser.Scene {
     if (!this.attract) cam.startFollow(this.player.sprite, true, 0.14, 0.14);
     cam.fadeIn(400, 5, 4, 12);
     // viñeta sutil para dar profundidad (solo WebGL)
-    if (!this.deck) (cam as any).postFX?.addVignette?.(0.5, 0.5, 0.95, 0.28);
   }
 
   /** Zoom par (2, 4, 6…) para que cada téxel HD ocupe un número entero de píxeles. */
@@ -627,7 +629,11 @@ export class GameScene extends Phaser.Scene {
     bus.on('npc:vomit', (c: Crew) => {
       if (this.rng.chance(0.5)) this.announce('vomit', { pct: Math.round(this.ship.morale) }, { room: c.room() ?? 'pasillo' });
     });
-    bus.on('dirt:removed', (d: Dirt) => {
+    bus.on('dirt:removed', (d: Dirt, reason: string) => {
+      if (reason === 'player' && this.netRole !== 'client' && !this.attract && !this.over && this.started &&
+          !this.rules.has('zen') && !d.art && !['espuma','agua','hielo','huellas'].includes(d.type)) {
+        this.bonus.clean(this.t, (this.cfg.duration ?? Infinity) - this.t);
+      }
       if (d.art && this.artFrame) { this.artFrame.destroy(); this.artFrame = null; }
     });
     bus.on('art:touched', () => {
@@ -958,6 +964,7 @@ export class GameScene extends Phaser.Scene {
 
   /** la ventana pierde el foco: se sueltan teclas, ratón y mandos (y el anfitrión deja de ver a este conserje usando la herramienta) */
   releaseInput() {
+    this.pad = null;
     this.mouseDown = false;
     this.spaceUse = false;
     try { this.input.keyboard?.resetKeys(); } catch { /* */ }
@@ -1217,6 +1224,21 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  scan() {
+    if (!this.started || this.over || ui.modal || this.scanLeft > 0 || !this.deck) return;
+    this.scanLeft = 9;
+    this.scanX = this.player.x / TILE;
+    this.scanZ = this.player.y / TILE;
+    audio.sfx('scan');
+  }
+
+  acceptRush() {
+    if (this.netRole === 'client' || !this.started || this.over || ui.modal || !this.bonus.accept(this.t)) return;
+    const encounter = encounters[this.shipStyle];
+    if (this.director.triggerById(encounter.event)) ui.toast(encounter.label, 'alarm');
+    this.stats.story.push('La cuadrilla arriesgó la prima de limpieza.');
+  }
+
   restartShift() {
     this.scene.restart({ ...this.cfg });
   }
@@ -1224,7 +1246,7 @@ export class GameScene extends Phaser.Scene {
   // ───────────────────────── bucle ─────────────────────────
 
   private readInteraction(hasTarget: boolean) {
-    const e = this.keys.E.isDown || this.touch.interact;
+    const e = this.keys.E.isDown || this.analog.interact;
     const space = this.keys.SPACE.isDown;
     if (!e && !space) this.interactLock = false;
     // En 3D Espacio siempre acciona la herramienta, incluso al pasar junto a una consola.
@@ -1237,17 +1259,22 @@ export class GameScene extends Phaser.Scene {
 
   update(_time: number, delta: number) {
     const dt = Math.min(delta, 50) / 1000;
+    if (this.started && !this.over) this.scanLeft = Math.max(0, this.scanLeft - dt);
     if (this.netRole === 'client') { this.updateClient(dt); return; }
     if (this.netRole === 'host') this.inputBlocked = !!ui.modal;
     if (!this.started || this.over) {
-      this.netLocal(() => this.lighting?.update(dt));
       this.hostSync?.tick(dt);
       return;
     }
     this.t += dt;
+    this.bonus.advance(this.t);
+    if (this.cfg.mode === 'diaria' && this.t >= 50 && !this.dailyAlarm) {
+      this.dailyAlarm = true;
+      this.director.triggerById(encounters[this.shipStyle].event);
+    }
     const cam = this.cameras.main;
     const ptr = this.input.activePointer;
-    const wp = (this.deck ?? this.iso)?.screenToWorld(ptr.x, ptr.y) ?? cam.getWorldPoint(ptr.x, ptr.y);
+    const wp = this.deck?.screenToWorld(ptr.x, ptr.y) ?? cam.getWorldPoint(ptr.x, ptr.y);
     this.aimWorld = { x: wp.x, y: wp.y };
 
     const holdE = this.readInteraction(!!this.interaction.current);
@@ -1297,7 +1324,6 @@ export class GameScene extends Phaser.Scene {
     }
     this.updateDoors(dt);
     if (this.hostSync) this.hostSync.quiet(() => this.updateDecor(dt)); else this.updateDecor(dt);
-    this.netLocal(() => this.lighting?.update(dt));
     this.updateNameLabels();
     this.hostSync?.tick(dt);
     if (!this.attract && this.hudT <= dt) this.updateSound();
@@ -1362,7 +1388,7 @@ export class GameScene extends Phaser.Scene {
     this.inputBlocked = !!ui.modal;
     const cam = this.cameras.main;
     const ptr = this.input.activePointer;
-    const wp = (this.deck ?? this.iso)?.screenToWorld(ptr.x, ptr.y) ?? cam.getWorldPoint(ptr.x, ptr.y);
+    const wp = this.deck?.screenToWorld(ptr.x, ptr.y) ?? cam.getWorldPoint(ptr.x, ptr.y);
     this.aimWorld = { x: wp.x, y: wp.y };
     const holdE = this.readInteraction(!!cs.prompt);
     if (this.started && !this.over) this.player.update(dt);
@@ -1370,7 +1396,6 @@ export class GameScene extends Phaser.Scene {
     this.dirt.update(dt);
     this.cleaning.update(dt);
     this.updateDecor(dt);
-    this.lighting?.update(dt);
     this.updateNameLabels();
     if (this.started && !this.over) {
       if (this.hudT <= dt) this.updateSound();
@@ -1459,11 +1484,12 @@ export class GameScene extends Phaser.Scene {
     const s = this.stats;
     const clean = this.ship.hygiene;
     const base = dur ? 100 * Math.min(1, this.t / dur) : (this.t / 60) * 14;
-    const credits = Math.round(base + clean * 0.6 + s.emergenciesResolved * 6 + s.taskRewards + s.crewRescued * 10 + s.creaturesCaptured * 25 + s.creaturesRepelled * 10
+    const credits = Math.round(this.bonus.credits + base + clean * 0.6 + s.emergenciesResolved * 6 + s.taskRewards + s.crewRescued * 10 + s.creaturesCaptured * 25 + s.creaturesRepelled * 10
       + s.bodiesRecovered * 12 + s.bossesDefeated * 40 + s.secretsFound * 5 + s.curedByPlayer * 6
       - s.mopsBroken * 15 - s.vacuumsBroken * 20 - s.playerCaused.length * 5 - s.foamOnCrew * 3 - (100 - this.ship.integrity) * 0.5);
     const b = this.bosses;
     return {
+      bonus: this.bonus.status(this.t),
       modeLabel: this.modeLabel(),
       timeStr: shiftTime(this.t, dur),
       subStr: dur ? `quedan ${fmtTime(dur - this.t)}` : `llevas ${fmtTime(this.t)}`,
@@ -1498,7 +1524,7 @@ export class GameScene extends Phaser.Scene {
       timeStr: sh.timeStr, subStr: sh.subStr, progress: sh.progress,
       clean: this.ship.hygiene, integrity: this.ship.integrity, power: this.ship.power, oxygen: this.ship.oxygen, morale: this.ship.morale, zeroG: this.ship.zeroG,
       contam: this.disease.globalContam(),
-      credits: sh.credits,
+      credits: sh.credits, bonus: sh.bonus,
       tool: p.tool, tools: p.tools, available: p.available, carrying: p.carrying, carryName: p.body?.name ?? null,
       tasks: this.missions.tasks, alerts, roomName: ROOM_NAMES[room], roomClean: this.dirt.roomClean(room), favors: this.favors,
       boss: sh.boss,
@@ -1508,7 +1534,8 @@ export class GameScene extends Phaser.Scene {
 
   private modeLabel() {
     const c = this.cfg;
-    if (c.mode === 'historia') return `NOCHE ${c.night}${this.mission ? ' · ' + this.mission.name.toUpperCase() : ' · USC DESASTRE'}`;
+    if (c.mode === 'historia') return `NOCHE ${c.night}${this.mission ? ' · ' + this.mission.name.toUpperCase() : ' · ' + fleet[this.shipStyle].name.toUpperCase()}`;
+    if (c.mode === 'diaria') return 'GUARDIA DIARIA · ' + fleet[this.shipStyle].name.toUpperCase();
     if (c.mode === 'zen') return 'LIMPIEZA ZEN';
     if (c.mode === 'caos') return 'MODO CAOS';
     if (c.mode === 'desafio') return `DESAFÍO · ${(c.challengeName ?? '').toUpperCase()}`;
@@ -1537,6 +1564,7 @@ export class GameScene extends Phaser.Scene {
     const d = saves.data;
     d.credits = Math.max(0, d.credits + report.total);
     d.shifts++;
+    saves.recordDaily(this.cfg.daily, report.dailyScore);
     if (this.cfg.mode === 'historia' && reason === 'time') d.night = Math.max(d.night, this.cfg.night + 1);
     if (this.mission && reason === 'time' && !d.missionsDone.includes(this.mission.id)) d.missionsDone.push(this.mission.id);
     if (this.cfg.mode === 'desafio' && won && this.cfg.challenge && !d.missionsDone.includes(`c_${this.cfg.challenge}`)) d.missionsDone.push(`c_${this.cfg.challenge}`);
@@ -1564,8 +1592,6 @@ export class GameScene extends Phaser.Scene {
     this.deck?.destroy();
     this.deck = null;
     ui.labels.projectHeight = null;
-    this.iso?.destroy();
-    this.iso = null;
     ui.labels.project = null;
     this.hostSync?.destroy();
     this.hostSync = null;

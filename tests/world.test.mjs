@@ -22,6 +22,7 @@ const { approachAngle, integrateAxis, predictionTime, stepLength, stickStrength 
 const { slipPose, slideAxis, canSleep, cotLayout, sleepingPlace, cues, IMPACT } =
   await vite.ssrLoadModule('/src/core/posture.ts');
 const { Pose, Animation } = await vite.ssrLoadModule('/src/gfx/deck/motion.ts');
+const { ShiftBonus, dailyShift } = await vite.ssrLoadModule('/src/core/shiftBonus.ts');
 
 test('Las noches, los desafíos y sus sucesos hacen referencia a datos existentes', () => {
   const ids = new Set(EVENTS.map((e) => e.id));
@@ -164,4 +165,38 @@ test('El cabecero y los pies caben en la cama, con una sola reserva y una pose r
     cues.set(sprite, ['slip', 240, 1000]);
     assert.equal(sleepingPlace(sprite, [bed]), undefined);
   }
+});
+
+test('La guardia usa una fecha UTC y alterna tres naves sin tocar la campaña', () => {
+  const d = Date.UTC(2026, 11, 17);
+  assert.deepEqual(dailyShift(d), dailyShift(d + 86399999));
+  assert.equal(new Set([0, 1, 2].map((n) => dailyShift(d + 86400000 * n).ship)).size, 3);
+  assert.equal(dailyShift(d).duration, 180);
+});
+
+test('Prima compartida, plazos, límite de cobros y rachas interrumpidas', () => {
+  const b = new ShiftBonus();
+  for (const t of [0, 1, 2, 15]) b.clean(t, 100);
+  assert.equal(b.status(15), null);
+  for (const t of [16, 17, 18]) b.clean(t, 100);
+  assert.equal(b.status(18).phase, 'offer');
+  assert.equal(b.accept(27), false);
+  assert.equal(b.credits, 12);
+  for (const t of [82, 83, 84, 85]) b.clean(t, 100);
+  assert.equal(b.accept(86), true);
+  assert.equal(b.accept(87), false);
+  for (const t of [88, 89, 90, 91, 92, 93]) b.clean(t, 100);
+  assert.equal(b.credits, 48);
+  assert.equal(b.completed, 1);
+  for (const t of [155, 156, 157, 158, 159]) b.clean(t, 100);
+  assert.equal(b.credits, 48);
+  assert.equal(b.accept(159), false);
+  const c = new ShiftBonus();
+  for (let i = 0; i < 4; i++) c.clean(i, 60);
+  assert.ok(c.accept(4));
+  c.advance(49);
+  assert.equal(c.credits, 0);
+  assert.equal(c.status(49).phase, 'expired');
+  for (let i = 0; i < 4; i++) c.clean(i + 110, 12);
+  assert.equal(c.credits, 12);
 });
