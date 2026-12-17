@@ -139,6 +139,14 @@ export function surfaces() {
   const hull = hullMaterials();
   const materials: Record<string, T.Material> = {
     ...hull.materials,
+    chitin: new T.MeshStandardMaterial({
+      map: hull.materials.shell.map,
+      bumpMap: hull.materials.shell.bumpMap,
+      bumpScale: 0.011,
+      metalness: 0.22,
+      roughness: 0.305,
+      color: new T.Color().setScalar(1.7),
+    }),
     gasket: new T.MeshStandardMaterial({ roughness: 0.79, metalness: 0.09 }),
     visor: new T.MeshStandardMaterial({ metalness: 0.94, roughness: 0.107, envMapIntensity: 2.12 }),
     glass: new T.MeshStandardMaterial({ metalness: 0.88, roughness: 0.13 }),

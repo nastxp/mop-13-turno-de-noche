@@ -32,6 +32,8 @@ export interface NetPlayerState {
   m: 0 | 1;
   /** en el suelo (resbalón) */
   dn: 0 | 1;
+  slip?: [number, number];
+  bed?: number;
   car?: 'bag' | 'body' | null;
   dead?: 0 | 1;
   /** fotograma del emoticono visible (-1 = ninguno) */
@@ -53,6 +55,7 @@ export interface PlayerOpts {
 /** MOP-13: el conserje controlado por el jugador. */
 export class Player extends Actor {
   netPid = 0;
+  restId?: number;
   name = 'MOP-13';
   kind: 'local' | 'remote' | 'replica' = 'local';
   /** última entrada recibida (remote) o último estado recibido (replica) */
@@ -213,6 +216,7 @@ export class Player extends Actor {
     this.stunT = 0;
     this.vx = 0; this.vy = 0;
     this.gaitPhase = 0;
+    this.restId = undefined;
     this.x = x; this.y = y;
     this.carrying = null;
     this.body = null;
@@ -237,7 +241,7 @@ export class Player extends Actor {
       const al = Math.hypot(s.ax, s.ay);
       if (al > 0.1) this.aim = { x: s.ax / al, y: s.ay / al };
       this.moving = !!s.m;
-      this.fallT = s.dn ? Math.max(this.fallT, 0.15) : 0;
+      this.readFall(s, dt);
       if (s.tool !== this.tool && this.available.includes(s.tool)) this.setTool(s.tool, true);
     }
     if (this.stunT > 0) this.stunT -= dt;
@@ -262,7 +266,9 @@ export class Player extends Actor {
     this.aim = { x: s.ax, y: s.ay };
     this.moving = !!s.m;
     this.dead = !!s.dead;
-    this.fallT = s.dead ? 99 : s.dn ? 0.5 : 0;
+    this.restId = s.bed;
+    if (s.dead) this.fallT = 99;
+    else this.readFall(s, dt);
     this.carrying = s.car ?? null;
     if (s.tool !== this.tool) this.setTool(s.tool, true);
     this.using = !!s.u && !this.dead;
@@ -275,6 +281,17 @@ export class Player extends Actor {
     if (this.using) this.w.cleaning.use(this, dt);
   }
 
+  private lastFallSample = -1;
+  private readFall(s: NetPlayerState, dt: number) {
+    if (!s.dn) { this.fallT = 0; this.lastFallSample = -1; return; }
+    const sample = Number.isFinite(s.slip?.[0]) ? s.slip![0] : 450;
+    if (sample !== this.lastFallSample) {
+      this.lastFallSample = sample;
+      this.fallT = this.fallDuration * Math.max(0.001, Math.min(1, 1 - sample / 1000));
+      this.fallYaw = Number.isFinite(s.slip?.[1]) ? s.slip![1] / 1000 : Math.atan2(s.vx,s.vy);
+    } else this.fallT = Math.max(0.001, this.fallT - dt);
+  }
+
   /** estado compacto para la red */
   netState(): NetPlayerState {
     const em = this.emote.visible ? Number(this.emote.frame.name) : -1;
@@ -282,6 +299,8 @@ export class Player extends Actor {
       x: Math.round(this.x * 10) / 10, y: Math.round(this.y * 10) / 10, vx: Math.round(this.vx), vy: Math.round(this.vy),
       f: FACINGS.indexOf(this.facing), ax: Math.round(this.aim.x * 100) / 100, ay: Math.round(this.aim.y * 100) / 100,
       u: this.using ? 1 : 0, tool: this.tool, m: this.moving ? 1 : 0, dn: this.isDown && !this.dead ? 1 : 0,
+      slip: this.isDown && !this.dead ? [Math.round(this.fallPhase * 1000), Math.round(this.fallYaw * 1000)] : undefined,
+      bed: this.restId,
       car: this.carrying, dead: this.dead ? 1 : 0, em: Number.isFinite(em) ? em : -1,
     };
   }
@@ -352,11 +371,7 @@ export class Player extends Actor {
     const zeroG = w.ship.zeroG;
 
     if (this.fallT > 0) {
-      this.fallT -= dt;
-      const damp = Math.max(0, 1 - dt * 3);
-      this.vx *= damp; this.vy *= damp;
-      this.move(this.vx * dt, this.vy * dt);
-      if (this.fallT <= 0) { this.vx = 0; this.vy = 0; }
+      this.slide(dt);
       this.using = false;
       w.cleaning.stopLoops();
       this.afterMove(dt, surf);
@@ -435,6 +450,8 @@ export class Player extends Actor {
   }
 
   private onSlip() {
+    this.using = this.acting = false;
+    this.restId = undefined;
     const w = this.w;
     audio.sfx('slip');
     this.sayKey('slip');
@@ -502,6 +519,16 @@ export class Player extends Actor {
 
   private updateTool() {
     const ts = this.toolSprite;
+    if (this.restId !== undefined && !this.moving && !this.using && !this.isDown && !this.dead) {
+      const bed = this.w.map.props.find(p => p.id === this.restId);
+      if (bed) {
+        this.restOn(bed);
+        ts.setVisible(false);
+        this.bagSprite.setVisible(false);
+        this.reticle.setVisible(false);
+        return;
+      }
+    }
     const h = this.hand();
     const behind = this.facing === 'up';
     const placeTool = this.tool === 'trampa' || this.tool === 'robot';

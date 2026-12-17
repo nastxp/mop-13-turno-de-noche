@@ -14,6 +14,9 @@ const mix: Record<LoopName, number> = {
 };
 const gaps: Record<string, number> = {
   step: 0.092,
+  skitter: 0.13,
+  stalk: 0.11,
+  landing: 0.09,
   squelch: 0.103,
   mop: 0.17,
   door: 0.24,
@@ -324,9 +327,23 @@ export class Foley {
         if (name === 'break' || name === 'freeze')
           for (let j = 0; j < 4; j++) tone(1804 + j * 458, 0.27, 0.052, 2304 + j * 315, j * 0.043);
         break;
+      case 'skitter':
+        for (let i = 0; i < 3; i++) noise(3820, 1560, 0.05, 0.083, 0.045 * i, 2.1);
+        tone(1860 * pitch, 0.083, 0.028, 3940, 0.02, 'triangle');
+        noise(3740, 870, 0.133, 0.079, 0.077, 6.1);
+        break;
+      case 'stalk':
+        noise(245, 2070, 0.192, 0.19, 0.003, 1.9);
+        tone(64 * pitch, 0.175, 0.094, 153, 0.01, 'triangle');
+        noise(3957, 833, 0.064, 0.097, 0.148);
+        break;
+      case 'bite':
+        noise(2260, 310, 0.078, 0.195);
+        noise(328, 119, 0.116, 0.166, 0.064);
+        tone(151 * pitch, 0.105, 0.104, 51, 0.039, 'triangle');
+        break;
       case 'alien':
       case 'roar':
-      case 'bite':
         noise(190, 840, 0.29, 0.208);
         tone(280 * pitch, 0.31, 0.069, 93, 0.027, 'triangle');
         tone(188, 0.25, 0.077, 558);
@@ -342,9 +359,17 @@ export class Foley {
         tone(56, 1.15, 0.22, 29, 0.17);
         break;
       case 'slip':
-        noise(838, 3300, 0.342, 0.135);
-        tone(580, 0.256, 0.077, 273);
-        tone(136, 0.309, 0.225, 43, 0.272);
+        noise(2100, 570, 0.256, 0.2);
+        noise(4480, 1900, 0.111, 0.11, 0.045);
+        tone(724, 0.146, 0.042, 325, 0.039);
+        noise(975, 332, 0.194, 0.134, 0.137);
+        break;
+      case 'landing':
+        noise(680, 132, 0.24, 0.29);
+        tone(119, 0.262, 0.235, 44);
+        noise(2480, 710, 0.097, 0.147, 0.032);
+        tone(305, 0.124, 0.06, 184, 0.078);
+        noise(628, 124, 0.38, 0.12, 0.111);
         break;
       case 'death':
         tone(277, 1.82, 0.149, 88);

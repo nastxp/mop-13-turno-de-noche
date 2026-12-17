@@ -19,6 +19,8 @@ const { shiftTime } = await vite.ssrLoadModule('/src/config.ts');
 
 const { approachAngle, integrateAxis, predictionTime, stepLength, stickStrength } =
   await vite.ssrLoadModule('/src/core/motion.ts');
+const { slipPose, slideAxis, canSleep, cotLayout, sleepingPlace, cues, IMPACT } =
+  await vite.ssrLoadModule('/src/core/posture.ts');
 const { Pose, Animation } = await vite.ssrLoadModule('/src/gfx/deck/motion.ts');
 
 test('Las noches, los desafíos y sus sucesos hacen referencia a datos existentes', () => {
@@ -113,4 +115,53 @@ test('El casco sigue el giro corto, la puerta se interpola y un salto de red no 
   assert.equal(predictionTime(0.04), 0.04);
   assert.ok(predictionTime(0.12) > predictionTime(0.16));
   assert.equal(predictionTime(0.25), 0);
+});
+test('El impulso y la frenada del resbalón no dependen de la frecuencia de dibujo', () => {
+  function slide(v, fps) {
+    let x = 0,
+      t = 0;
+    while (t < 1.3) {
+      const dt = Math.min(1 / fps, 1.3 - t);
+      const step = slideAxis(v, t, 1.3, dt);
+      x += step.distance;
+      v = step.speed;
+      t += dt;
+    }
+    return x;
+  }
+  const at60 = slide(74, 60);
+  assert.ok(at60 > 18 && at60 < 31);
+  for (const fps of [20, 30, 60, 90, 144]) {
+    assert.ok(Math.abs(at60 - slide(74, fps)) < 1e-8);
+    assert.ok(Math.abs(at60 + slide(-74, fps)) < 1e-8);
+    assert.ok(slide(38, fps) < at60);
+  }
+  const start = slipPose(0),
+    impact = slipPose(IMPACT),
+    end = slipPose(1);
+  assert.ok(slipPose(0.14).kick > 0.9);
+  assert.ok(impact.hip < 0.23 && impact.pitch < -1);
+  assert.ok(slipPose(IMPACT + 0.05).hip > impact.hip);
+  assert.ok(slipPose(0.73).tuck > 0.8);
+  assert.equal(end.hip, start.hip);
+  assert.ok(Math.abs(end.pitch) < 1e-8 && Math.abs(end.eye - start.eye) < 1e-8);
+  for (let i = 0; i <= 100; i++) assert.ok(slipPose(i / 100).eye > 0.25);
+});
+
+test('El cabecero y los pies caben en la cama, con una sola reserva y una pose remota por identificador', () => {
+  const sprite = {};
+  for (const kind of ['bed', 'medBed', 'medPod']) {
+    const bed = { id: 7, kind, tx: 32, ty: 2, w: 1, h: 2, spots: [{ taken: null }, { taken: null }] };
+    const b = cotLayout(bed);
+    assert.equal(b.x, 32.5);
+    assert.ok(b.z + b.pillow - 0.2 > bed.ty && b.z + b.pillow < b.z);
+    assert.ok(b.z + b.heel + 0.13 < bed.ty + bed.h && b.heel > 0);
+    assert.equal(canSleep(bed), kind === 'bed');
+    bed.spots[1].taken = sprite;
+    assert.equal(canSleep(bed), false);
+    cues.set(sprite, ['bed', bed.id]);
+    assert.equal(sleepingPlace(sprite, [bed]), bed);
+    cues.set(sprite, ['slip', 240, 1000]);
+    assert.equal(sleepingPlace(sprite, [bed]), undefined);
+  }
 });

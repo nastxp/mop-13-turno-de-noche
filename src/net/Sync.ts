@@ -1,3 +1,4 @@
+import { cues } from '../core/posture';
 import { blend, predictionTime } from '../core/motion';
 import Phaser from 'phaser';
 import { MAP_W, TILE } from '../config';
@@ -59,7 +60,7 @@ function tuple(go: GO, id: string): any[] {
     return [id, 'e', '', 0, r1(go.x), r1(go.y), r4(go.depth), flags, r2(go.alpha), r3(go.scaleX), r3(go.scaleY), r1(go.angle), go.fillColor, r2(go.originX), r2(go.originY), go.blendMode, 0, r2(go.fillAlpha), go.width, go.height];
   }
   const c = go.isCropped && go._crop ? [go._crop.x, go._crop.y, go._crop.width, go._crop.height] : 0;
-  return [id, 's', go.texture.key, go.frame.name, r1(go.x), r1(go.y), r4(go.depth), flags, r2(go.alpha), r3(go.scaleX), r3(go.scaleY), r1(go.angle), go.tintTopLeft, r2(go.originX), r2(go.originY), go.blendMode, c];
+  return [id, 's', go.texture.key, go.frame.name, r1(go.x), r1(go.y), r4(go.depth), flags, r2(go.alpha), r3(go.scaleX), r3(go.scaleY), r1(go.angle), go.tintTopLeft, r2(go.originX), r2(go.originY), go.blendMode, c, cues.get(go) ?? 0];
 }
 
 const same = (x: any, y: any) => x === y || (Array.isArray(x) && Array.isArray(y) && x.join() === y.join());
@@ -503,6 +504,7 @@ export class ClientSync {
       this.setFrame(go, t[3]);
       m.tint = t[12];
       if (t[12] !== 0xffffff || (t[7] & 8)) { if (t[7] & 8) go.setTintFill(t[12]); else go.setTint(t[12]); } else go.clearTint();
+      if (t[17]) cues.set(go, t[17]); else cues.delete(go);
       if (t[16]) go.setCrop(t[16][0], t[16][1], t[16][2], t[16][3]); else if (go.isCropped) go.setCrop();
     } else {
       go.setFillStyle(t[12], t[17] ?? 1);
@@ -581,7 +583,7 @@ export class ClientSync {
       const pid = st.p as number;
       present.add(pid);
       this.names.set(pid, st.n);
-      if (pid === this.myPid) continue;
+      if (pid === this.myPid) { w.player.restId = st.bed; continue; }
       let r = this.replicas.get(pid);
       if (!r) {
         r = w.addReplica(pid, st.n, this.s.peers.get(pid)?.look);

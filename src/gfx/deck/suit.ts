@@ -5,7 +5,7 @@ import { Parts, rubber, steel, trim, dark, amber, cyan, red, quarter } from './p
 const ink = 0x18202a;
 const pearl = 0xeee7d8;
 
-function helmet(k: Parts, color: number, hat: string, role?: ProfessionId) {
+export function helmet(k: Parts, color: number, hat: string, role?: ProfessionId) {
   const engineer = hat === 'hardhat',
     captain = hat === 'captain',
     medic = hat === 'medic';
@@ -69,12 +69,19 @@ function helmet(k: Parts, color: number, hat: string, role?: ProfessionId) {
 
 /** Se conserva la altura de los ojos y se calcula la flexión de cada rodilla
  * desde el pie. El paso admite avance, marcha atrás y desplazamiento lateral. */
-export function suit(k: Parts, pose: Pose, color: number, hat: HatStyle | string, role?: ProfessionId) {
+export function suit(
+  k: Parts,
+  pose: Pose,
+  color: number,
+  hat: HatStyle | string,
+  role?: ProfessionId,
+  falling = false,
+) {
   const hero = !role;
   const accent = role === 'medica' ? 0xd04332 : role === 'capitan' ? amber : pearl;
   const phase = pose.stride;
-  const bob = pose.lift;
-  const lean = pose.along * 0.048;
+  const bob = falling ? 0 : pose.lift;
+  const lean = falling ? 0 : pose.along * 0.048;
   const breath = Math.sin(k.animation.time * 2.35) * 0.005;
   k.part('jacket', 'gasket', ink, 0, 0.61 + bob, 0, 0.363, 0.244, 0.268);
   k.part('jacket', 'suit', color, 0, 0.903 + bob + breath, lean * 0.4, 0.447, 0.501, 0.333, lean);
@@ -89,23 +96,25 @@ export function suit(k: Parts, pose: Pose, color: number, hat: HatStyle | string
   for (const s of [-1, 1]) {
     const x = s * 0.112;
     const swing = Math.sin(phase) * s;
-    const lift = Math.max(0, Math.cos(phase) * s) * pose.weight;
-    const fx = x + pose.across * swing * 0.205,
-      fz = pose.along * swing * 0.322;
-    const ankle = 0.115 + lift * 0.128;
-    if (pose.float < 0.035 && pose.roll < 0.08 && lift < 0.58) k.shade(fx, fz + 0.047, 0.45, 0.57);
-    const knee = 0.376 + lift * 0.073,
-      kneeZ = 0.046 + fz * 0.54 + lift * 0.087;
-    const kneeX = x + (fx - x) * 0.47;
-    k.rod(color, 0.193, x, 0.629 + bob, 0, kneeX, knee, kneeZ, 'suit', 'sleeve');
-    k.rod(ink, 0.171, kneeX, knee, kneeZ, fx, ankle, fz, 'gasket', 'sleeve');
-    k.part('sphere', 'gasket', rubber, kneeX, knee, kneeZ, 0.184, 0.174, 0.179);
-    k.part('bevel', 'paint', steel, kneeX, knee, kneeZ + 0.073, 0.153, 0.143, 0.078, -0.12);
-    k.part('bevel', 'suit', color, kneeX, knee + 0.116, kneeZ + 0.044, 0.131, 0.121, 0.113);
-    k.part('drum', 'alloy', trim, fx, ankle + 0.063, fz, 0.166, 0.036, 0.17);
-    k.part('bevel', 'gasket', ink, fx, ankle - 0.029, fz + 0.047, 0.178, 0.128, 0.26, 0.26 * lift);
-    k.part('bevel', 'paint', steel, fx, ankle - 0.037, fz + 0.143, 0.173, 0.086, 0.093, 0.26 * lift);
-    k.part('bevel', 'gasket', rubber, fx, ankle - 0.087, fz + 0.055, 0.186, 0.055, 0.287, 0.26 * lift);
+    if (!falling) {
+      const lift = Math.max(0, Math.cos(phase) * s) * pose.weight;
+      const fx = x + pose.across * swing * 0.205,
+        fz = pose.along * swing * 0.322;
+      const ankle = 0.115 + lift * 0.128;
+      if (pose.float < 0.035 && pose.roll < 0.08 && lift < 0.58) k.shade(fx, fz + 0.047, 0.45, 0.57);
+      const knee = 0.376 + lift * 0.073,
+        kneeZ = 0.046 + fz * 0.54 + lift * 0.087;
+      const kneeX = x + (fx - x) * 0.47;
+      k.rod(color, 0.193, x, 0.629 + bob, 0, kneeX, knee, kneeZ, 'suit', 'sleeve');
+      k.rod(ink, 0.171, kneeX, knee, kneeZ, fx, ankle, fz, 'gasket', 'sleeve');
+      k.part('sphere', 'gasket', rubber, kneeX, knee, kneeZ, 0.184, 0.174, 0.179);
+      k.part('bevel', 'paint', steel, kneeX, knee, kneeZ + 0.073, 0.153, 0.143, 0.078, -0.12);
+      k.part('bevel', 'suit', color, kneeX, knee + 0.116, kneeZ + 0.044, 0.131, 0.121, 0.113);
+      k.part('drum', 'alloy', trim, fx, ankle + 0.063, fz, 0.166, 0.036, 0.17);
+      k.part('bevel', 'gasket', ink, fx, ankle - 0.029, fz + 0.047, 0.178, 0.128, 0.26, 0.26 * lift);
+      k.part('bevel', 'paint', steel, fx, ankle - 0.037, fz + 0.143, 0.173, 0.086, 0.093, 0.26 * lift);
+      k.part('bevel', 'gasket', rubber, fx, ankle - 0.087, fz + 0.055, 0.186, 0.055, 0.287, 0.26 * lift);
+    }
     k.part('sphere', 'suit', color, s * 0.213, 1.025 + bob, 0, 0.192, 0.201, 0.215);
     k.part('bevel', 'shell', color, s * 0.233, 1.063 + bob, 0.001, 0.153, 0.124, 0.223, 0, 0, -s * 0.205);
     k.part('bevel', 'paint', accent, s * 0.27, 1.045 + bob, 0.024, 0.056, 0.03, 0.19, 0, 0, -s * 0.205);
@@ -114,7 +123,7 @@ export function suit(k: Parts, pose: Pose, color: number, hat: HatStyle | string
     k.part('bevel', 'suit', dark, s * 0.185, 0.677 + bob, 0.094, 0.1, 0.132, 0.122);
     k.part('drum', 'alloy', trim, s * 0.189, 0.924 + bob, -0.197, 0.084, 0.307, 0.084);
     for (const y of [0.812, 1.036]) k.part('drum', 'gasket', dark, s * 0.189, y + bob, -0.197, 0.092, 0.032, 0.092);
-    if (!hero) {
+    if (!hero && !falling) {
       const sway = -swing * pose.weight;
       k.rod(color, 0.157, s * 0.229, 1.022, 0, s * 0.276, 0.766, sway * 0.146, 'suit', 'sleeve');
       k.rod(color, 0.142, s * 0.276, 0.766, sway * 0.146, s * 0.248, 0.554, 0.136 + sway * 0.22, 'suit', 'sleeve');

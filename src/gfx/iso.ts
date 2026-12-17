@@ -734,14 +734,11 @@ export const ISO_CREATURES: Record<string, IsoSpriteSpec> = {
 };
 
 /** ojo cúbico: la pupila mira hacia +x (cara derecha) */
-function eyeCube(x: number, y: number, z: number, size: number, state: 'normal' | 'angry' | 'stun', iris = '#14101c'): IsoBox {
-  const white = col('#f4f4f0');
-  const pupil = (u: number, v: number) => {
-    if (state === 'stun') return Math.abs(u - v) < 0.14 || Math.abs(u + v - 1) < 0.14 ? col('#2a1020') : white;
-    if (state === 'angry' && v < 0.3) return col('#141016');
-    return u > 0.3 && u < 0.7 && v > 0.3 && v < 0.75 ? col(state === 'angry' ? '#e8203a' : iris) : white;
-  };
-  return { x, y, z, w: size, d: size, h: size, top: solid('#ffffff', 0.03), left: () => white, right: pupil };
+function mawFace(u:number,v:number) {
+  const x = u - .5, y = v - .5, radius = Math.hypot(x,y);
+  if (radius > .43) return col('#73232d');
+  if (radius > .19 + .2 * Math.abs(Math.sin(Math.atan2(y,x)*6))) return col('#ffe0a6');
+  return col('#180e17');
 }
 
 function creatureBoxes(key: string, f: number): IsoBox[] {
@@ -749,17 +746,18 @@ function creatureBoxes(key: string, f: number): IsoBox[] {
   switch (key) {
     case 'glorp': case 'glorp_big': {
       const big = key === 'glorp_big';
-      const base = big ? '#6a32b8' : '#1fa86a', light = big ? '#a878f0' : '#5ef0b0', dark = big ? '#3e1a70' : '#0e6a44';
+      const base = big ? '#774223' : '#40562d', light = big ? '#bb8233' : '#78974b', dark = '#223422';
       const [W, H] = ([[14, 9], [14.6, 8.4], [13, 10.6], [15.4, 7.8], [15, 9.8], [16, 6.6]] as [number, number][])[f];
       const state = f === 4 ? 'angry' : f === 5 ? 'stun' : 'normal';
       const shine = (_u: number, v: number, X: number, Y: number) => scaleC(col(light), 1 - v * 0.1 + hsh(X >> 1, Y >> 1, 4) * 0.08);
       out.push({ x: 0, y: 0, z: 0, w: W, d: W * 0.86, h: H * 0.55, top: solid(base), left: solid(base), right: (u, v) => (v > 0.38 && v < 0.62 && u > 0.22 && u < 0.78 ? col('#08201a') : col(dark)) });
       out.push({ x: -0.6, y: 0, z: H * 0.55, w: W - 3.6, d: W * 0.86 - 3, h: H * 0.45, top: shine, left: shine, right: solid(base) });
       for (const sy of [-1, 1]) {
-        const stalk = state === 'stun' ? 1.8 : 3.4;
-        out.push({ x: 1.8, y: sy * 2.6, z: H, w: 1.2, d: 1.2, h: stalk, top: solid(base), left: solid(base), right: solid(dark) });
-        out.push(eyeCube(1.8, sy * 2.6, H + stalk, 3, state));
+        const h = state === 'stun' ? 1.8 : 4;
+        for (const x of [-4,0,3]) rod(out,[x,sy*3,H-1],[x-3,sy*5,H+h],1.45,solid(dark),5);
+        rod(out,[4,sy*3,3],[8,sy*7,1],1.3,solid(light),6);
       }
+      out.push({x:W*.42,y:0,z:1,w:3,d:8,h:H*.87,top:solid(base),left:solid(dark),right:mawFace});
       if (f === 4) for (const sx of [-4, 0, 4]) out.push({ x: sx - 2, y: 0, z: H, w: 1.6, d: 1.6, h: 2.2, top: solid('#ff5d6c'), left: solid(dark), right: solid(dark) });
       break;
     }
@@ -781,31 +779,46 @@ function creatureBoxes(key: string, f: number): IsoBox[] {
       }
       out.push({ x: -1, y: 0, z: 4, w: 14, d: 10, h: 6, top: shell, left: (u, v, X, Y) => (v > 0.8 ? bone : shell(u, v, X, Y)), right: solid('#1a2028') });
       for (let i = 0; i < 4; i++) out.push({ x: -9 - i * 2.4, y: 0, z: 8 + i * 1.6, w: 3 - i * 0.5, d: 3 - i * 0.5, h: 2.4 - i * 0.3, top: solid('#a89c80'), left: solid('#28323e'), right: solid('#1a2028') });
-      const hx = 8.5 + (attack ? 1.6 : 0);
+      const hx = 8.5 + (f===2 ? -1.5 : attack ? 1.6 : 0);
+      for(const sy of [-1,1]){
+        const v=f===2?15:12;
+        rod(out,[3,sy*4,8],[6,sy*8,v],1.85,solid('#832e38'),7);
+        rod(out,[6,sy*8,v],[hx+2,sy*8,6],1.66,solid(hi),8);
+        rod(out,[hx+2,sy*8,6],[hx+3,sy*6,2],1.23,solid('#ecd2a2'),6);
+      }
       out.push({ x: hx, y: 0, z: 5, w: 7, d: 8, h: 6, top: solid('#28323e'), left: solid('#1a2028'), right: (u, v) => (v > 0.25 && v < 0.5 && ((u > 0.15 && u < 0.38) || (u > 0.62 && u < 0.85)) ? col('#f4a62a') : ch) });
       if (attack) out.push({ x: hx + 3.5, y: 0, z: 3, w: 3, d: 6, h: 2.2, top: (u) => (Math.floor(u * 6) % 2 ? col('#f4f4f0') : col('#9a1020')), left: solid('#9a1020'), right: solid('#7a0a18') });
       break;
     }
     case 'babosa': {
-      const body = '#c8d84a', mantle = '#8aa83a', belly = '#e8f08a';
+      const body = '#935932', mantle = '#51433a', belly = '#af8a65';
       for (let i = 0; i < 5; i++) {
         const x = -14 + i * 6.4, hh = 4.4 + Math.sin(i * 1.3 + f * Math.PI / 2) * 1.1 + (i === 4 ? 1 : 0);
         out.push({ x, y: 0, z: 0, w: 6.8, d: 11 - Math.abs(i - 2) * 0.8, h: hh, top: (_u, v, X, Y) => scaleC(col(i % 2 ? mantle : body), 1 - v * 0.1 + hsh(X >> 1, Y >> 1, i) * 0.08), left: (_u, v) => (v > 0.75 ? col(belly) : col(body)), right: solid(mantle) });
       }
       for (const sy of [-1, 1]) {
         out.push({ x: 13, y: sy * 2.6, z: 6, w: 1.2, d: 1.2, h: 4, top: solid(body), left: solid(body), right: solid(mantle) });
-        out.push(eyeCube(13, sy * 2.6, 10, 2.4, 'normal'));
+        rod(out,[13,sy*2.6,10],[16,sy*4,11],.88,solid('#ffe3b5'),5);
       }
+      out.push({x:15,y:0,z:1,w:3,d:7,h:6.5,top:solid(mantle),left:solid(body),right:mawFace});
       break;
     }
     case 'rata': {
-      const fur = '#7a7a8e', dark = '#5a5a6c', pink = '#e88aa0';
+      const fur = '#634840', dark = '#302329', pink = '#98443a';
       const run = f % 2;
       for (const lx of [-3, 3]) for (const sy of [-1, 1]) out.push({ x: lx + (run ? sy : -sy) * 0.8, y: sy * 2, z: 0, w: 1.4, d: 1.4, h: 1.6, top: solid(pink), left: solid(pink), right: solid(pink) });
       out.push({ x: -1, y: 0, z: 1.4, w: 9.5, d: 5.4, h: 4.2 + (f === 2 ? 0.5 : 0), top: (_u, _v, X, Y) => scaleC(col(fur), 0.9 + hsh(X >> 1, Y >> 1, 6) * 0.2), left: solid(fur), right: solid(dark) });
       out.push({ x: 6, y: 0, z: 2, w: 4.6, d: 4.2, h: 3.6, top: solid(fur), left: solid(fur), right: (u, v) => (v > 0.2 && v < 0.45 && (u < 0.3 || u > 0.7) ? col('#ff3040') : v > 0.6 && u > 0.4 && u < 0.6 ? col(pink) : col(dark)) });
       for (const sy of [-1, 1]) out.push({ x: 5, y: sy * 1.7, z: 5.6, w: 1.2, d: 1.8, h: 1.8, top: solid(pink), left: solid(pink), right: solid(pink) });
-      rod(out, [-5.5, 0, 3], [-12, (run ? 1.5 : -1.5), 1.4], 0.9, solid(pink), 7);
+      for(const sy of [-1,1]) {
+        rod(out,[5,sy*1.6,6],[3,sy*2.4,9],1.16,solid(dark),5);
+        rod(out,[7,sy*2,4.6],[8,sy*1.6,4.3],.86,solid('#ff3910'),3);
+        rod(out,[8,sy*.73,3],[9.2,sy*.68,.87],.69,solid('#ffe2ae'),4);
+      }
+      for(const x of [-3,-1,1]) rod(out,[x,0,5.1],[x-1.6,0,7.53],1,solid(dark),4);
+      const bend=run?2.36:-2.36;
+      rod(out,[-5,0,3],[-9,bend,1.3],.92,solid(pink),7);
+      rod(out,[-9,bend,1.3],[-13,bend*.56,.6],.65,solid(pink),6);
       break;
     }
     case 'insecto': {
@@ -831,7 +844,7 @@ function creatureBoxes(key: string, f: number): IsoBox[] {
       out.push({ x: -2, y: 0, z: 10 + pulse, w: 34, d: 30, h: 11, top: fung, left: fung, right: fung });
       out.push({ x: -4, y: 0, z: 21 + pulse, w: 20, d: 18, h: 8, top: solid('#c8a0e8'), left: fung, right: fung });
       for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; out.push({ x: -4 + Math.cos(a) * 7, y: Math.sin(a) * 6, z: 29 + pulse, w: 2.6, d: 2.6, h: 5 + (i % 3) * 2, top: solid('#e8d84a'), left: solid('#a89a20'), right: solid('#7a6a10') }); }
-      out.push({ x: 15, y: 0, z: 12 + pulse, w: 6, d: 12, h: 8, top: fung, left: fung, right: (u, v) => (Math.abs(u - 0.5) < 0.07 && v > 0.15 && v < 0.85 ? col('#1a0a10') : Math.hypot(u - 0.5, (v - 0.5) * 0.8) < 0.38 ? col('#f4a62a') : col('#5a2a7a')) });
+      out.push({ x: 15, y: 0, z: 12 + pulse, w: 6, d: 12, h: 8, top: fung, left: fung, right: mawFace });
       for (let i = 0; i < 5; i++) out.push({ x: -20 + i * 9, y: 18 - (i % 2) * 34, z: 0, w: 3, d: 3, h: 2 + (i + f) % 3, top: solid('#e8d84a'), left: solid('#a89a20'), right: solid('#7a6a10') });
       break;
     }

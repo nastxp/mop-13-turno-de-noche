@@ -4,6 +4,8 @@ import { Actor } from './Actor';
 import { audio } from '../systems/AudioManager';
 import { bus } from '../core/EventBus';
 import { norm } from '../core/util';
+import { cues, Hunt, slideAxis, IMPACT } from '../core/posture';
+import { blend } from '../core/motion';
 import { HD } from '../gfx/sprites';
 import { RESIDUES, type ResidueId } from '../data/residues';
 import type { Dirt } from '../systems/ContaminationSystem';
@@ -73,6 +75,10 @@ export class Creature extends Actor {
   rageTarget: Player | Crew | null = null;
   lungeT = 0;
   lungeCd = 0;
+  windupT = 0;
+  private heading = 0;
+  private skidT = 0;
+  private readonly rhythm: number;
   spitCd = 0;
   thinkT = 0;
   eatTarget: Dirt | null = null;
@@ -89,6 +95,7 @@ export class Creature extends Actor {
   constructor(w: GameScene, public species: SpeciesId, x: number, y: number, size = 1, origin = 'la ventilación') {
     super(w, SPECIES[species].tex, x, y);
     this.sp = SPECIES[species];
+    this.rhythm = (x * .27 + y * .181) % 7;
     this.size = size;
     this.hp = Math.ceil(this.sp.hp * (species === 'glorp' ? 1 : size));
     this.origin = origin;
@@ -120,6 +127,40 @@ export class Creature extends Actor {
     return true;
   }
 
+  // Los pasos se alternan sobre la ruta real. Sin azar por fotograma ni cambios de daño.
+  private steer(x: number, y: number, speed: number, dt: number) {
+    const t = this.animT + this.rhythm;
+    let pace = 1, grip = 10;
+    switch (this.species) {
+      case 'rata': pace += .48 * Math.sin(t * 11) + .21 * Math.sin(t * 21); grip = 23; break;
+      case 'invasor': pace += .286 * Math.sin(t * 7.3) - .146 * Math.cos(t * 14.6); grip = 14; break;
+      case 'insecto': pace += .226 * Math.sin(t * 22); grip = 24; break;
+      case 'glorp': pace += .36 * Math.sin(t * 6.7); break;
+      case 'babosa': pace += .43 * Math.sin(t * 4.6); break;
+    }
+    const k = this.species === 'rogue' ? Math.min(1, 10 * dt) : blend(grip,dt);
+    this.vx += (x * speed * pace - this.vx) * k;
+    this.vy += (y * speed * pace - this.vy) * k;
+  }
+
+  override updateSprite(dt: number) {
+    super.updateSprite(dt);
+    if (this.species === 'rogue') return;
+    // Evitar la oscilación de un píxel del dibujo clásico cuando el paso ya está articulado.
+    if (this.w.deck) this.sprite.setPosition(this.x, this.y + 1 - this.floatOff);
+    const target = this.state === 'chase' ? this.chaseTarget : null;
+    const bite = this.biteCd > ATTACK[this.species].cd - .163;
+    if (!this.stunned && this.alive) {
+      if (target && (bite || this.windupT > 0)) this.heading = Math.atan2(target.x-this.x, target.y-this.y);
+      else if (this.moving && Math.hypot(this.vx,this.vy)>3) this.heading = Math.atan2(this.vx,this.vy);
+    }
+    const flags = !this.alive ? Hunt.Dead : this.freezeT > 0 ? Hunt.Frozen :
+      this.stunned ? Hunt.Stunned | (this.skidT > 0 ? Hunt.Skidding : 0) :
+      (target ? Hunt.Threat : 0) | (this.windupT > 0 ? Hunt.Windup : 0) | (this.lungeT > 0 ? Hunt.Pounce : 0)
+      | (bite ? Hunt.Bite : 0) | (this.state === 'eat' || this.state === 'chew' ? Hunt.Eating : 0);
+    cues.set(this.sprite, ['hunt', Math.round(this.heading*1000), flags]);
+  }
+
   private follow(dt: number, speed: number): boolean {
     if (this.pathI >= this.path.length) { this.moving = false; return true; }
     const n = this.path[this.pathI];
@@ -127,8 +168,7 @@ export class Creature extends Actor {
     const c = this.w.map.tileCenter(n.tx, n.ty);
     const d = norm(c.x - this.x, c.y - this.y);
     if (d.len < 2.5) { this.pathI++; return this.pathI >= this.path.length; }
-    this.vx += (d.x * speed - this.vx) * Math.min(1, 10 * dt);
-    this.vy += (d.y * speed - this.vy) * Math.min(1, 10 * dt);
+    this.steer(d.x,d.y,speed,dt);
     const pull = this.w.emerg.pullAt(this.x, this.y, this);
     this.move((this.vx + pull.x) * dt, (this.vy + pull.y) * dt);
     this.moving = true;
@@ -136,6 +176,7 @@ export class Creature extends Actor {
     const wet = this.w.cleaning.wetAt(this.x, this.y);
     const slip = Math.max(surf.slippery, wet * 0.6);
     if (speed > 40 && slip > 0.3 && this.species !== 'insecto' && Math.random() < slip * 1.6 * dt) {
+      this.skidT = .82;
       this.stunT = 1.8;
       this.setEmote('dizzy', 1.8);
       audio.sfx('slip');
@@ -213,7 +254,7 @@ export class Creature extends Actor {
     if (this.state === 'flee' || this.state === 'eat' || this.state === 'seek' || this.state === 'chew') { this.state = 'wander'; this.path = []; this.pathI = 0; }
     if (calm) {
       this.setEmote('anger', 1.5);
-      audio.sfx('alien');
+      audio.sfx(this.species === 'rata' ? 'skitter' : 'alien');
       // los insectos atacan en enjambre
       if (this.species === 'insecto') for (const o of w.creatures) {
         if (o !== this && o.species === 'insecto' && o.alive && o.rageT <= 0 && Math.hypot(o.x - this.x, o.y - this.y) < 90) { o.rageT = atk.rage; o.rageTarget = t; o.chaseTarget = t; o.thinkT = 0; }
@@ -320,6 +361,8 @@ export class Creature extends Actor {
     this.thinkT -= dt;
     this.lungeCd -= dt;
     this.spitCd -= dt;
+    if (this.stunned) this.windupT = this.lungeT = 0;
+    if (this.freezeT > 0 || this.foamT > 0) this.skidT = 0;
     if (this.rageT > 0) {
       this.rageT -= dt;
       if (this.rageT <= 0 || !this.validTarget(this.rageTarget)) { this.rageT = 0; this.rageTarget = null; }
@@ -384,9 +427,19 @@ export class Creature extends Actor {
     this.coat.setVisible(false);
     if (this.stunT > 0) {
       this.stunT -= dt;
-      const damp = Math.max(0, 1 - dt * 6);
-      this.vx *= damp; this.vy *= damp;
-      this.move(this.vx * dt, this.vy * dt);
+      if (this.skidT > 0) {
+        const elapsed = .82 - this.skidT, step = Math.min(dt,this.skidT);
+        const x = slideAxis(this.vx,elapsed,.82,step), y = slideAxis(this.vy,elapsed,.82,step);
+        const {hitX,hitY} = this.move(x.distance,y.distance);
+        this.vx = hitX ? 0 : x.speed;
+        this.vy = hitY ? 0 : y.speed;
+        this.skidT -= step;
+        if (elapsed < .82*IMPACT && elapsed+step >= .82*IMPACT) audio.sfx('landing',0,.35);
+      } else {
+        const damp = Math.max(0, 1 - dt * 6);
+        this.vx *= damp; this.vy *= damp;
+        this.move(this.vx * dt, this.vy * dt);
+      }
       this.updateSprite(dt);
       this.setFrame();
       return;
@@ -396,7 +449,7 @@ export class Creature extends Actor {
     if (!this.noticed && dp < 75) {
       this.noticed = true;
       this.setEmote('alert', 1.2);
-      audio.sfx('alien');
+      audio.sfx(this.species === 'rata' ? 'skitter' : 'alien');
       bus.emit('creature:noticed', this);
     }
 
@@ -405,6 +458,7 @@ export class Creature extends Actor {
       this.think(dp);
     }
 
+    if (this.state !== 'chase') this.windupT = this.lungeT = 0;
     const speed = this.sp.speed / Math.pow(Math.max(0.6, this.size), 0.3) * (w.dirt.surfaceAt(this.x, this.y).slow > 0.3 && this.species !== 'glorp' && this.species !== 'babosa' ? 0.5 : 1);
     switch (this.state) {
       case 'wander': this.follow(dt, speed * 0.75); break;
@@ -463,7 +517,7 @@ export class Creature extends Actor {
       }
       case 'chase': {
         const tgt = this.chaseTarget;
-        if (!this.validTarget(tgt)) { this.state = 'wander'; break; }
+        if (!this.validTarget(tgt)) { this.windupT = this.lungeT = 0; this.state = 'wander'; break; }
         const atk = ATTACK[this.species];
         const enraged = this.rageT > 0;
         const dx = tgt.x - this.x, dy = tgt.y - this.y, dist = Math.hypot(dx, dy);
@@ -471,28 +525,37 @@ export class Creature extends Actor {
         const sp = speed * (enraged ? (this.species === 'babosa' ? 2.4 : 1.35) : 1.1);
         if (this.lungeT > 0) {
           // embestida: carrera recta hacia la presa
-          this.lungeT -= dt;
-          this.move(this.vx * dt, this.vy * dt);
+          const step = Math.min(dt,this.lungeT);
+          this.lungeT -= step;
+          const {hitX,hitY} = this.move(this.vx * step, this.vy * step);
+          if (hitX || hitY) this.lungeT = 0;
           this.moving = true;
           this.acting = true;
+        } else if (this.windupT > 0) {
+          // Se agazapa y apunta antes de saltar. Una vez en el aire no puede corregir.
+          this.windupT = Math.max(0,this.windupT-dt);
+          this.moving = false;
+          if (dist >= 42) this.windupT = 0;
+          else if (!this.windupT) this.leap(n.x,n.y,sp);
+        } else if (atk.lunge && this.lungeCd <= 0 && dist > 15 && dist < 36) {
+          this.lungeCd = 1.3 + w.rng.range(0,.9);
+          if (this.species === 'rogue') this.leap(n.x,n.y,sp);
+          else {
+            this.vx = this.vy = 0;
+            this.windupT = this.species === 'rata' ? .117 : .205;
+            this.moving = false;
+            if (dp < 95) audio.sfx(this.species === 'rata' ? 'skitter' : 'stalk',0,.64);
+          }
         } else if (dist < 42) {
-          // cuerpo a cuerpo: va directa, sin ruta, y a veces se lanza
-          this.vx += (n.x * sp - this.vx) * Math.min(1, 10 * dt);
-          this.vy += (n.y * sp - this.vy) * Math.min(1, 10 * dt);
+          this.steer(n.x,n.y,sp,dt);
           this.move(this.vx * dt, this.vy * dt);
           this.moving = true;
-          if (atk.lunge && this.lungeCd <= 0 && dist > 12 && dist < 36) {
-            this.lungeT = 0.2;
-            this.lungeCd = 1.3 + Math.random() * 0.9;
-            this.vx = n.x * (sp * 2.6 + 70);
-            this.vy = n.y * (sp * 2.6 + 70);
-            this.setEmote('anger', 0.6);
-          }
         } else this.follow(dt, sp);
         const reach = (this.species === 'invasor' ? 15 : this.species === 'insecto' ? 9 : 13) * Math.max(1, this.size * 0.8);
         if (this.biteCd <= 0 && dist < reach) {
           const big = this.species === 'glorp' && this.size >= 1.45 ? 1.4 : 1;
           this.biteCd = atk.cd;
+          this.windupT = 0;
           this.lungeT = 0;
           this.acting = true;
           audio.sfx('bite');
@@ -560,6 +623,13 @@ export class Creature extends Actor {
     // ácido: los cadáveres de Rasgador corroen
     this.updateSprite(dt);
     this.setFrame();
+  }
+
+  private leap(dx:number,dy:number,speed:number) {
+    this.lungeT = .2;
+    this.vx = dx * (speed * 2.6 + 70);
+    this.vy = dy * (speed * 2.6 + 70);
+    this.setEmote('anger', .6);
   }
 
   private think(dp: number) {
@@ -653,13 +723,13 @@ export class Creature extends Actor {
     if (sp === 'glorp') {
       if (this.stunned) f = 5; else if (this.state === 'chase') f = 4; else if (this.moving) f = 2 + (Math.floor(this.animT * 6) % 2); else f = Math.floor(this.animT * 2.5) % 2;
     } else if (sp === 'invasor') {
-      if (this.stunned) f = 4; else if (this.acting && this.biteCd > 0.7) f = 2 + (Math.floor(this.animT * 8) % 2); else f = Math.floor(this.animT * (this.moving ? 8 : 2)) % 2;
+      if (this.stunned) f = 4; else if (this.windupT > 0) f = 2; else if (this.lungeT > 0 || this.biteCd > .7) f = 3; else f = Math.floor(this.animT * (this.moving ? 8 : 2)) % 2;
     } else if (sp === 'babosa') f = Math.floor(this.animT * 4) % 4;
-    else if (sp === 'rata') f = this.stunned ? 3 : this.state === 'eat' ? 2 : Math.floor(this.animT * 10) % 2;
+    else if (sp === 'rata') f = this.stunned ? 3 : this.state === 'eat' || this.windupT > 0 || this.biteCd > .45 ? 2 : Math.floor(this.animT * (this.moving ? 15 : 2)) % 2;
     else f = Math.floor(this.animT * 12) % 2;
     this.acting = false;
     this.sprite.setFrame(f);
-    this.sprite.setFlipX(this.vx < -3);
+    if (Math.abs(this.vx) > 3 || this.windupT > 0) this.sprite.setFlipX(sp === 'rogue' ? this.vx < 0 : Math.sin(this.heading) < 0);
     this.sprite.setAngle(0);
   }
 
