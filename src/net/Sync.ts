@@ -30,7 +30,7 @@ import type { RoomId, ShiftConfig, ToolId } from '../types';
 
 type GO = any;
 const SNAP_DT = 1 / 12;
-const SKIP_SFX = new Set(['step', 'squelch', 'click', 'door']);
+const SKIP_SFX = new Set(['step', 'squelch', 'click', 'door', 'scan']);
 const FX_NAMES = ['sparkle', 'splash', 'sparks', 'smoke', 'steamPuff', 'vomit', 'confetti', 'crumbs', 'debris', 'zap', 'foamPuff', 'gasPuff', 'dust', 'muzzle', 'iceBurst', 'explosion', 'drip', 'gasStream', 'suck'];
 const FX_CAP: Record<string, number> = { gasStream: 4, suck: 3, splash: 8, sparks: 8, smoke: 6 };
 
@@ -727,7 +727,7 @@ export class ClientSync {
       hp: p.hp, maxHp: p.maxHp, stamina: p.stamina, o2: p.o2, status,
       night: w.cfg.night, mode: w.cfg.mode, modeLabel: h.modeLabel ?? '', timeStr: h.timeStr ?? '22:00', subStr: h.subStr ?? '', progress: h.progress ?? 0,
       clean: w.ship.hygiene, integrity: w.ship.integrity, power: w.ship.power, oxygen: w.ship.oxygen, morale: w.ship.morale, zeroG: w.ship.zeroG,
-      contam: h.gc ?? 0, credits: h.credits ?? 0,
+      contam: h.gc ?? 0, credits: h.credits ?? 0, bonus: h.bonus ?? null,
       tool: p.tool, tools: p.tools, available: p.available, carrying: p.carrying, carryName: p.body?.name ?? null,
       tasks: this.tasks, alerts: this.alerts, roomName: ROOM_NAMES[room], roomClean: w.dirt.roomClean(room), favors: h.favors ?? 0,
       boss: h.boss ?? null,
@@ -750,6 +750,7 @@ export class ClientSync {
     const d = saves.data;
     d.credits = Math.max(0, d.credits + report.total);
     d.shifts++;
+    saves.recordDaily(w.cfg.daily, report.dailyScore);
     const ups = saves.addXp(report.xp);
     d.history.push({ date: new Date().toISOString(), mode: `${w.cfg.mode} (cooperativo)`, grade: report.grade, credits: report.total, night: w.cfg.night });
     if (d.history.length > 20) d.history.shift();

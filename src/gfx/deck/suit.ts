@@ -1,6 +1,10 @@
-import type { HatStyle, ProfessionId } from '../../data/crew';
+import { playerLook, type HatStyle, type ProfessionId } from '../../data/crew';
 import type { Pose } from './motion';
 import { Parts, rubber, steel, trim, dark, amber, cyan, red, quarter } from './parts';
+
+export function uniformTint(uniform: string) {
+  return uniform === 'amarillo' ? 0xffb20d : parseInt(playerLook(uniform).top.slice(1),16);
+}
 
 const ink = 0x18202a;
 const pearl = 0xeee7d8;

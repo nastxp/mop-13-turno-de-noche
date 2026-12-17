@@ -1,3 +1,4 @@
+import { fleet } from '../../data/fleet';
 import { cotLayout, sleepingPlace, slipPose } from '../../core/posture';
 import * as T from 'three';
 import { blend, integrateAxis, stickStrength } from '../../core/motion';
@@ -14,6 +15,9 @@ const floor = new T.Plane(new T.Vector3(0, 1, 0), 0);
 /** Vista local. Las distancias de Three se miden en casillas, las de la simulación en píxeles. */
 export class DeckView {
   private scene = new T.Scene();
+  private get hull() {
+    return fleet[this.world.shipStyle];
+  }
   private camera = new T.PerspectiveCamera(43, 1, 0.032, 64);
   private parts = new Parts(this.scene);
   private ray = new T.Raycaster();
@@ -73,11 +77,15 @@ export class DeckView {
     }
     renderer.toneMapping = T.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.02;
+    this.sun.color.setHex(this.hull.sun);
+    this.fill.color.setHex(this.hull.fill);
+    this.spill.color.setHex(this.hull.spill);
+    this.ceiling.color.setHex(this.hull.fill);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = T.PCFShadowMap;
     this.scene.environment = this.env;
-    this.scene.background = new T.Color(0x07121b);
-    this.scene.fog = new T.FogExp2(0x07121b, this.pov ? 0.114 : 0.036);
+    this.scene.background = new T.Color(this.hull.air);
+    this.scene.fog = new T.FogExp2(this.hull.air, (this.pov ? 0.114 : 0.036) * this.hull.fog);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(1024, 1024);
     Object.assign(this.sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 0.1, far: 28 });
@@ -169,7 +177,7 @@ export class DeckView {
   private resize() {
     this.w = Math.max(1, this.world.scale.width);
     this.h = Math.max(1, this.world.scale.height);
-    (this.scene.fog as T.FogExp2).density = this.pov ? 0.114 : 0.036;
+    (this.scene.fog as T.FogExp2).density = (this.pov ? 0.114 : 0.036) * this.hull.fog;
     this.camera.aspect = this.w / this.h;
     this.camera.fov = this.pov ? (this.w < this.h ? 82 : 72) : 43;
     this.camera.updateProjectionMatrix();
@@ -196,7 +204,7 @@ export class DeckView {
 
   /** Dirección relativa a la cámara. Las flechas permiten girar sin capturar el ratón. */
   firstPersonInput(dx: number, dy: number, dt: number) {
-    const { keys, touch, inputBlocked } = this.world;
+    const { keys, analog: touch, inputBlocked } = this.world;
     const len = touch.aimActive ? Math.hypot(touch.ax, touch.ay) : 0;
     const gain = len ? Math.pow(stickStrength(len), 1.4) / len : 0;
     const h = Number(keys.RIGHT.isDown) - Number(keys.LEFT.isDown) + touch.ax * gain;
@@ -344,7 +352,7 @@ export class DeckView {
     this.ceiling.position.set(x + Math.sin(this.yaw) * 4, 2.25, z + Math.cos(this.yaw) * 4);
     this.ceiling.intensity = this.pov ? 8 * level : 0;
     this.bounce.position.set(x - 1.54, 1.67, z + 2);
-    this.bounce.color.setHex(room === 'ingenieria' ? 0xff5516 : room === 'hidroponico' ? 0x74ffb2 : 0xffae65);
+    this.bounce.color.setHex(room === 'ingenieria' ? 0xff5516 : room === 'hidroponico' ? 0x74ffb2 : this.hull.spill);
     this.bounce.intensity = 3.1 * level;
     let closest = 25;
     for (const f of w.emerg.fires.values()) {
@@ -357,11 +365,11 @@ export class DeckView {
     }
     this.sun.position.set(x - 4, 9, z - 2.6);
     this.sun.target.position.set(x, 0, z);
-    this.sun.intensity = 1.64 * level;
+    this.sun.intensity = 1.64 * level * this.hull.brightness;
     this.fill.intensity = 0.085 + level * 0.29;
     this.rim.position.set(x + 1.24, 2.1, z - 1.42);
     this.rim.intensity = power ? 8.8 * level : 2 * pulse;
-    this.rim.color.setHex(power ? 0x7ce9ff : 0xff2e1d);
+    this.rim.color.setHex(power ? this.hull.rim : 0xff2e1d);
     this.spill.position.set(x - 2.66, 1.6, z + 0.7);
     this.spill.intensity = power ? 6.4 : 1.6 * pulse;
     const lampY = this.pov ? cam.position.y : 1.34 + h;
@@ -375,7 +383,7 @@ export class DeckView {
     const span = this.pov ? 17 : Math.min(24, Math.ceil(this.distance * cam.aspect * 0.58) + 3);
     const k = this.parts;
     k.begin(cam, this.visibleRooms(room));
-    buildDeck(k, w.map, x, z, span, power, t, this.pov);
+    buildDeck(k, w.shipStyle, w.map, x, z, span, power, t, this.pov);
     buildCast(k, w, this.pov ? cam.position.x : x, this.pov ? cam.position.z : z, span, this.pov, this.yaw, pose);
     k.finish();
     this.sun.castShadow = fx;

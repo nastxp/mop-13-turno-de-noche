@@ -26,7 +26,7 @@ before(async () => {
       throw Error('El servidor local se cerró');
     }),
   ]);
-  browser = await chromium.launch({ executablePath, args: ['--disable-webgl'] });
+  browser = await chromium.launch({ executablePath, args: ['--enable-unsafe-swiftshader'] });
 });
 after(async () => {
   try {
@@ -40,6 +40,8 @@ async function page(t, { app = browser, touch = false, path = '/', save, poll = 
   const p = await app.newPage({
     viewport: touch ? { width: 390, height: 844 } : { width: 960, height: 620 },
     hasTouch: touch,
+    // Baja la densidad de píxeles en el renderizador de software. El tamaño CSS no cambia.
+    deviceScaleFactor: 0.5,
   });
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
@@ -47,7 +49,13 @@ async function page(t, { app = browser, touch = false, path = '/', save, poll = 
     await p.close();
     assert.deepEqual(errors, []);
   });
-  if (save) await p.addInitScript((data) => localStorage.setItem('mop13-save-v1', JSON.stringify(data)), save);
+  if (save || app === browser)
+    await p.addInitScript(
+      (data) => {
+        if (!localStorage.getItem('mop13-save-v1')) localStorage.setItem('mop13-save-v1', JSON.stringify(data));
+      },
+      save ?? { settings: { reduceFx: true } },
+    );
   if (poll)
     await p.addInitScript(() => {
       window.WebSocket = undefined;
@@ -70,7 +78,7 @@ async function quit(p) {
   await p.locator('.eval').waitFor();
 }
 
-test('Menú, datos parciales, cámaras guardadas y salida sin WebGL 2', async (t) => {
+test('Menú, datos parciales, migración de cámaras y salida', async (t) => {
   const p = await page(t, {
     save: {
       night: 0,
@@ -81,7 +89,11 @@ test('Menú, datos parciales, cámaras guardadas y salida sin WebGL 2', async (t
       settings: { view: 'iso', viewSet: true, uiScale: 0 },
     },
   });
-  assert.equal(await p.inputValue('[data-k=camera]'), 'iso');
+  assert.equal(await p.inputValue('[data-k=camera]'), 'deck');
+  assert.deepEqual(await p.locator('[data-k=camera] option').evaluateAll((nodes) => nodes.map((el) => el.value)), [
+    'deck',
+    'pov',
+  ]);
   assert.equal(await p.evaluate(() => __mop.saves.data.credits), 42);
   await p.keyboard.press('Tab');
   assert.equal(await p.evaluate(() => document.activeElement.dataset.act), 'mp');
@@ -91,10 +103,10 @@ test('Menú, datos parciales, cámaras guardadas y salida sin WebGL 2', async (t
   await p.keyboard.press('Escape');
   assert.equal(await p.inputValue('[data-k=seed]'), 'PRUEBA');
   assert.equal(await p.inputValue('[data-k=camera]'), 'pov');
+  await view(p, 'deck');
   await click(p, 'story');
-  assert.match(await p.innerText('.camera-tip'), /WebGL 2/);
   await click(p, 'go');
-  assert.equal(await p.evaluate(() => __mop.scene().view), 'classic');
+  assert.equal(await p.evaluate(() => __mop.scene().view), 'deck');
   await p.keyboard.down('ArrowRight');
   await p.waitForFunction(() => __mop.scene().player.x > 210);
   await p.keyboard.up('ArrowRight');
@@ -111,15 +123,15 @@ test('Menú, datos parciales, cámaras guardadas y salida sin WebGL 2', async (t
   await click(p, 'back');
   await click(p, 'menu');
   await p.waitForFunction(() => !__mop.scene().sys.isActive());
-  await view(p, 'iso');
+  await view(p, 'deck');
   await start(p);
-  assert.equal(await p.evaluate(() => !!__mop.scene().iso), true);
+  assert.equal(await p.evaluate(() => !!__mop.scene().deck), true);
 });
 
 for (const mode of ['zen', 'infinite']) {
   test(`Fichar la salida en ${mode} completa supervivencia sin abandono`, async (t) => {
     const p = await page(t);
-    await view(p, 'classic');
+    await view(p, 'deck');
     await start(p, mode);
     if (mode === 'zen') {
       assert.equal(await p.evaluate(() => __mop.scene().director.triggerById('incendio')), false);
@@ -135,7 +147,7 @@ for (const mode of ['zen', 'infinite']) {
 
 test('Sin agua respeta las tres herramientas y el reloj de las tareas', async (t) => {
   const p = await page(t, { save: { level: 9, upgrades: { dron: 1 } } });
-  await view(p, 'classic');
+  await view(p, 'deck');
   await click(p, 'modes');
   await click(p, 'challenges');
   await p.locator('[data-ch=sin_agua]').click();
@@ -152,7 +164,7 @@ test('Sin agua respeta las tres herramientas y el reloj de las tareas', async (t
 
 test('Controles táctiles de mapa, pausa y herramienta en ambas orientaciones', async (t) => {
   const p = await page(t, { touch: true });
-  await view(p, 'iso');
+  await view(p, 'deck');
   await start(p);
   for (const viewport of [
     { width: 390, height: 844 },
@@ -174,7 +186,10 @@ test('Controles táctiles de mapa, pausa y herramienta en ambas orientaciones', 
 
 test('Sala local con anfitrión WebSocket e invitado táctil por sondeo HTTP', async (t) => {
   const a = await page(t);
-  await view(a, 'iso');
+  await view(a, 'deck');
+  await click(a, 'fleet');
+  await a.click('[data-ship=fragua]');
+  await click(a, 'select');
   await click(a, 'mp');
   await click(a, 'create');
   const code = await a.innerText('.mp-codebig');
@@ -199,7 +214,9 @@ test('Sala local con anfitrión WebSocket e invitado táctil por sondeo HTTP', a
   assert.equal(await guest.evaluate(() => __mop.scene().cfg.seed), await a.evaluate(() => __mop.scene().cfg.seed));
   assert.equal(await guest.evaluate(() => __mop.scene().view), 'pov');
   assert.equal(await guest.evaluate(() => __mop.scene().deck.pov), true);
-  assert.equal(await a.evaluate(() => __mop.scene().view), 'iso');
+  assert.equal(await guest.evaluate(() => __mop.scene().shipStyle), 'fragua');
+  assert.equal(await guest.evaluate(() => __mop.saves.data.settings.ship), 'aurora');
+  assert.equal(await a.evaluate(() => __mop.scene().view), 'deck');
   await guest.locator('[data-t=use]').waitFor();
   await guest.setViewportSize({ width: 320, height: 640 });
   const use = await guest.locator('[data-t=use]').boundingBox();
@@ -231,8 +248,11 @@ test('WebGL 2 cambia de cámara en la misma nave y libera el lienzo al salir', {
     });
   const initial = await state();
   assert.equal(await p.evaluate(() => __mop.scene().view), 'deck');
+  await p.keyboard.press('g');
+  assert.ok(await p.evaluate(() => __mop.scene().scanLeft > 0));
   await p.keyboard.press('c');
   await p.waitForFunction(() => __mop.scene().deck.pov);
+  assert.ok(await p.evaluate(() => __mop.scene().scanLeft > 0));
   assert.deepEqual(await state(), initial);
   // Una mancha en el alcance de la fregona se debe limpiar al usarla desde el casco.
   const stain = await p.evaluate(() => {
@@ -314,7 +334,7 @@ test('Audio estéreo, niveles independientes y mezcla de una emergencia sin satu
 
 test('El conserje regula el paso con la palanca y deja de caminar al llegar a la pared', async (t) => {
   const p = await page(t, { touch: true });
-  await view(p, 'classic');
+  await view(p, 'deck');
   await p.fill('[data-k=seed]', 'ORBITA');
   await start(p);
   const state = await p.evaluate(() => {
@@ -353,7 +373,7 @@ test('El conserje regula el paso con la palanca y deja de caminar al llegar a la
 });
 test('Descanso en litera y enfermería, caída con herramienta y salto interrumpible del Rasgador', async (t) => {
   const p = await page(t);
-  await view(p, 'classic');
+  await view(p, 'deck');
   await p.fill('[data-k=seed]', 'ORBITA');
   await start(p);
   const state = await p.evaluate(() => {
@@ -412,4 +432,153 @@ test('Descanso en litera y enfermería, caída con herramienta y salto interrump
     return { asleep, released, healing, awake, down, recovered, warned, stopped, leap };
   });
   for (const [phase, ok] of Object.entries(state)) assert.equal(ok, true, phase);
+});
+
+test('Mando estándar en menús y turno, zona muerta, herramientas y desconexión', async (t) => {
+  const p = await page(t);
+  await view(p, 'deck');
+  await p.evaluate(() => {
+    window.pad = {
+      connected: true,
+      mapping: 'standard',
+      index: 0,
+      axes: [0.07, 0.02, 0, 0],
+      buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })),
+    };
+    Object.defineProperty(navigator, 'getGamepads', { value: () => [window.pad] });
+    document.querySelector('[data-act=story]').focus();
+  });
+  const frame = () =>
+    p.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  const press = async (i) => {
+    await p.evaluate((i) => {
+      pad.buttons[i].pressed = true;
+    }, i);
+    await frame();
+    await p.evaluate((i) => {
+      pad.buttons[i].pressed = false;
+    }, i);
+    await frame();
+  };
+  await frame();
+  await press(13);
+  assert.equal(await p.evaluate(() => document.activeElement.dataset.act), 'mp');
+  await press(0);
+  await p.locator('[data-act=create]').waitFor();
+  await press(5);
+  assert.equal(await p.evaluate(() => document.activeElement.dataset.k), 'code');
+  await press(0);
+  await press(15);
+  await press(13);
+  await press(0);
+  assert.equal(await p.inputValue('[data-k=code]'), 'AB');
+  await press(1);
+  await p.locator('[data-act=story]').waitFor();
+  await press(0);
+  await p.locator('[data-act=go]').waitFor();
+  await press(0);
+  await p.waitForFunction(() => __mop.scene().started);
+  assert.equal(await p.evaluate(() => __mop.scene().pad), null);
+  const x = await p.evaluate(() => __mop.scene().player.x);
+  await p.evaluate(() => {
+    pad.axes = [1, 0, 0, -1];
+    pad.buttons[7].pressed = true;
+  });
+  await p.waitForFunction(
+    (x) => __mop.scene().player.x > x + 1 && __mop.scene().player.aim.y < -0.9 && __mop.scene().player.using,
+    x,
+  );
+  await p.evaluate(() => {
+    pad.axes = [0, 0, 0, 0];
+    pad.buttons[7].pressed = false;
+  });
+  await press(5);
+  assert.notEqual(await p.evaluate(() => __mop.scene().player.tool), 'fregona');
+  await press(4);
+  assert.equal(await p.evaluate(() => __mop.scene().player.tool), 'fregona');
+  await press(15);
+  assert.ok(await p.evaluate(() => __mop.scene().scanLeft > 0));
+  await press(8);
+  assert.equal(await p.evaluate(() => __mop.ui.modal), 'map');
+  await press(1);
+  await press(9);
+  await p.locator('[data-act=resume]').waitFor();
+  await press(9);
+  await p.evaluate(() => {
+    pad.buttons[0].pressed = true;
+  });
+  await p.waitForFunction(() => __mop.scene().pad?.interact);
+  await p.evaluate(() => {
+    pad.connected = false;
+  });
+  await p.locator('[data-act=resume]').waitFor();
+  assert.equal(await p.evaluate(() => __mop.scene().pad), null);
+});
+
+test('WebGL no disponible da opción de volver sin cargar otra cámara', async (t) => {
+  const noGL = await chromium.launch({ executablePath, args: ['--disable-webgl'] });
+  const p = await page(t, { app: noGL, save: { settings: { view: 'classic', viewSet: true } } });
+  t.after(() => noGL.close());
+  assert.equal(await p.inputValue('[data-k=camera]'), 'deck');
+  await click(p, 'story');
+  assert.match(await p.innerText('.camera-tip'), /WebGL 2/);
+  assert.equal(await p.locator('[data-act=go]').count(), 0);
+  await click(p, 'back');
+  await p.locator('[data-act=story]').waitFor();
+});
+
+test('Vestuario y fauna 3D, selección de nave, cambios y cancelación', { timeout: 140000 }, async (t) => {
+  const p = await page(t, { save: { level: 9, settings: { reduceFx: true } } });
+  await click(p, 'profile');
+  await click(p, 'wardrobe');
+  const preview = () => p.evaluate(() => !!document.querySelector('.preview')?.getContext('webgl2'));
+  assert.ok(await preview());
+  await p.click('[data-u=menta]');
+  await p.click('[data-h=medic]');
+  await click(p, 'save');
+  await p.waitForFunction(() => __mop.saves.data.look.hat === 'medic');
+  await click(p, 'profile');
+  await click(p, 'wardrobe');
+  await p.click('[data-u=rosa]');
+  await click(p, 'back');
+  await click(p, 'back');
+  assert.equal(await p.evaluate(() => __mop.saves.data.look.uniform), 'menta');
+  await click(p, 'fleet');
+  assert.ok(await preview());
+  for (const ship of ['aurora', 'fragua', 'nexo']) {
+    await p.click('[data-ship=' + ship + ']');
+    assert.equal(await p.getAttribute('[data-ship=' + ship + ']', 'aria-pressed'), 'true');
+  }
+  await p.click('[data-specimen=rata]');
+  await click(p, 'select');
+  await p.reload();
+  await p.locator('#boot').waitFor({ state: 'detached' });
+  assert.equal(await p.evaluate(() => __mop.saves.data.settings.ship), 'nexo');
+  assert.equal(await p.evaluate(() => __mop.saves.data.look.hat), 'medic');
+  assert.equal(await p.locator('.preview').count(), 0);
+});
+
+test('Guardia diaria, oferta de riesgo, pago y récord guardado', { timeout: 120000 }, async (t) => {
+  const p = await page(t, { save: { settings: { reduceFx: true } } });
+  await p.setViewportSize({ width: 700, height: 444 });
+  await start(p, 'daily');
+  const clean = (count) =>
+    p.evaluate((n) => {
+      const w = __mop.scene();
+      for (let i = 0; i < n; i++) {
+        const field = w.dirt.add('cafe', w.player.x, w.player.y, 0.6, { merge: false });
+        w.dirt.remove(field, 'player');
+      }
+      return w.cfg.duration;
+    }, count);
+  assert.equal(await clean(4), 180);
+  await p.waitForFunction(() => __mop.scene().bonus.status(__mop.scene().t)?.phase === 'offer');
+  await p.keyboard.press('f');
+  await clean(6);
+  assert.equal(await p.evaluate(() => __mop.scene().bonus.credits), 36);
+  await p.evaluate(() => __mop.scene().endShift('time'));
+  await p.locator('.eval').waitFor();
+  assert.match(await p.innerText('.eval'), /Prima por rachas/);
+  assert.ok(await p.evaluate(() => __mop.saves.data.daily.score >= 370));
+  assert.equal(await p.evaluate(() => __mop.saves.data.night), 1);
 });

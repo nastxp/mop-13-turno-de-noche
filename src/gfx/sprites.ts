@@ -15,7 +15,6 @@ export { CHAR_FRAMES };
 
 const OL = '#141022';
 export const EMOTES: EmoteId[] = ['alert', 'question', 'anger', 'sweat', 'disgust', 'heart', 'zzz', 'note', 'fear', 'dizzy', 'sparkle', 'dots'];
-export const ICONS: Record<string, string> = {};
 
 type Tex = Phaser.Textures.TextureManager;
 
@@ -465,77 +464,6 @@ function genFx(tex: Tex) {
   }
 }
 
-// ───────────────────────────── ICONOS (interfaz) ─────────────────────────────
-
-function icon(name: string, draw: (P: Pen) => void, outline = true) {
-  const { c, ctx } = makeCanvas(16, 16);
-  draw(new Pen(ctx));
-  if (outline) outlineRegion(ctx, 0, 0, 16, 16, OL);
-  ICONS[name] = c.toDataURL();
-}
-
-function iconFromTexture(name: string, canvas: HTMLCanvasElement, sx: number, sy: number, sw: number, sh: number, size = 32) {
-  // coordenadas de diseño → texeles nativos; el icono se genera a doble tamaño para pantallas densas
-  const S = Raster.SCALE;
-  sx *= S; sy *= S; sw *= S; sh *= S; size *= 2;
-  const { c, ctx } = makeCanvas(size, size);
-  const k = Math.min(size / sw, size / sh);
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(canvas, sx, sy, sw, sh, (size - sw * k) / 2, (size - sh * k) / 2, sw * k, sh * k);
-  ICONS[name] = c.toDataURL();
-}
-
-function genIcons(tex: Tex) {
-  icon('fire', (P) => { P.ellipse(8, 11, 5, 4, '#ff4d2a'); P.r(6, 3, 3, 6, '#ff4d2a'); P.r(9, 5, 2, 4, '#ff4d2a'); P.ellipse(8, 11, 3, 3, '#ffb12a'); P.r(7, 7, 2, 3, '#ffb12a'); P.ellipse(8, 12, 1, 1, '#fff2a0'); });
-  icon('breach', (P) => { P.ellipse(8, 8, 5, 5, '#04030a'); P.p(7, 7, '#fff'); P.p(9, 9, '#9fb4ff'); P.line(1, 2, 4, 5, '#bfe6ff'); P.line(14, 3, 11, 6, '#bfe6ff'); P.line(2, 14, 5, 11, '#bfe6ff'); });
-  icon('panel', (P) => { P.r(3, 2, 10, 12, '#5a6280'); P.line(9, 3, 6, 8, '#ffd23f'); P.line(6, 8, 10, 8, '#ffd23f'); P.line(10, 8, 7, 13, '#ffd23f'); });
-  icon('gravity', (P) => { P.ellipse(8, 9, 6, 4, '#b067ff'); P.ellipse(8, 9, 3, 2, '#2a1a40'); P.r(7, 1, 2, 4, '#f2f0ff'); P.p(6, 2, '#f2f0ff'); P.p(9, 2, '#f2f0ff'); });
-  icon('pipe', (P) => { P.r(1, 5, 14, 4, '#9aa4c0'); P.r(1, 5, 14, 1, '#d6def0'); P.r(6, 9, 2, 2, '#4aa3e8'); P.r(6, 12, 2, 2, '#4aa3e8'); });
-  icon('toilet', (P) => { P.r(4, 2, 8, 5, '#e8eef8'); P.ellipse(8, 10, 5, 4, '#e8eef8'); P.ellipse(8, 9, 3, 2, '#6d6a2a'); });
-  icon('creature', (P) => { P.ellipse(8, 11, 6, 4, '#5df2a6'); P.r(4, 2, 3, 3, '#fff'); P.r(9, 2, 3, 3, '#fff'); P.p(5, 3, '#141022'); P.p(10, 3, '#141022'); P.line(5, 5, 6, 7, '#1fae6c'); P.line(10, 5, 9, 7, '#1fae6c'); P.r(7, 12, 3, 1, '#0b3d2a'); });
-  icon('invasor', (P) => { P.ellipse(7, 9, 6, 4, '#5a2a7a'); P.ellipse(12, 7, 3, 3, '#5a2a7a'); P.r(12, 6, 2, 1, '#ffe24a'); P.line(2, 13, 3, 15, '#5a2a7a'); P.line(10, 13, 11, 15, '#5a2a7a'); P.line(4, 5, 5, 2, '#d8a8ff'); P.line(8, 5, 9, 2, '#d8a8ff'); });
-  icon('reactor', (P) => { P.disc(8, 8, 6, '#ffd23f'); P.disc(8, 8, 2, '#141022'); P.r(7, 2, 2, 4, '#141022'); P.line(3, 11, 5, 9, '#141022'); P.line(13, 11, 11, 9, '#141022'); });
-  icon('rescue', (P) => { P.r(2, 2, 12, 12, '#f2f0ff'); P.r(7, 3, 2, 10, '#ff3d4a'); P.r(3, 7, 10, 2, '#ff3d4a'); });
-  icon('corpse', (P) => { P.r(2, 6, 12, 6, '#3a4a7a'); P.ellipse(4, 9, 2, 3, '#3a4a7a'); P.r(8, 6, 1, 6, '#ffd23f'); P.p(12, 3, '#c8d4ee'); P.p(13, 2, '#c8d4ee'); });
-  icon('inspector', (P) => { P.r(3, 2, 10, 13, '#c8a070'); P.r(4, 4, 8, 10, '#f2f0ff'); P.r(6, 1, 4, 3, '#7a86ad'); for (let y = 6; y < 13; y += 2) P.r(5, y, 6, 1, '#7a86ad'); P.r(5, 6, 1, 1, '#ff3d4a'); });
-  icon('power', (P) => { P.r(2, 4, 11, 8, '#d6def0'); P.r(13, 6, 2, 4, '#d6def0'); P.r(3, 5, 3, 6, '#ff3d4a'); });
-  icon('storm', (P) => { P.ellipse(8, 6, 6, 4, '#7a6ab0'); P.line(8, 9, 6, 13, '#ffd23f'); P.line(6, 13, 9, 13, '#ffd23f'); P.line(9, 13, 7, 15, '#ffd23f'); });
-  icon('party', (P) => { P.line(3, 13, 9, 5, '#ff5d9e'); P.line(4, 13, 10, 6, '#ff5d9e'); P.p(11, 3, '#ffd23f'); P.p(13, 6, '#4ff0ff'); P.p(9, 2, '#5dff9b'); P.p(14, 2, '#b067ff'); });
-  icon('art', (P) => { P.r(1, 2, 14, 12, '#ffd23f'); P.r(3, 4, 10, 8, '#3a2a50'); P.ellipse(8, 8, 3, 2, '#5df2a6'); });
-  icon('bin', (P) => { P.r(4, 3, 8, 11, '#6f7a9a'); P.r(3, 2, 10, 2, '#a9b4d4'); P.r(5, 0, 6, 2, '#f2f0ff'); });
-  icon('virus', (P) => { P.disc(8, 8, 4, '#8fdc4a'); for (const [x, y] of [[8, 2], [8, 14], [2, 8], [14, 8], [4, 4], [12, 12], [12, 4], [4, 12]]) P.p(x, y, '#5a9a2a'); P.p(7, 7, '#e8ffd0'); });
-  icon('moho', (P) => { P.ellipse(8, 10, 6, 4, '#6a8a4a'); P.ellipse(5, 7, 3, 2, '#a8406a'); P.ellipse(11, 6, 3, 2, '#a8406a'); P.p(5, 6, '#fff'); P.p(11, 5, '#fff'); });
-  icon('rata', (P) => { P.ellipse(7, 10, 5, 3, '#7a7a8e'); P.ellipse(12, 8, 3, 3, '#7a7a8e'); P.disc(11, 4, 1, '#e88aa0'); P.p(13, 7, '#ff3040'); P.line(2, 10, 1, 6, '#c88a9a'); });
-  icon('insecto', (P) => { P.ellipse(8, 9, 3, 4, '#7a3a2a'); P.line(4, 7, 1, 6, '#2a1a14'); P.line(12, 7, 15, 6, '#2a1a14'); P.line(4, 11, 1, 12, '#2a1a14'); P.line(12, 11, 15, 12, '#2a1a14'); P.p(7, 5, '#e8f040'); P.p(9, 5, '#e8f040'); });
-  icon('egg', (P) => { P.ellipse(6, 9, 3, 4, '#c8a0e8'); P.ellipse(11, 10, 3, 4, '#c8a0e8'); P.p(5, 7, '#fff'); P.p(10, 8, '#fff'); });
-  icon('boss', (P) => { P.disc(8, 8, 6, '#5a2a7a'); P.r(4, 6, 3, 2, '#ffe24a'); P.r(9, 6, 3, 2, '#ffe24a'); P.r(5, 11, 6, 2, '#e83a4a'); P.p(6, 11, '#fff'); P.p(9, 11, '#fff'); });
-  icon('alarm', (P) => { P.disc(8, 9, 5, '#e8c020'); P.r(7, 5, 2, 5, '#141022'); P.p(7, 12, '#141022'); P.p(8, 12, '#141022'); });
-  icon('dark', (P) => { P.disc(8, 8, 6, '#2a2440'); P.ctx.clearRect(9, 2, 6, 6); P.p(12, 10, '#ffd23f'); });
-  icon('task', (P) => { P.r(2, 2, 12, 12, '#f2f0ff'); P.r(3, 3, 10, 10, '#2a3048'); P.line(5, 8, 7, 10, '#5dff9b'); P.line(7, 10, 11, 5, '#5dff9b'); });
-  icon('coin', (P) => { P.disc(8, 8, 6, '#ffd23f'); P.disc(8, 8, 4, '#c98f12'); P.r(7, 5, 3, 1, '#ffd23f'); P.r(6, 6, 1, 4, '#ffd23f'); P.r(7, 10, 3, 1, '#ffd23f'); });
-  icon('secret', (P) => { P.r(3, 2, 10, 12, '#ffd23f'); P.r(4, 3, 8, 10, '#c98f12'); P.disc(8, 8, 2, '#fff6c8'); });
-  icon('shield', (P) => { P.r(3, 2, 10, 7, '#4a6a44'); P.ellipse(8, 9, 5, 5, '#4a6a44'); P.r(7, 4, 2, 7, '#a8d890'); P.r(5, 6, 6, 2, '#a8d890'); });
-  icon('cloro', (P) => {
-    P.r(2, 4, 12, 10, '#9aa4c0'); P.r(2, 4, 12, 2, '#d6def0'); P.r(3, 7, 10, 4, '#141022'); P.r(4, 8, 3, 2, '#4ff0ff'); P.r(9, 8, 3, 2, '#4ff0ff');
-    P.r(7, 1, 2, 3, '#7a86ad'); P.r(6, 0, 4, 1, '#ff4d5a'); P.r(5, 12, 6, 1, '#56618a');
-  });
-  const t = (key: string) => tex.get(key).getSourceImage() as HTMLCanvasElement;
-  iconFromTexture('fregona', t('tool_fregona'), 0, 0, 32, 32);
-  iconFromTexture('superfregona', t('tool_superfregona'), 0, 0, 32, 32);
-  iconFromTexture('espuma', t('tool_espuma'), 0, 0, 28, 18);
-  iconFromTexture('aspiradora', t('tool_aspiradora'), 0, 0, 32, 20);
-  iconFromTexture('desinfectante', t('tool_desinfectante'), 0, 0, 22, 22);
-  iconFromTexture('crio', t('tool_crio'), 0, 0, 30, 18);
-  iconFromTexture('trampa', t('tool_trampa'), 0, 0, 20, 16);
-  iconFromTexture('robot', t('tool_robot'), 0, 0, 24, 20);
-  iconFromTexture('mop13', t('char_player'), 0, 0, 32, 18, 48);
-}
-
-export function refreshPlayerIcon(tex: Tex) {
-  const c = tex.get('char_player').getSourceImage() as HTMLCanvasElement;
-  iconFromTexture('mop13', c, 0, 0, 32, 18, 48);
-}
-
 // ───────────────────────────── ENTRADA ─────────────────────────────
 
 export function generateAllTextures(scene: Phaser.Scene, look: CharLook = playerLook()) {
@@ -548,7 +476,6 @@ export function generateAllTextures(scene: Phaser.Scene, look: CharLook = player
   genFixtures(tex);
   genDirt(tex);
   genFx(tex);
-  genIcons(tex);
 }
 
 /** Fotograma de personaje según dirección, modo y tiempo. */

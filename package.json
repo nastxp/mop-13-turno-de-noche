@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "MOP-13 — Turno de noche en el espacio. Simulador de conserje espacial en 3D y pixel art.",
+  "description": "MOP-13 — Turno de noche en el espacio. Simulador de conserje espacial en Cubierta 3D y primera persona.",
   "scripts": {
     "dev": "vite --port 5173",
     "build": "tsc --noEmit && vite build",

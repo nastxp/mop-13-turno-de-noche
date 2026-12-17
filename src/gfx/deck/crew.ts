@@ -2,11 +2,11 @@ import { cues, sleepingPlace, slipPose } from '../../core/posture';
 import { falling, rest, steadyHands } from './postures';
 import { HD } from '../sprites';
 import { creatureSize, drawCreature } from './fauna';
-import { suit, glove } from './suit';
+import { suit, glove, uniformTint } from './suit';
 import type { Pose } from './motion';
 import type { GameScene } from '../../scenes/GameScene';
 import type { Player } from '../../entities/Player';
-import { ARCHETYPES, playerLook, type ProfessionId } from '../../data/crew';
+import { ARCHETYPES, type ProfessionId } from '../../data/crew';
 import { CHAR_FRAMES } from '../characters';
 import { RESIDUES } from '../../data/residues';
 import { saves } from '../../systems/SaveManager';
@@ -14,7 +14,14 @@ import { Parts, rubber, steel, trim, dark, amber, cyan, red, quarter } from './p
 
 const hex = (s: string) => parseInt(s.slice(1), 16);
 
-function equipment(k: Parts, p: Player, t: number, pov: boolean, color: number, pose: Pose) {
+export function equipment(
+  k: Parts,
+  p: Pick<Player, 'tool' | 'toolState' | 'carrying' | 'using'>,
+  t: number,
+  pov: boolean,
+  color: number,
+  pose: Pose,
+) {
   const mop = p.tool === 'fregona' || p.tool === 'superfregona';
   const sw = Math.sin(pose.swing) * pose.use;
   const sway = Math.sin(pose.stride) * pose.weight;
@@ -145,6 +152,13 @@ export function buildCast(
   const t = k.animation.time;
   const eyeX = x,
     eyeZ = z;
+  const scanAge = 9 - w.scanLeft;
+  const scanning = scanAge < 3.5;
+  const radius = saves.data.settings.reduceFx ? 7 : Math.min(7, scanAge * 9);
+  if (scanning && radius < 7 && radius > 0.05) {
+    k.origin(w.scanX, 0.096, w.scanZ);
+    k.part('ring', 'light', cyan, 0, 0, 0, 2 * radius, 2 * radius, 0.065, quarter);
+  }
   for (const d of w.dirt.list) {
     const dx = d.x / 16,
       dz = d.y / 16;
@@ -191,6 +205,16 @@ export function buildCast(
           a,
         );
       }
+    if (scanning && !d.art && (dx - w.scanX) ** 2 + (dz - w.scanZ) ** 2 <= radius ** 2) {
+      const hue = d.electrified || residue.corrosive ? red : residue.solid ? amber : cyan;
+      const marker = 1.36 * Math.min(1, (3.5 - scanAge) * 3);
+      k.part('ring', 'light', hue, 0, 0.142, 0, marker, marker, 0.146, quarter);
+      k.part('plane', 'glow', hue, 0, 0.131, 0, marker, marker, 1, -quarter);
+      if (residue.solid) k.part('box', 'light', hue, 0, 0.31, 0, 0.066, 0.235, 0.066);
+      if (d.electrified || residue.corrosive) {
+        for (const side of [-1, 1]) k.part('box', 'light', red, 0, 0.24, 0, 0.54, 0.055, 0.069, 0, side * 0.8);
+      }
+    }
     if (d.electrified || residue.glow) k.halo(d.electrified ? cyan : col, 0, 0.082, 0, 1.31, 1.08);
   }
   k.origin();
@@ -263,7 +287,7 @@ export function buildCast(
       if (size < 0.01 || !k.inView(x, 0.42, z, size * 1.35)) continue;
       const yaw = animal ? cue[1] / 1000 : go.flipX ? -quarter : quarter;
       const pose = k.animation.pose(go, x, z, yaw, 23);
-      drawCreature(k, key, pose, size, animal ? cue[2] : 0);
+      drawCreature(k, key, pose, size, animal ? cue[2] : 0, w.shipStyle);
       k.origin();
     } else if (
       key === 'fx_trap' ||
@@ -304,7 +328,7 @@ export function buildCast(
     const local = p === w.player,
       fps = local && pov;
     const uniform = local ? saves.data.look.uniform : p.sprite.texture.key.split('_')[3];
-    const col = uniform === 'amarillo' ? 0xffb20d : hex(playerLook(uniform).top ?? '#ffb20d');
+    const col = uniformTint(uniform);
     const bed = sleepingPlace(p.sprite, w.map.props);
     const hat = local ? saves.data.look.hat : p.texKey.split('_')[4];
     if (bed) {

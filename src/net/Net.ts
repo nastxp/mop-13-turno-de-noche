@@ -4,9 +4,11 @@ export interface PeerLook { uniform: string; hat: HatStyle }
 export interface Peer { pid: number; name: string; look: PeerLook; host?: boolean }
 export interface RoomInfo { code: string; pid: number; host: boolean; peers: Peer[] }
 
-/** ¿Hay servidor multijugador? (el artifact no lo tiene: es una página estática) */
-export const MP_AVAILABLE = import.meta.env.MODE !== 'artifact';
+/** El cliente de PC comparte servidor con la web. El artefacto estático solo permite juego individual. */
+export const DESKTOP = import.meta.env.MODE === 'desktop';
+export const MP_AVAILABLE = import.meta.env.MODE !== 'artifact' && (!DESKTOP || !!window.mopDesktop);
 
+const publicRoot = () => DESKTOP ? window.mopDesktop!.server : location.href;
 const url = (p: string) => new URL(p, location.href);
 
 /**
@@ -47,8 +49,8 @@ export class NetSession {
 
   private connectWs(timeout: number): Promise<void> {
     return new Promise((resolve, reject) => {
-      const u = url('./mp');
-      u.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const u = new URL('./mp', publicRoot());
+      u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:';
       let done = false;
       let ws: WebSocket;
       try { ws = new WebSocket(u.href); } catch (e) { reject(e); return; }
@@ -193,7 +195,7 @@ export class NetSession {
 export const mp: { session: NetSession | null; voice: import('./Voice').VoiceChat | null } = { session: null, voice: null };
 
 export function shareLink(code: string) {
-  const u = new URL(location.href);
+  const u = new URL(publicRoot());
   u.search = `?sala=${code}`;
   u.hash = '';
   return u.href;

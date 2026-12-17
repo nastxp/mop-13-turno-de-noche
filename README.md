@@ -4,7 +4,7 @@
 
 **Trabajo Fin de Máster · Máster de Desarrollo con IA**
 
-MOP-13 es un simulador de conserje espacial con humor, gráficos 3D y pixel art, y multijugador cooperativo online. Eres el
+MOP-13 es un simulador de conserje espacial con humor, dos cámaras 3D, y multijugador cooperativo online. Eres el
 conserje del turno de noche de la nave **USC Desastre**: friegas, recoges, desatascas, capturas fauna alienígena y
 sobrevives a incendios, brechas y jefes mientras la tripulación lo ensucia todo. Se juega en el navegador, sin
 instalar nada, solo o con hasta 3 amigos más y chat de voz.
@@ -71,13 +71,23 @@ juego tiene sistemas reales: una simulación de necesidades para cada tripulante
 herramientas con carga y desgaste, progresión persistente y un multijugador cooperativo online con voz.
 Los modelos de la nave, los personajes y sus animaciones se generan por código. Las dos cámaras 3D usan un atlas local de texturas de metal y tejido en `src/gfx/deck/hull.webp`. La portada usa una ilustración independiente en WebP.
 
-Las capturas de la presentación original documentan la interfaz anterior.
+### Elige tu nave
 
-| Menú principal | Multijugador cooperativo (2 conserjes en la misma nave) |
+En la portada, pulsa **Nave** para inspeccionar la fauna, girar los modelos y embarcar. Las tres naves comparten las reglas de navegación. La arquitectura, la luz, los materiales y los enemigos varían según la nave.
+
+| Nave | Interior | Peligro al arriesgar la prima |
+|---|---|---|
+| Aurora | Observatorio blanco con pasarelas de vidrio y luz fría | Fuga de criaturas del laboratorio |
+| Fragua | Refinería con tuberías de cobre, costillas de acero y luces de sodio | Ratas en los conductos |
+| Nexo | Remolcador de rescate con bobinas, cables y reflejos verdes | Insectos devoracables |
+
+| Mi conserje → Vestuario | Nave → Nexo |
 |---|---|
-| ![Menú principal](docs/img/menu.jpg) | ![Dos conserjes en la misma partida](slides/composition/img/coop.jpg) |
-| **Mapa de la nave** | **Taquilla de mejoras** |
-| ![Mapa de la USC Desastre](slides/composition/img/map.jpg) | ![Taquilla de mejoras](slides/composition/img/shop.jpg) |
+| ![Prueba del uniforme en el vestuario 3D](docs/img/vestuario.webp) | ![Parásito de inducción en el visor de Nexo](docs/img/nexo.webp) |
+| **Radar en Cubierta 3D** | **Fragua en primera persona** |
+| ![Un residuo detectado en Nexo](docs/img/radar.webp) | ![Pasillo de cobre en Fragua](docs/img/fragua.webp) |
+
+[Cómo se diseñaron los retos de limpieza y qué probar en una partida](docs/DISENO-DE-TURNOS.md)
 
 ## 2. Funcionalidades principales
 
@@ -94,8 +104,8 @@ Las capturas de la presentación original documentan la interfaz anterior.
   - *Absurdos*: el capitán organiza una fiesta, una tormenta espacial, la IA de la nave declara una mancha obra de arte, los altavoces mienten…
 - **Fauna que contraataca**: glorps, Rasgadores, babosas, ratas, insectos y aspiradoras rebeldes.
 - **Indicadores de la nave**: limpieza, integridad, energía, oxígeno, moral y contagio.
-- **Cuatro vistas** disponibles desde la portada y en Opciones. La primera partida utiliza **Cubierta 3D**. También puedes elegir **POV**, **bloques isométricos** o **pixel art clásico**. Se respeta la selección manual de partidas anteriores.
-- Las dos cámaras 3D necesitan WebGL 2. Si el navegador no puede iniciarlo, el turno se abre en la vista clásica. La resolución interna se adapta al tiempo de dibujo. Reducir efectos limita la resolución y desactiva las sombras dinámicas y la oscilación del casco.
+- **Cubierta 3D y POV** se pueden elegir en la portada y en Opciones. Las preferencias de cámaras retiradas se migran a Cubierta 3D.
+- Ambas cámaras necesitan WebGL 2. Si el dispositivo no lo admite, se muestra un aviso y se puede volver al menú. La resolución interna se adapta al tiempo de dibujo. Reducir efectos limita la resolución y desactiva las sombras dinámicas y la oscilación del casco.
 - **Movimiento** con aceleración y frenada progresivas. La palanca táctil regula la velocidad y los pasos siguen la distancia recorrida. El giro del casco con flechas o palanca también tiene aceleración. El ratón mantiene el giro directo.
 - **Sonido** con pasos en seco y en mojado, puertas, ventilación y maquinaria. Usa auriculares para localizar las brechas y los incendios. El tema original *Último relevo* cambia de ritmo durante las emergencias y la fiesta del capitán.
 
@@ -114,22 +124,29 @@ Las capturas de la presentación original documentan la interfaz anterior.
 ### Modos de juego
 - **Historia**: un turno de prueba y 9 noches con misión propia. Tres terminan con un jefe: el Glorp del Baño 7,
   la Reina del Moho y el Rey Aspirador.
+- **Guardia diaria** de tres minutos, con una nave y una semilla comunes que cambian a las 00:00 UTC. El récord del día se guarda en el perfil local.
 - **Turno infinito**: aguantar todo lo posible y batir el récord.
 - **Limpieza zen**: sin emergencias graves.
 - **Modo caos**: todo a la vez.
 - **13 desafíos**: 4 con reglas especiales (*Sin agua*, *A oscuras*, *Turno exprés*, *Solo fregona*) y las 9 misiones de la historia sueltas.
 - **Semilla de nave**: con la misma semilla se genera la misma nave.
 
-### Progresión (se guarda en el navegador)
+### Prima de la cuadrilla
+
+Retira cuatro residuos sin dejar pasar más de 12 segundos entre uno y otro. Si esperas nueve segundos, cobras 12 CR. Si aceptas el riesgo, la nave sufre una incidencia y tendrás 45 segundos para retirar seis residuos más. El éxito vale 36 CR en total. Si se agota el tiempo pierdes solo esa prima. Hay hasta dos oportunidades por turno, salvo en Zen. Si queda poco tiempo, cobras la cantidad básica directamente.
+
+En cooperativo cuentan las limpiezas de todo el equipo. El anfitrión decide si arriesgar la prima. Cada jugador puede usar el radar de residuos cercanos cada nueve segundos.
+
+### Progresión (perfil local)
 - **Créditos y experiencia** al final de cada turno.
 - **Taquilla de mejoras**: 12 mejoras en 5 ramas (Limpieza, Tecnología, Supervivencia, Movilidad y Mantenimiento).
 - **Especialización** a partir del nivel 5: conserje sanitario, técnico de emergencias, cazador de plagas o especialista antigravedad.
-- **Vestuario**: 5 uniformes y 8 gorros que se desbloquean por nivel.
+- **Mi conserje → Vestuario** permite girar el modelo 3D, probar los uniformes y accesorios disponibles por nivel y guardar la combinación.
 - **24 logros** y un **archivo secreto** con notas escondidas bajo la suciedad, un calcetín misterioso, un inodoro profético…
 
 ### Multijugador cooperativo online
 - Hasta **4 conserjes** en la misma nave. El anfitrión crea una sala y comparte un **código de 5 letras** o un enlace `?sala=CÓDIGO`.
-- El anfitrión elige el modo (Historia, Infinito, Zen o Caos). Quien entra más tarde aparece directamente en la nave.
+- El anfitrión elige el modo (Historia, Guardia diaria, Infinito, Zen o Caos). Quien entra más tarde aparece directamente en la nave.
 - Si un conserje cae, Recursos Humanos envía un repuesto a los 10 s.
 - Al terminar, todos reciben el mismo informe y cada uno cobra en su propia partida guardada.
 - **Chat de voz** en la sala y en la pausa: micrófono abierto o pulsar para hablar (`V`), y voz por proximidad opcional.
@@ -142,11 +159,15 @@ Las capturas de la presentación original documentan la interfaz anterior.
 | Alternar Cubierta 3D y POV | `C` o menú de pausa |
 | Acercar y alejar en Cubierta 3D | Rueda del ratón |
 | Mirar en POV | Flechas o ratón tras hacer clic. `Esc` libera el cursor |
-| Usar herramienta | Clic o `Espacio`. En las vistas 2D, `Espacio` prioriza la interacción cercana |
+| Usar herramienta | Clic o `Espacio` |
+| Radar de residuos | `G`, derecha de la cruceta o pulsar el reloj |
+| Arriesgar la prima | `F`, botón B del mando o pulsar la oferta |
 | Cambiar herramienta | `Q` o `1`–`8` |
 | Interactuar (mantener) | `E` |
 | Tareas · mapa · pausa | `Tab` · `M` · `Esc` |
 | Silenciar / hablar (multijugador) | `V` |
+
+Con mando estándar, usa la cruceta para recorrer los menús, A para aceptar y B para volver. En **Cómo jugar** encontrarás los controles de cada cámara.
 
 En móvil puedes activar los controles táctiles desde *Opciones*. En POV, la palanca izquierda mueve al conserje, la derecha orienta el casco y **USAR** acciona la herramienta. El conserje limpia a la distancia propia de cada herramienta en el plano del suelo. Inclina la mirada para ver mejor el área de trabajo.
 
@@ -157,7 +178,7 @@ En móvil puedes activar los controles táctiles desde *Opciones*. En POV, la pa
 | Lenguaje | **TypeScript 5.8** | Modo `strict` |
 | Motor del juego | **Phaser 3.90** | Escenas, entrada, cámara y render en canvas/WebGL |
 | Build | **Vite 6** | Servidor de desarrollo y bundle de producción en `dist/` |
-| Gráficos | **Three.js r187** y Canvas | Modelado procedural, materiales e iluminación 3D en `src/gfx/deck/`. Pixel art y bloques isométricos en `src/gfx/` |
+| Gráficos | **Three.js r187** y Canvas | Modelado procedural, materiales e iluminación 3D en `src/gfx/deck/`. Visores interactivos de vestuario y fauna en `Showroom.ts` |
 | Sonido | **Web Audio API** | Mezcla estéreo en `src/systems/AudioManager.ts`, música y efectos en `src/systems/audio/` |
 | Interfaz | HTML + CSS | Menús y HUD en `src/ui/` con fuentes locales *Chakra Petch* y *Barlow* |
 | Tiempo real | **WebSocket (RFC 6455) propio** + sondeo HTTP largo | Salas del multijugador, sin librerías |
@@ -174,7 +195,7 @@ En móvil puedes activar los controles táctiles desde *Opciones*. En POV, la pa
 - `main.ts` inicia Phaser. `BootScene` prepara las texturas base y `GameScene` dirige la partida.
 - `DeckView` lee el mapa y las entidades de la simulación. Dibuja la escena 3D en un lienzo adicional y traduce las coordenadas del puntero. Los cuatro modos comparten colisiones, tareas y estado de red.
 - La partida se reparte en **sistemas** independientes (`src/systems/`): limpieza, emergencias, contaminación,
-  enfermedades, combate, jefes, iluminación, vista isométrica, misiones, evaluación, guardado, secretos, humor…
+  enfermedades, combate, jefes, iluminación, misiones, evaluación, guardado, secretos, humor…
   Se comunican mediante un bus de eventos (`src/core/EventBus.ts`).
 - Las **entidades** (`src/entities/`) son el conserje, la tripulación (con su simulación de necesidades) y las criaturas.
 - Los **datos** del juego (`src/data/`) están separados de la lógica: salas, herramientas, residuos, tripulación,
@@ -248,7 +269,7 @@ npm run build        # compila en dist/
 npm run preview      # sirve dist/ en http://localhost:4173
 ```
 
-`gfx-preview.html` permite examinar los gráficos clásicos durante el desarrollo. Las vistas 3D se prueban dentro del juego.
+El banco interno `gfx-preview.html` queda fuera de la compilación. Las dos cámaras, el vestuario y la selección de nave se prueban dentro del juego.
 
 ### Pruebas automáticas
 
@@ -257,7 +278,7 @@ npx playwright install chromium
 npm test
 ```
 
-También se puede indicar la ruta de un Chromium compatible mediante la variable de entorno `CHROMIUM_PATH`. El comando compila, levanta un servidor local temporal y comprueba la navegación, los datos de las misiones, el reloj, las cámaras, la limpieza, la respuesta de los controles, el audio estéreo, el guardado, el cooperativo, el descanso en cama, los resbalones y la embestida del Rasgador. Las pruebas 3D utilizan WebGL 2 con SwiftShader.
+También se puede indicar la ruta de un Chromium compatible mediante la variable de entorno `CHROMIUM_PATH`. El comando compila, levanta un servidor local temporal y comprueba la navegación, los datos de las misiones, el reloj, el vestuario, la flota, las cámaras, la guardia diaria, las primas, la limpieza, la respuesta de los controles, el audio estéreo, el guardado, el cooperativo, el descanso en cama, los resbalones y la embestida del Rasgador. Las pruebas 3D utilizan WebGL 2 con SwiftShader.
 
 ### Versión de producción en local
 
@@ -286,8 +307,8 @@ mop-13-turno-de-noche/
 │   ├── main.ts            ← crea el juego de Phaser y conecta el menú
 │   ├── scenes/            ← BootScene (genera las texturas) y GameScene (la partida)
 │   ├── entities/          ← conserje, tripulación y criaturas
-│   ├── systems/           ← limpieza, emergencias, combate, jefes, iluminación, vista isométrica, guardado…
-│   ├── gfx/               ← vistas clásicas y motor 3D de Cubierta y POV en deck/
+│   ├── systems/           ← limpieza, emergencias, combate, jefes, iluminación, guardado…
+│   ├── gfx/               ← recursos de simulación y motor 3D de Cubierta y POV en deck/
 │   ├── data/              ← salas, herramientas, residuos, tripulación, incidentes, misiones, mejoras y textos
 │   ├── net/               ← multijugador: conexión, sincronización y voz
 │   ├── ui/                ← interfaz HTML (menús, opciones, minimapa, controles táctiles) y estilos

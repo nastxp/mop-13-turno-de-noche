@@ -4,7 +4,7 @@ import { playerLook } from '../data/crew';
 import { saves } from '../systems/SaveManager';
 import { ui } from '../ui/UI';
 
-/** Genera todo el pixel art antes de mostrar la portada. */
+/** Prepara las texturas internas que identifican los objetos de la simulación. */
 export class BootScene extends Phaser.Scene {
   constructor() { super('Boot'); }
 
@@ -12,7 +12,6 @@ export class BootScene extends Phaser.Scene {
     const look = saves.data.look;
     generateAllTextures(this, playerLook(look.uniform, look.hat));
     this.registry.set('lookKey', JSON.stringify(look));
-    ui.refreshIcons();
     ui.showMenu();
     this.scene.stop();
     let frames = 0;

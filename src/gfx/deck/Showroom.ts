@@ -1,0 +1,179 @@
+import * as T from 'three';
+import type { HatStyle } from '../../data/crew';
+import { fleet, type ShipStyle } from '../../data/fleet';
+import { Parts, quarter } from './parts';
+import { Pose } from './motion';
+import { hangar } from './surfaces';
+import { equipment } from './crew';
+import { suit, uniformTint } from './suit';
+import { drawCreature } from './fauna';
+import { bulkhead } from './ship';
+import { Hunt } from '../../core/posture';
+
+export interface Exhibit {
+  ship: ShipStyle;
+  uniform?: string;
+  hat?: HatStyle;
+  specimen?: 'invasor' | 'rata' | 'glorp';
+}
+
+/** El vestuario y el catálogo usan la misma malla, los mismos materiales y el mismo equipo que la partida. */
+export function showroom(canvas: HTMLCanvasElement, model: Exhibit, reduced: boolean) {
+  const context = canvas.getContext('webgl2', { antialias: true, alpha: false });
+  if (!context) {
+    canvas.replaceWith(
+      Object.assign(document.createElement('p'), { textContent: 'Activa WebGL 2 para ver el modelo 3D.' }),
+    );
+    return () => {};
+  }
+  const renderer = new T.WebGLRenderer({ canvas, context, antialias: true });
+  const scene = new T.Scene();
+  const camera = new T.PerspectiveCamera(32, 1, 0.06, 16);
+  const kit = new Parts(scene);
+  const pose = new Pose(0, 0, 0);
+  const env = hangar();
+  scene.environment = env;
+  scene.background = new T.Color(0x07121b);
+  scene.fog = new T.Fog(0x07121b, 3.8, 7.3);
+  renderer.toneMapping = T.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  const key = new T.DirectionalLight(0xfff1de, 2.1);
+  key.position.set(-3, 4, 4);
+  const rim = new T.PointLight(0x89eaff, 7, 5);
+  rim.position.set(1.05, 1.76, -0.85);
+  const side = new T.PointLight(0xff863b, 3.8, 4);
+  side.position.set(-1.28, 1.3, -0.67);
+  scene.add(key, rim, side, new T.HemisphereLight(0xe4f6ff, 0x597698, 0.74));
+  const controller = new AbortController();
+  const options = { signal: controller.signal };
+  let yaw = -0.52;
+  let drag: number | null = null;
+  let dirty = true;
+  canvas.addEventListener(
+    'pointerdown',
+    (e) => {
+      canvas.setPointerCapture(e.pointerId);
+      drag = e.clientX;
+    },
+    options,
+  );
+  canvas.addEventListener(
+    'pointermove',
+    (e) => {
+      if (drag === null) return;
+      yaw += (e.clientX - drag) * 0.017;
+      drag = e.clientX;
+      dirty = true;
+    },
+    options,
+  );
+  canvas.addEventListener(
+    'lostpointercapture',
+    () => {
+      drag = null;
+    },
+    options,
+  );
+  const parent = canvas.closest('.card')!;
+  parent.querySelectorAll<HTMLElement>('[data-rotate]').forEach((button) =>
+    button.addEventListener(
+      'click',
+      () => {
+        yaw += (Number(button.dataset.rotate) * Math.PI) / 4;
+        dirty = true;
+      },
+      options,
+    ),
+  );
+  parent.addEventListener(
+    'click',
+    () => {
+      dirty = true;
+    },
+    options,
+  );
+  const observer = new ResizeObserver(() => {
+    dirty = true;
+  });
+  observer.observe(canvas);
+  let frame = 0,
+    last = 0;
+  function paint(now: number) {
+    frame = requestAnimationFrame(paint);
+    if (document.hidden || context!.isContextLost()) return;
+    if (kit.refresh()) dirty = true;
+    if (!dirty && (reduced || now - last < 1000 / 30)) return;
+    dirty = false;
+    const dt = reduced ? 0 : Math.min(0.05, (now - last) / 1000);
+    last = now;
+    const w = canvas.clientWidth,
+      h = canvas.clientHeight;
+    if (!w || !h) return;
+    if (
+      canvas.width !== Math.floor(w * renderer.getPixelRatio()) ||
+      canvas.height !== Math.floor(h * renderer.getPixelRatio())
+    )
+      renderer.setSize(w, h, false);
+    const hull = fleet[model.ship];
+    const creature = model.specimen;
+    rim.color.setHex(hull.lamp);
+    side.color.setHex(hull.spill);
+    camera.aspect = w / h;
+    const look = creature ? 0.67 : 0.8;
+    camera.position.set(
+      0,
+      creature ? 1.26 : 1.04,
+      Math.max(creature ? 3.32 : 3.61, (creature ? 3.34 : 2.22) / camera.aspect),
+    );
+    camera.lookAt(0, look, 0);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    kit.animation.tick(dt);
+    const t = kit.animation.time;
+    kit.begin(camera, []);
+    for (let i = -3; i <= 3; i++) {
+      bulkhead(kit, model.ship, i, -2.16, false, Math.abs(i) === 1, true, true);
+      for (let z = -1; z <= 3; z++) kit.part('plane', 'deck', hull.deck, i, -0.102, z, 1, 1, 1, -quarter);
+    }
+    kit.part('drum', 'alloy', 0x1e2d38, 0, -0.071, 0, 1.94, 0.127, 1.94);
+    kit.part('drum', 'paint', 0x344555, 0, -0.019, 0, 1.79, 0.037, 1.79);
+    kit.part('seal', 'light', hull.lamp, 0, -0.008, 0, 1.91, 1.91, 0.083, quarter);
+    kit.shade(0, 0, 1.33, 1.28);
+    pose.yaw = yaw + (drag === null ? Math.sin(t * 0.61) * 0.12 : 0);
+    if (creature) {
+      drawCreature(
+        kit,
+        creature,
+        pose,
+        creature === 'invasor' ? 1 : 1.38,
+        Math.sin(t * 1.9) > 0.12 ? Hunt.Threat : 0,
+        model.ship,
+      );
+    } else {
+      const color = uniformTint(model.uniform!);
+      kit.origin(0, 0, 0, pose.yaw);
+      suit(kit, pose, color, model.hat!);
+      equipment(
+        kit,
+        { tool: 'fregona', using: false, toolState: { charge: 0, cap: 1, dur: 1, broken: false }, carrying: null },
+        t,
+        false,
+        color,
+        pose,
+      );
+    }
+    kit.finish();
+    renderer.render(scene, camera);
+  }
+  frame = requestAnimationFrame(paint);
+  return () => {
+    cancelAnimationFrame(frame);
+    observer.disconnect();
+    controller.abort();
+    kit.dispose();
+    env.dispose();
+    renderer.dispose();
+    renderer.forceContextLoss();
+  };
+}
