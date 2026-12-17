@@ -4,6 +4,8 @@
 
 **Trabajo Fin de Máster · Máster de Desarrollo con IA**
 
+La [guía de Windows y Steam](desktop/README.md) explica cómo generar la beta portátil, ensayar el empaquetado sin App ID y preparar una compilación para pruebas privadas. Incluye la [ficha de tienda](desktop/FICHA.md) y el [plan de validación](desktop/VALIDACION.md).
+
 MOP-13 es un simulador de conserje espacial con humor, dos cámaras 3D, y multijugador cooperativo online. Eres el
 conserje del turno de noche de la nave **USC Desastre**: friegas, recoges, desatascas, capturas fauna alienígena y
 sobrevives a incendios, brechas y jefes mientras la tripulación lo ensucia todo. Se juega en el navegador, sin

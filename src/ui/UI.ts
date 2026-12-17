@@ -9,7 +9,7 @@ import { WorldLabels } from './Labels';
 import { Minimap } from './Minimap';
 import { bindGamepad } from './GamepadControls';
 import { TouchControls } from './Touch';
-import { mp, MP_AVAILABLE, shareLink, DESKTOP } from '../net/Net';
+import { mp, MP_AVAILABLE, shareLink, DESKTOP, steam, activity } from '../net/Net';
 import { VoiceChat } from '../net/Voice';
 import { esc, fmtTime } from '../core/util';
 import { TOOLS, TOOL_ORDER } from '../data/tools';
@@ -269,6 +269,7 @@ export class UI {
   }
 
   showHud(on: boolean) {
+    if (on && this.scene) activity(this.scene.netRole!=='solo' ? 'coop' : this.scene.cfg.mode==='diaria' ? 'daily' : 'solo');
     this.hud.classList.toggle('hidden', !on);
     this.touch?.setVisible(on && !this.modal);
   }
@@ -593,6 +594,7 @@ export class UI {
   private seed = '';
 
   showMenu() {
+    activity('menu');
     this.showHud(false);
     this.open('menu', titleScreen(this.nextNightName(), this.seed), false);
     const camera = this.overlay.querySelector<HTMLSelectElement>('[data-k="camera"]')!;
@@ -614,6 +616,7 @@ export class UI {
   }
 
   private showModes() {
+    activity('menu');
     const d = saves.data;
     const daily = dailyShift();
     this.open('help', `<div class="card sub-menu"><h2>MÁS MODOS</h2>
@@ -640,6 +643,7 @@ export class UI {
 
   /** Usa las mismas piezas y reglas del turno. No modifica la nave, los créditos ni el guardado. */
   private showWorkshop(done = new Set<RepairKind>(), last?: RepairKind) {
+    activity('workshop');
     const stations: [RepairKind, string, string][] = [
       ['drain', 'Inodoro', 'Ajustar la presión'],
       ['circuit', 'Cortocircuito', 'Restablecer la corriente'],
@@ -714,6 +718,7 @@ export class UI {
       this.on('[data-act="back"]', () => this.showMenu());
       return;
     }
+    if (steam) { this.showSteamRoom(error); return; }
     const name = this.mpName() || `MOP-${Math.floor(10 + Math.random() * 89)}`;
     this.open('mp', `<div class="card mp"><h2>MULTIJUGADOR COOPERATIVO</h2>
       <p style="color:var(--muted)">Hasta 4 conserjes en la misma nave. El anfitrión crea la sala y comparte el código; la tripulación, los bichos y las emergencias son los mismos para todos.</p>
@@ -747,19 +752,44 @@ export class UI {
     if (code.length === 5) $('code').focus();
   }
 
+  private showSteamRoom(error: string) {
+    activity('menu');
+    const invited = steam!.invited();
+    this.open('mp', `<div class="card mp"><h2>CUADRILLA DE STEAM</h2>
+      <p>Hasta cuatro conserjes en una sala privada. Solo se puede entrar por invitación.</p>
+      <div class="mp-row"><label for="crew-name">Tu nombre</label><input id="crew-name" data-k="name" maxlength="16" value="MOP-${Math.floor(10+Math.random()*90)}"></div>
+      <div class="mp-cols"><div class="mp-box"><h3>ANFITRIÓN</h3><p>Elige la nave y reúne a tus amigos.</p>
+        <button class="primary" data-act="create">Crear sala privada</button></div>
+        <div class="mp-box"><h3>INVITADO</h3><p>Acepta la invitación en Steam y confirma aquí.</p>
+          <button data-act="join" ${invited ? '' : 'disabled'}>${invited ? 'Aceptar invitación' : 'Sin invitaciones'}</button>
+        </div></div><div class="mp-status ${error ? 'err' : ''}" role="status">${esc(error)}</div>
+        <div class="row-btns"><button data-act="back">Volver</button></div></div>`);
+    this.on('[data-act=back]',()=>this.showMenu());
+    this.on('[data-act=create], [data-act=join]',async el=>{
+      const name = this.overlay.querySelector<HTMLInputElement>('[data-k=name]')!.value.trim() || 'Conserje';
+      this.overlay.querySelectorAll('button').forEach(b=>b.disabled=true);
+      this.overlay.querySelector('.mp-status')!.textContent='Conectando a Steam…';
+      try {
+        if (el.dataset.act==='create') await this.handlers.mpCreate(name);
+        else await this.handlers.mpJoin('STEAM',name);
+      } catch(e) { this.showSteamRoom((e as Error).message); }
+    });
+  }
+
   /** Sala de espera: código grande, enlace y lista de conserjes. */
   showLobby() {
     const s = mp.session;
     if (!s?.code) { this.showMultiplayer(); return; }
     const host = s.isHost;
     const peers = [...s.peers.values()].sort((a, b) => a.pid - b.pid);
-    const link = shareLink(s.code);
+    activity('lobby');
+    const link = steam ? '' : shareLink(s.code);
     this.open('lobby', `<div class="card mp lobby"><h2>SALA DE CONSERJES</h2>
-      <div class="mp-codebig" title="Código de la sala">${esc(s.code)}</div>
-      <div class="mp-link"><input data-k="link" readonly value="${esc(link)}"><button data-act="copy">Copiar enlace</button></div>
+      ${steam ? `<p>Sala privada · Steam</p>${host ? '<button data-act="invite">Invitar amigos</button>' : ''}` : `<div class="mp-codebig" title="Código de la sala">${esc(s.code)}</div>
+      <div class="mp-link"><input data-k="link" readonly value="${esc(link)}"><button data-act="copy">Copiar enlace</button></div>`}
       <h3>CONSERJES (${peers.length}/4)</h3>
       <ul class="mp-peers">${peers.map((p) => `<li data-pid="${p.pid}" class="${mp.voice?.speaking(p.pid) ? 'talk' : ''}"><i style="background:${esc(UNIFORM_COLORS[p.look?.uniform]?.top ?? '#ffcf33')}"></i>${esc(p.name)}${p.host ? ' <b>ANFITRIÓN</b>' : ''}${p.pid === s.pid ? ' <small>(tú)</small>' : ''}<span class="vstate">${this.peerVoiceTag(p.pid)}</span></li>`).join('')}</ul>
-      <div class="voice-box" data-voice>${this.voiceInner()}</div>
+      ${steam ? '<p>Para hablar, utiliza el chat de voz de Steam.</p>' : `<div class="voice-box" data-voice>${this.voiceInner()}</div>`}
       ${host
         ? `<h3>MODO</h3><div class="mp-modes">
             <button class="primary" data-mode="historia">Historia · Noche ${saves.data.night}</button>
@@ -767,6 +797,7 @@ export class UI {
             <p style="color:var(--muted)">Puedes empezar solo: quien se una después entrará directamente en la nave.</p>`
         : '<p class="mp-wait">Esperando a que el anfitrión empiece el turno…</p>'}
       <div class="row-btns"><button data-act="leave">Salir de la sala</button><button data-act="menu">Menú</button></div></div>`);
+    this.on('[data-act=invite]',()=>steam?.send({t:'invite'}));
     this.on('[data-act="copy"]', () => {
       const inp = this.overlay.querySelector<HTMLInputElement>('[data-k="link"]')!;
       const done = () => this.toast('Enlace copiado. Pásaselo a tu tripulación.', 'task');
@@ -1052,8 +1083,10 @@ private clearPreview?: () => void;
   showBadges() {
     const got = new Set(saves.data.achievements);
     this.open('help', `<div class="card"><h2>LOGROS</h2>
+      ${steam ? '<button data-act="steam-badges">Ver logros en Steam</button>' : ''}
       ${Object.entries(ACHIEVEMENTS).map(([id, a]) => `<p style="opacity:${got.has(id) ? 1 : 0.45}">${got.has(id) ? '🏆' : '·'} <b>${esc(a.name)}</b> — ${esc(a.desc)}</p>`).join('')}
       <div class="row-btns"><button class="primary" data-act="back">Volver</button></div></div>`);
+    this.on('[data-act=steam-badges]',()=>steam?.send({t:'achievements'}));
     this.on('[data-act="back"]', () => this.showProfile());
   }
 
@@ -1244,6 +1277,7 @@ private clearPreview?: () => void;
   }
 
   showEvaluation(r: Report, levelUps: number, onNext: () => void, onRetry: () => void, onMenu: () => void, opts: { guest?: boolean } = {}) {
+    activity('report');
     this.showHud(false);
     const ledger = r.ledger.map((l) => `<tr><td>${esc(l.label)}</td><td class="${l.amount >= 0 ? 'good' : 'bad'}">${l.amount >= 0 ? '+' : ''}${l.amount}</td></tr>`).join('');
     const modeName: Record<string, string> = { historia: `Noche ${r.night}`, infinito: 'Turno infinito', zen: 'Limpieza zen', caos: 'Modo caos', desafio: 'Desafío', diaria: 'Guardia diaria' };

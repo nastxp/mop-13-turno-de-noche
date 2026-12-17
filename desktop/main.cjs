@@ -39,11 +39,31 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
-let win;
+const { steamRoom, lobbyArg } = require('./steam.cjs');
+let win, steam, binding;
 async function start() {
-  const profile = openProfile(app.getPath('appData'), runtime);
+  const api = binding?.init();
+  const profile = openProfile(app.getPath('appData'), runtime, () => api);
+  if (api) {
+    steam = steamRoom(api, binding.SteamCallback, (message) => {
+      if (win && !win.isDestroyed() && win.webContents.getURL() === entry)
+        win.webContents.send('steam:message', message);
+    });
+    steam.remember(lobbyArg(process.argv));
+    const pump = setInterval(steam.tick, 16);
+    app.once('before-quit', () => {
+      clearInterval(pump);
+      steam.close();
+    });
+  }
   const ownWindow = (contents) => contents === win?.webContents && !!contents && contents.getURL() === entry;
   const trusted = (event) => ownWindow(event.sender) && event.senderFrame === event.sender.mainFrame;
+  ipcMain.on('steam:message', (event, msg) => {
+    if (trusted(event)) steam?.handle(msg);
+  });
+  ipcMain.on('steam:invited', (event) => {
+    event.returnValue = trusted(event) && !!steam?.hasInvitation();
+  });
   ipcMain.on('profile:load', (event) => {
     event.returnValue = trusted(event) ? { server: runtime.server, ...profile.load() } : null;
   });
@@ -102,6 +122,7 @@ async function start() {
   );
   win = new BrowserWindow({
     title: 'MOP-13 · Turno de noche',
+    icon: join(__dirname, 'icon.png'),
     width: 1440,
     height: 900,
     minWidth: 854,
@@ -129,9 +150,26 @@ async function start() {
   win.once('ready-to-show', () => win.show());
   await win.loadURL(entry);
 }
-if (!app.requestSingleInstanceLock()) app.quit();
-else {
-  app.on('second-instance', () => {
+function launch() {
+  if (runtime.staging) throw Error('Ensayo sin identificadores de Steamworks. Utiliza la beta portátil.');
+  if (runtime.appId !== null) {
+    if (
+      !Number.isSafeInteger(runtime.appId) ||
+      runtime.appId <= 0 ||
+      runtime.appId > 0xffffffff ||
+      runtime.appId === 480
+    )
+      throw Error('App ID de MOP-13 inválido.');
+    binding = require('steamworks.js');
+    if (binding.restartAppIfNecessary(runtime.appId)) {
+      app.quit();
+      return;
+    }
+    binding.electronEnableSteamOverlay(true);
+  }
+  app.setAppUserModelId?.('MOP13.TurnoDeNoche');
+  app.on('second-instance', (_e, argv) => {
+    steam?.remember(lobbyArg(argv));
     if (!win || win.isDestroyed()) return;
     if (win.isMinimized()) win.restore();
     win.focus();
@@ -148,3 +186,11 @@ else {
       app.quit();
     });
 }
+if (!app.requestSingleInstanceLock()) app.quit();
+else
+  try {
+    launch();
+  } catch (e) {
+    dialog.showErrorBox('MOP-13', 'Inicia el juego desde Steam y comprueba la instalación.\n' + e.message);
+    app.quit();
+  }

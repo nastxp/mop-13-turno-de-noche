@@ -1,7 +1,7 @@
 {
   "name": "mop-13",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.3.0",
   "type": "module",
   "description": "MOP-13 — Turno de noche en el espacio. Simulador de conserje espacial en Cubierta 3D y primera persona.",
   "scripts": {
@@ -10,9 +10,12 @@
     "build:desktop": "tsc --noEmit && vite build --mode desktop --outDir dist-desktop/game && node scripts/prepare-desktop.mjs",
     "package:win": "npm run build:desktop && node scripts/pc-build.mjs windows",
     "package:steam": "npm run build:desktop && node scripts/pc-build.mjs steam",
+    "steam:stage": "npm run build:desktop && node scripts/pc-build.mjs stage",
+    "steam:store": "node scripts/steam-store.mjs",
+    "steam:check": "node scripts/steam-check.mjs",
     "steam:kit": "npm run build:desktop && node scripts/pc-build.mjs kit",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build && node --test tests/game.test.mjs tests/world.test.mjs tests/desktop.test.mjs",
+    "test": "npm run build && node --test tests/game.test.mjs tests/world.test.mjs tests/desktop.test.mjs tests/steam.test.mjs",
     "preview": "vite preview --port 4173",
     "deploy:prepare": "npm run build && node scripts/prepare-deploy.mjs",
     "start": "node deploy/server.js"
@@ -24,8 +27,10 @@
     "three": "0.187.0"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "2.6.2",
     "@types/three": "0.187.0",
     "playwright": "1.66.0",
+    "resedit": "3.1.1",
     "typescript": "5.8.3",
     "vite": "6.3.5"
   }

@@ -1,5 +1,5 @@
 MOP-13 · TURNO DE NOCHE
-Windows x64 · Beta 2
+Windows x64 · Beta 3
 
 1. Extrae la carpeta completa. Abre MOP-13.exe en esa carpeta.
 2. En Nave, elige Aurora, Fragua o Nexo. Arrastra el modelo para inspeccionarlo.
@@ -36,8 +36,8 @@ Entrará una plaga y tendrás 45 segundos para retirar 6 residuos más por 36 CR
 
 El modo individual utiliza los recursos del equipo. Las dos cámaras requieren
 WebGL 2 y aceleración gráfica. Para mejorar el rendimiento activa Reducir efectos.
-El cooperativo usa el servidor web de MOP-13, requiere conexión y admite hasta
-cuatro conserjes por sala. La voz es opcional. Para jugar sin micrófono, cancela
+El cooperativo de esta beta necesita el servidor web de MOP-13. Admite hasta
+cuatro conserjes por sala cuando el servidor esté operativo. Para jugar sin voz, cancela
 la solicitud de permiso. El anfitrión elige la nave y decide si arriesgar la prima.
 
 El perfil se guarda en %APPDATA%\MOP-13\Profiles\local.
