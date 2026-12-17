@@ -54,7 +54,7 @@ export class TouchControls {
       b.addEventListener('pointercancel', off);
       b.addEventListener('lostpointercapture', off);
     };
-    hold('[data-t="e"]', (v) => { const t = this.scene()?.touch; if (t) t.interact = v; });
+    hold('[data-t="e"]', (v) => { const t = this.scene()?.touch; if (t) t.interact = v; if (v) this.scene()?.tapInteract(); });
     hold('[data-t="use"]', (v) => { const t = this.scene()?.touch; if (t) t.use = v; });
     hold('[data-t="run"]', (v) => { const t = this.scene()?.touch; if (t) t.run = v; });
     const tap = (sel: string, fn: () => void) => this.el.querySelector<HTMLElement>(sel)!.addEventListener('pointerdown', (e) => { e.preventDefault(); fn(); });

@@ -132,6 +132,22 @@ En la portada, pulsa **Nave** para inspeccionar la fauna, girar los modelos y em
 - **13 desafíos**: 4 con reglas especiales (*Sin agua*, *A oscuras*, *Turno exprés*, *Solo fregona*) y las 9 misiones de la historia sueltas.
 - **Semilla de nave**: con la misma semilla se genera la misma nave.
 
+### Paneles de mantenimiento
+
+En **Más modos → Taller de prácticas** puedes probar las cinco intervenciones, repetirlas y ver cuántas has resuelto en la sesión. No hay reloj ni se modifica tu progreso.
+
+Acércate a una avería y pulsa **E** (teclado o pantalla táctil) o **A** (mando). Elige una pieza con el ratón, un toque, su número o el mando. **Activar guía** indica el siguiente movimiento. Puedes cancelar con **Esc** o **B**. El turno continúa y el arnés te sujeta mientras trabajas, incluso sin gravedad.
+
+| Avería | Qué hay que hacer |
+| --- | --- |
+| Inodoro | Bombea tres bares o purga dos hasta la presión marcada y descarga. |
+| Cortocircuito o generador | Gira los contactos hasta que la corriente llegue de IN a OUT y alimente todas las piezas. |
+| Fuga | Alinea los tres volantes hacia arriba. Cada giro también mueve el volante contiguo a la derecha. |
+| Brecha | Aprieta los pernos por parejas opuestas siguiendo la luz del parche. |
+| Reactor | Combina los módulos para sumar la potencia indicada en MW. |
+
+El kit de reparación y la especialidad de emergencias reducen los pasos. En cooperativo, el anfitrión valida cada movimiento. Si otro conserje o un técnico resuelve la misma avería, el panel se retira sin duplicar la recompensa.
+
 ### Prima de la cuadrilla
 
 Retira cuatro residuos sin dejar pasar más de 12 segundos entre uno y otro. Si esperas nueve segundos, cobras 12 CR. Si aceptas el riesgo, la nave sufre una incidencia y tendrás 45 segundos para retirar seis residuos más. El éxito vale 36 CR en total. Si se agota el tiempo pierdes solo esa prima. Hay hasta dos oportunidades por turno, salvo en Zen. Si queda poco tiempo, cobras la cantidad básica directamente.
@@ -164,7 +180,7 @@ En cooperativo cuentan las limpiezas de todo el equipo. El anfitrión decide si 
 | Radar de residuos | `G`, derecha de la cruceta o pulsar el reloj |
 | Arriesgar la prima | `F`, botón B del mando o pulsar la oferta |
 | Cambiar herramienta | `Q` o `1`–`8` |
-| Interactuar (mantener) | `E` |
+| Abrir una reparación (pulsar) o interactuar con otros objetos (mantener) | `E` |
 | Tareas · mapa · pausa | `Tab` · `M` · `Esc` |
 | Silenciar / hablar (multijugador) | `V` |
 

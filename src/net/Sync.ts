@@ -202,7 +202,13 @@ export class HostSync {
         this.sendFull(from);
         break;
       }
-      case 'in': if (p) { p.net = d as NetPlayerState; p.netAt = performance.now(); } break;
+      case 'in':
+        if (p) {
+          if (d.e && !p.net?.e) w.interactions.get(p)?.tap();
+          p.net = d as NetPlayerState;
+          p.netAt = performance.now();
+        }
+        break;
       case 'act': if (p) this.onAct(p, d); break;
     }
   }
@@ -210,6 +216,7 @@ export class HostSync {
   private onAct(p: Player, d: any) {
     const w = this.w;
     switch (d.a) {
+      case 'repair': w.interactions.get(p)?.work(d.ticket, d.revision, d.index); break;
       case 'slip': p.slipConsequences(); break;
       case 'place': {
         const tool = d.tool === 'robot' ? 'robot' : 'trampa';
@@ -346,7 +353,7 @@ export class HostSync {
     const rs = w.respawnLeft(p);
     return {
       k: 'me', hp: r1(p.hp), mh: p.maxHp, o2: r1(p.o2), tl, av: p.available, car: p.carrying, cn: p.body?.name ?? null,
-      pr: it?.prompt ?? null, inv: r2(Math.max(0, p.invertT)), dead: p.dead ? 1 : 0, rs: rs > 0 ? Math.ceil(rs) : 0,
+      job: it?.job ?? null, pr: it?.prompt ?? null, inv: r2(Math.max(0, p.invertT)), dead: p.dead ? 1 : 0, rs: rs > 0 ? Math.ceil(rs) : 0,
       tp: p.netTp, sup: p.hasSuper ? 1 : 0,
     };
   }
@@ -409,6 +416,7 @@ export class ClientSync {
   private names = new Map<number, string>();
   private sprays: { key: string; x: number; y: number; tx: number; ty: number; until: number }[] = [];
   private inT = 0;
+  private pendingTap = false;
   private tpSeq = -1;
   private threat = new Set<RoomId>();
 
@@ -432,6 +440,7 @@ export class ClientSync {
       case 'full': this.applySnap(d, true); break;
       case 'me': this.applyMe(d); break;
       case 'end': this.onEnd(d.report); break;
+      case 'repairEnd': ui.syncRepair(null, d.reason); break;
       case 'ui': if (d.a === 'ship' && !ui.modal) ui.showShipPanel(); break;
     }
   }
@@ -625,6 +634,7 @@ export class ClientSync {
     if (m.inv > p.invertT) p.invertT = m.inv;
     p.hasSuper = !!m.sup;
     this.prompt = m.pr ?? null;
+    ui.syncRepair(m.job ?? null);
     this.respawnIn = m.rs ?? 0;
     if (m.dead && !p.dead) { p.dead = true; p.fallT = 99; p.sprite.setAngle(90); p.using = false; }
     if (m.tp && m.tp.seq !== this.tpSeq) {
@@ -693,10 +703,12 @@ export class ClientSync {
     for (const s of this.sprays) w.cleaning.visualNpcSpray(s.key, s.x, s.y, s.tx, s.ty, dt);
     if (this.prompt && w.started && !w.player.dead) ui.labels.prompt(this.prompt.x, this.prompt.y, this.prompt.label, this.prompt.progress);
     else ui.labels.hide('prompt');
+    this.pendingTap ||= interact;
     this.inT -= dt;
     if (this.inT <= 0 && w.started) {
       this.inT = 0.05;
-      this.s.sendUp({ k: 'in', ...w.player.netState(), e: interact ? 1 : 0 });
+      this.s.sendUp({ k: 'in', ...w.player.netState(), e: this.pendingTap ? 1 : 0 });
+      this.pendingTap = false;
     }
   }
 
@@ -704,6 +716,7 @@ export class ClientSync {
 
   /** entrada neutra (ventana sin foco): el anfitrión deja de ver a este conserje fregando o andando */
   sendIdle() {
+    this.pendingTap = false;
     if (!this.w.started) return;
     this.s.sendUp({ k: 'in', ...this.w.player.netState(), u: 0, e: 0, m: 0 });
   }
