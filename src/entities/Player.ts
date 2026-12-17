@@ -102,6 +102,7 @@ export class Player extends Actor {
     super(w, opts.texKey ?? 'char_player', x, y);
     this.kind = opts.kind ?? 'local';
     this.netPid = opts.pid ?? 0;
+    this.floatPh = 2.4 * this.netPid + 1.21;
     if (opts.name) this.name = opts.name;
     this.label = this.name;
     const u = opts.upg ?? w.upg;
@@ -233,7 +234,7 @@ export class Player extends Actor {
     // si su pantalla deja de enviar (pestaña oculta, conexión lenta), el conserje se queda quieto y sin usar nada
     if (s && performance.now() - this.netAt > 1500) { s.u = 0; s.e = 0; s.m = 0; }
     this.sayCd -= dt; this.emoteCd -= dt; this.shockCd -= dt; this.iframeT -= dt; this.invertT -= dt;
-    if (this.dead) { this.updateSprite(dt); this.updateTool(); this.reticle.setVisible(false); return; }
+    if (this.dead) { if (w.ship.zeroG) this.drift(dt); this.updateSprite(dt); this.updateTool(); this.reticle.setVisible(false); return; }
     if (s) {
       this.x = s.x; this.y = s.y; this.vx = s.vx; this.vy = s.vy;
       this.facing = FACINGS[s.f] ?? 'down';
@@ -282,7 +283,7 @@ export class Player extends Actor {
 
   private lastFallSample = -1;
   private readFall(s: NetPlayerState, dt: number) {
-    if (!s.dn) { this.fallT = 0; this.lastFallSample = -1; return; }
+    if (!s.dn || this.w.ship.zeroG) { this.fallT = 0; this.lastFallSample = -1; return; }
     const sample = Number.isFinite(s.slip?.[0]) ? s.slip![0] : 450;
     if (sample !== this.lastFallSample) {
       this.lastFallSample = sample;
@@ -325,7 +326,7 @@ export class Player extends Actor {
       this.updateSprite(dt);
       return;
     }
-    if (this.dead) { this.updateSprite(dt); return; }
+    if (this.dead) { if (this.w.ship.zeroG) this.drift(dt); this.updateSprite(dt); return; }
     const w = this.w;
     const k = w.keys;
     this.sayCd -= dt;
@@ -364,6 +365,7 @@ export class Player extends Actor {
 
     const surf = w.dirt.surfaceAt(this.x, this.y);
     const zeroG = w.ship.zeroG;
+    if (zeroG) { this.fallT = 0; this.restId = undefined; }
 
     if (this.fallT > 0) {
       this.slide(dt);
@@ -479,7 +481,8 @@ export class Player extends Actor {
 
   private afterMove(dt: number, surf: ReturnType<GameScene['dirt']['surfaceAt']>) {
     const w = this.w;
-    if (surf.tracks) this.trackT = 3;
+    if (w.ship.zeroG) this.trackT = this.trackDist = 0;
+    else if (surf.tracks) this.trackT = 3;
     if (this.trackT > 0 && this.moving) {
       this.trackT -= dt;
       this.trackDist += Math.hypot(this.vx, this.vy) * dt;
@@ -514,7 +517,7 @@ export class Player extends Actor {
 
   private updateTool() {
     const ts = this.toolSprite;
-    if (this.restId !== undefined && !this.moving && !this.using && !this.isDown && !this.dead) {
+    if (!this.w.ship.zeroG && this.restId !== undefined && !this.moving && !this.using && !this.isDown && !this.dead) {
       const bed = this.w.map.props.find(p => p.id === this.restId);
       if (bed) {
         this.restOn(bed);

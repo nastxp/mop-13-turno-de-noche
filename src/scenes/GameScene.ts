@@ -1,8 +1,9 @@
+import { looseStep } from '../core/gravity';
 import Phaser from 'phaser';
 import { DEPTH, sortDepth, TILE, WORLD_H, WORLD_W, shiftTime, DEBUG } from '../config';
 import { bus } from '../core/EventBus';
 import { Rng, seedFromString, randomSeedString } from '../core/Rng';
-import { fmtTime, tpl } from '../core/util';
+import { fmtTime, norm, tpl } from '../core/util';
 import { CLORO } from '../data/lines';
 import { ROOM_NAMES, PROP_DEFS } from '../data/rooms';
 import { RESIDUES, type ResidueId } from '../data/residues';
@@ -835,6 +836,7 @@ export class GameScene extends Phaser.Scene {
     for (const b of this.bots) {
       b.t += dt;
       if (b.broken) {
+        if (looseStep(this, b, b.sprite, dt, 0, 0, 0, b)) b.sprite.setPosition(b.x, b.y).setDepth(sortDepth(b.y));
         if (Math.random() < dt * 2) this.fx.sparks(b.x, b.y - 4, 2);
         continue;
       }
@@ -851,12 +853,16 @@ export class GameScene extends Phaser.Scene {
         b.target = best;
       }
       const d = b.target;
+      const aim = d && this.ship.zeroG ? norm(d.x - b.x, d.y - b.y) : null;
+      const drifting = looseStep(this, b, b.sprite, dt, (aim?.x ?? 0) * 24, (aim?.y ?? 0) * 24, aim ? 1.4 : 0, b);
       if (d) {
         const dx = d.x - b.x, dy = d.y - b.y, dist = Math.hypot(dx, dy);
         if (dist > 3) {
-          const sp = 34;
-          b.vx = (dx / dist) * sp; b.vy = (dy / dist) * sp;
-          b.x += b.vx * dt; b.y += b.vy * dt;
+          if (!drifting) {
+            const sp = 34;
+            b.vx = (dx / dist) * sp; b.vy = (dy / dist) * sp;
+            b.x += b.vx * dt; b.y += b.vy * dt;
+          }
         } else {
           d.amount -= dt * 0.9;
           if (Math.random() < dt * 8) this.fx.suck(b.x, b.y, Math.random() * Math.PI * 2);
@@ -869,11 +875,11 @@ export class GameScene extends Phaser.Scene {
             this.fx.sparks(b.x, b.y, 8);
           }
         }
-      } else {
+      } else if (!drifting) {
         b.x += Math.sin(b.t * 0.9 + b.id) * 6 * dt;
         b.y += Math.cos(b.t * 0.7 + b.id) * 4 * dt;
       }
-      if (this.map.isSolidPx(b.x, b.y)) { b.x -= b.vx * dt * 2; b.y -= b.vy * dt * 2; b.target = null; }
+      if (!drifting && this.map.isSolidPx(b.x, b.y)) { b.x -= b.vx * dt * 2; b.y -= b.vy * dt * 2; b.target = null; }
       b.sprite.setPosition(Math.round(b.x * 2) / 2, Math.round((b.y - 2 + Math.sin(b.t * 6) * 0.5) * 2) / 2).setDepth(sortDepth(b.y));
       b.sprite.setFrame(Math.floor(b.t * 8) % 2);
       if (Math.abs(b.vx) > 1) b.sprite.setFlipX(b.vx < 0);

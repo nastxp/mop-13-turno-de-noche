@@ -218,6 +218,34 @@ test('Sala local con anfitrión WebSocket e invitado táctil por sondeo HTTP', a
   assert.equal(await guest.evaluate(() => __mop.saves.data.settings.ship), 'aurora');
   assert.equal(await a.evaluate(() => __mop.scene().view), 'deck');
   await guest.locator('[data-t=use]').waitFor();
+  // El invitado recibe el mismo eje vertical de la tripulación, incluso con sondeo HTTP y en POV.
+  await a.evaluate(() => {
+    const w = __mop.scene();
+    const guest = w.players.find((p) => p.kind === 'remote');
+    const c = w.crew[0];
+    Object.assign(c, { x: guest.x, y: guest.y + 32, vx: 0, vy: 0, frozenT: 20 });
+    w.emerg.breakPanel(
+      w.map.fixtures.find((f) => f.isGravity),
+      'prueba',
+      false,
+    );
+  });
+  await guest.waitForFunction(() => {
+    const w = __mop.scene();
+    return w.ship.zeroG && w.players.length === 2 && w.players.every((p) => p.floatOff > 0);
+  });
+  await a.waitForFunction(() => {
+    const w = __mop.scene();
+    return (
+      w.players.every((p) => p.floatOff > 0) &&
+      w.hostSync.objects(true).o.some((t) => t[1] === 's' && t[2].startsWith('char_') && t[18] > 0)
+    );
+  });
+  await a.evaluate(() => {
+    const w = __mop.scene();
+    w.emerg.repairFixture(w.map.fixtures.find((f) => f.isGravity));
+  });
+  await guest.waitForFunction(() => __mop.scene().ship.gravity);
   await guest.setViewportSize({ width: 320, height: 640 });
   const use = await guest.locator('[data-t=use]').boundingBox();
   const pause = await guest.locator('[data-t=pause]').boundingBox();
@@ -582,3 +610,147 @@ test('Guardia diaria, oferta de riesgo, pago y récord guardado', { timeout: 120
   assert.ok(await p.evaluate(() => __mop.saves.data.daily.score >= 370));
   assert.equal(await p.evaluate(() => __mop.saves.data.night), 1);
 });
+
+test(
+  'El fallo del generador eleva la tripulación, los bichos y el dron y los devuelve a cubierta',
+  { timeout: 95000 },
+  async (t) => {
+    const p = await page(t);
+    await p.fill('[data-k=seed]', 'ORBITA');
+    await start(p);
+    const results = await p.evaluate(() => {
+      const w = __mop.scene(),
+        panel = w.map.fixtures.find((f) => f.isGravity),
+        player = w.player;
+      Object.assign(player, { x: 360, y: 214 });
+      const sleeping = w.crew[0],
+        bed = w.map.props.find((p) => p.kind === 'bed'),
+        spot = bed.spots[0];
+      sleeping.releaseSpot();
+      Object.assign(sleeping, w.map.tileCenter(spot.tx, spot.ty), {
+        spot,
+        state: 'act',
+        activity: { id: 'dormir', pose: 'sleep' },
+        actT: 10,
+        percT: 5,
+      });
+      spot.taken = sleeping;
+      sleeping.update(0.01);
+      const asleep = sleeping.sprite.isCropped;
+      const crew = w.crew.slice(1, 4);
+      crew.forEach((c, i) =>
+        Object.assign(c, {
+          x: player.x + (i - 1) * 11,
+          y: player.y + 13,
+          vx: 0,
+          vy: 0,
+          percT: 8,
+          idleT: 8,
+          state: 'idle',
+        }),
+      );
+      crew[1].frozenT = 6;
+      crew[2].state = 'knocked';
+      const animals = ['rata', 'invasor', 'glorp', 'rogue', 'insecto', 'babosa'].map((key, i) => {
+        const c = w.spawnCreature(key, player.x + (i - 2) * 7, player.y + 12, 1, 'test', true);
+        Object.assign(c, { state: 'wander', freezeT: i === 2 ? 3 : 0, thinkT: 6, skidT: 0.6, stunT: i === 1 ? 2 : 0 });
+        return c;
+      });
+      w.deployBot(player.x, player.y);
+      const bot = w.bots.at(-1);
+      bot.broken = true;
+      const actors = [...crew, ...animals];
+      const starts = actors.map((c) => [c.x, c.y]);
+      const tick = () => {
+        w.t += 0.04;
+        for (const c of [player, sleeping, ...actors]) c.update(0.04);
+        w.updateGadgets(0.04);
+      };
+      w.emerg.breakPanel(panel, 'prueba', false);
+      for (let i = 0; i < 13; i++) tick();
+      w.deck.render();
+      const poseOf = (actor) => w.deck.parts.animation.people.get(actor.sprite);
+      const floated = [sleeping, ...actors, player].every((c) => c.floatOff > 3);
+      const moved = actors.every((c, i) => Math.hypot(c.x - starts[i][0], c.y - starts[i][1]) > 0.1);
+      const lifted = [...actors, bot].every((c) => poseOf(c)?.float > 0);
+      const coordinates = actors.every((c) => Math.abs(c.sprite.y - c.y - 1) < 0.01);
+      const released = !spot.taken && !sleeping.sprite.isCropped;
+      const sliding = animals.some((c) => c.skidT > 0);
+      w.emerg.repairFixture(panel);
+      for (let i = 0; i < 22; i++) tick();
+      const landed = [sleeping, ...actors, player].every((c) => !c.floatOff && !c.fallT);
+      return { asleep, released, floated, moved, lifted, coordinates, sliding, landed, gravity: w.ship.gravity };
+    });
+    assert.deepEqual(results, {
+      asleep: true,
+      released: true,
+      floated: true,
+      moved: true,
+      lifted: true,
+      coordinates: true,
+      sliding: false,
+      landed: true,
+      gravity: true,
+    });
+  },
+);
+
+test(
+  'Los tres jefes y los objetos sueltos derivan incluso en la misión de gravedad cero',
+  { timeout: 95000 },
+  async (t) => {
+    const p = await page(t);
+    await p.fill('[data-k=seed]', 'ORBITA');
+    await start(p);
+    const check = await p.evaluate(() => {
+      const w = __mop.scene(),
+        player = w.player,
+        b = w.bosses;
+      Object.assign(player, { x: 360, y: 214 });
+      w.rules.add('gravedad_cero');
+      w.ship.gravity = false;
+      const panel = w.map.fixtures.find((f) => f.isGravity);
+      w.emerg.breakPanel(panel, 'prueba', false);
+      w.emerg.repairFixture(panel);
+      const out = { zero: w.ship.zeroG };
+      const distance = (obj, step) => {
+        const x = obj.x,
+          y = obj.y;
+        for (let i = 0; i < 20; i++) {
+          w.t += 0.04;
+          step(0.04);
+        }
+        return Math.hypot(obj.x - x, obj.y - y) > 0.1;
+      };
+      w.secrets.dropSock(player.x, player.y);
+      const sock = w.secrets.socks[0];
+      out.sock = distance(sock, (dt) => w.secrets.update(dt));
+      const crew = w.crew[0];
+      Object.assign(crew, { x: player.x, y: player.y });
+      w.combat.killCrew(crew, 'prueba');
+      const body = w.combat.corpses.at(-1);
+      out.body = distance(body, (dt) => w.combat.update(dt));
+      body.carried = true;
+      out.attached = !distance(body, (dt) => w.combat.update(dt));
+      for (const key of ['reina', 'rey', 'glorp']) {
+        b.spawn(key);
+        const obj = b.glorp ?? b;
+        out[key] = distance(obj, (dt) => {
+          if (key === 'glorp') obj.update(dt);
+          b.update(dt);
+        });
+        b.destroyAll();
+      }
+      return out;
+    });
+    assert.deepEqual(check, {
+      zero: true,
+      sock: true,
+      body: true,
+      attached: true,
+      reina: true,
+      rey: true,
+      glorp: true,
+    });
+  },
+);

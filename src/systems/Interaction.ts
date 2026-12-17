@@ -143,7 +143,7 @@ export class Interaction {
           break;
         }
         case 'medBed': case 'medPod':
-          if (p.hp < p.maxHp - 20 && !w.combat.corpses.length && !w.players.some(other => other !== p && other.restId === pr.id)) out.push({ id: `bed:${pr.id}`, x: near.x, y: near.y, label: 'Tumbarse un momento (recupera salud)', dur: 3, prio: 0,
+          if (!w.ship.zeroG && p.hp < p.maxHp - 20 && !w.combat.corpses.length && !w.players.some(other => other !== p && other.restId === pr.id)) out.push({ id: `bed:${pr.id}`, x: near.x, y: near.y, label: 'Tumbarse un momento (recupera salud)', dur: 3, prio: 0,
             act: () => { p.hp = Math.min(p.maxHp, p.hp + 30); p.stamina = 100; p.say('Cinco minutitos…', true); audio.sfx('ok'); } });
           break;
         case 'secretLocker':

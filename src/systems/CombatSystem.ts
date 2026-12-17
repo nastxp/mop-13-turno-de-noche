@@ -1,3 +1,4 @@
+import { looseStep } from '../core/gravity';
 import Phaser from 'phaser';
 import { DEPTH, sortDepth, TILE } from '../config';
 import { audio } from './AudioManager';
@@ -123,6 +124,10 @@ export class CombatSystem {
     }
     for (const c of this.corpses) {
       if (c.carried) continue;
+      if (looseStep(w, c, c.sprite, dt)) {
+        c.room = w.map.roomAtPx(c.x, c.y);
+        c.sprite.setPosition(c.x, c.y - 2).setDepth(sortDepth(c.y) - 0.002);
+      }
       c.t += dt;
       if (!c.covered && c.t > 4) {
         c.covered = true;
