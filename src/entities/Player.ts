@@ -387,8 +387,9 @@ export class Player extends Actor {
       return;
     }
 
-    const wantsRun = (k.SHIFT.isDown || w.analog.run) && inp.len > 0 && this.stamina > 3;
-    if (wantsRun) this.stamina = Math.max(0, this.stamina - 20 * this.staminaMul * dt);
+    const grip = w.pairs.active('grip', w.t);
+    const wantsRun = (k.SHIFT.isDown || w.analog.run) && inp.len > 0 && (grip || this.stamina > 3);
+    if (wantsRun && !grip) this.stamina = Math.max(0, this.stamina - 20 * this.staminaMul * dt);
     else this.stamina = Math.min(100, this.stamina + (inp.len > 0 ? 9 : 16) * dt);
 
     const wantsUse = (w.mouseDown || w.spaceUse || w.analog.use) && !this.carrying && this.stunT <= 0 && !w.inputBlocked;
@@ -415,7 +416,7 @@ export class Player extends Actor {
       dx = x.distance / scale; dy = y.distance / scale;
     } else {
       const wet = w.cleaning.wetAt(this.x, this.y);
-      const slip = Math.max(surf.slippery, wet * 0.5) * (this.slipMul < 1 ? 0.5 : 1);
+      const slip = grip ? 0 : Math.max(surf.slippery, wet * 0.5) * (this.slipMul < 1 ? 0.5 : 1);
       const changing = tx * this.vx + ty * this.vy < 0;
       const traction = slip > 0.1 ? Math.max(2, 13 - 10.5 * slip) : changing ? 24 : strength ? 16 : 21;
       const x = integrateAxis(this.vx, tx, traction, dt);
@@ -438,7 +439,7 @@ export class Player extends Actor {
     else if (inp.len > 0) this.facing = facingFromVec(inp.x, inp.y, this.facing);
     this.acting = this.using;
 
-    if (this.slipCheck(dt, sp, 0.42 * (wantsRun ? 1.8 : 1) * this.slipMul)) this.onSlip();
+    if (!grip && this.slipCheck(dt, sp, 0.42 * (wantsRun ? 1.8 : 1) * this.slipMul)) this.onSlip();
 
     if (!zeroG && dt > 0) {
       const before = this.gaitPhase;

@@ -523,11 +523,11 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
   #touch .stick.r { right: 7px; }
   #touch .tb.e { left: 50%; margin-left: -29px; width: 58px; height: 58px; bottom: 92px; }
   #touch .tb.run, #touch .tb.q { width: 50px; height: 50px; bottom: calc(min(32vw, 128px) + 86px); }
-  #touch .tb.run { left: 24px; }
-  #touch .tb.q { right: 24px; }
+  #touch .tb.run { left: 6px; }
+  #touch .tb.q { right: 6px; }
   #touch .tb.map, #touch .tb.pause { top: auto; bottom: calc(min(32vw, 128px) + 86px); width: 46px; height: 46px; }
-  #touch .tb.map { right: calc(50% + 5px); }
-  #touch .tb.pause { right: calc(50% - 51px); }
+  #touch .tb.map { right: auto; left: 62px; }
+  #touch .tb.pause { right: 62px; }
   .prompt { max-width: 82vw; }
 }
 @media (max-height: 560px) and (min-width: 560px) {
@@ -569,6 +569,15 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 @media (max-width: 630px) {
   .first-person #touch .tb.map, .first-person #touch .tb.pause { bottom: max(210px, min(32vw, 128px) + 86px); }
   .first-person #touch .tb.use { right: calc(50% - 24px); bottom: 155px; width: 48px; height: 48px; }
+}
+/* En vertical la franja central del pasillo queda libre para las placas de sala. */
+@media (max-width: 559px) {
+  #touch .tb.map, #touch .tb.pause,
+  .first-person #touch .tb.map, .first-person #touch .tb.pause {
+    bottom: calc(min(32vw, 128px) + 145px);
+  }
+  #touch .tb.map { left: 8px; }
+  #touch .tb.pause { right: 8px; }
 }
 @media (max-height: 560px) and (min-width: 560px) {
   .first-person #touch .tb.map, .first-person #touch .tb.pause { bottom: 16px; }
@@ -740,7 +749,13 @@ button { font-weight: 700; font-size: 13px; letter-spacing: .06em; border-width:
   #hud:has(.rush:not(.hidden)) .hud-msg { top: auto; bottom: 107px; }
 }
 @media (max-width: 559px) {
-  #hud.touchmode .rush { top: auto; bottom: 50%; max-width: 82vw; }
+  /* Reserva el centro para el conserje y deja la oferta al alcance del pulgar izquierdo. */
+  #hud.touchmode .rush {
+    top: auto; bottom: max(50%, min(32vw, 128px) + 198px); left: 7px; transform:none;
+    max-width:calc(50vw - 48px); padding:6px; line-height:1.15;
+  }
+  #hud.touchmode .rush[data-phase=offer] { min-height:44px; }
+  #hud .hud-tasks.collapsed .next { font-size:clamp(11px,3.3vw,13px); }
   #hud:has(.bossbar:not(.hidden)) .hud-msg { top: 216px; }
 }
 
@@ -797,4 +812,41 @@ button { font-weight: 700; font-size: 13px; letter-spacing: .06em; border-width:
   .showroom section h3 { margin: 8px 0 6px; }
   .showroom .row-btns { margin-top:8px; }
   .showroom .row-btns button { font-size:12px; padding:8px; }
+}
+
+/* Puertas gemelas. Los cuatro carriles siguen el orden físico de las salas. */
+.status.boost { color: #96ffd6; font-weight: 700; font-size: 13px; font-variant-numeric: tabular-nums; }
+.doors { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+.door-head { display:flex; align-items:baseline; gap:.45em; font-weight:700; color:#f8bf5d; font-size:16px; }
+.door-head span { margin-left:auto; color:#aecbd0; font-size:14px; font-weight:500; }
+.door-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px 8px; margin:9px 0; }
+.door-grid > div { background:#0b1c25; position:relative; padding:6px 6px 6px 13px; border:1px solid #33515b; }
+.door-grid i { width:3px; position:absolute; inset:6px auto 6px 4px; }
+.door-grid span { font-size:15px; font-weight:bold; }
+.door-grid small { display:block; font-size:13px; color:#bbced3; font-variant-numeric:tabular-nums; }
+.door-grid [data-stage=ready] small, .door-grid [data-stage=linked] small { color:#8efad0; }
+.door-grid [data-stage=linked] { background:#10352e; }
+.door-grid [data-stage=target] { background:#183941; border-color:#6adeef; }
+.door-grid [data-stage=target] small { color:white; font-weight:700; }
+.door-grid .here { outline:2px solid #ffd23f; outline-offset:-2px; }
+.doors strong { color:#86edf8; }
+.doors strong + strong { color:#ffc154; }
+.card .doors p { font-size:15px; line-height:1.28; color:#c2d6dc; }
+.bigmap .row-btns { position:sticky; bottom:0; justify-content:flex-end; background:var(--panel-solid); }
+@media (max-width:560px) {
+  .screen .card.bigmap { padding:12px 9px; zoom:1; max-height:calc(100dvh - 25px); }
+  .bigmap .legend { gap:3px 8px; font-size:13px; }
+  .door-head { font-size:14px; }
+  .door-head span { font-size:12px; }
+  .door-grid { gap:3px; }
+  .door-grid > div { padding:6px 1px; min-width:0; text-align:center; }
+  .door-grid i { inset:1px 2px auto; height:2px; width:auto; }
+  .door-grid span, .door-grid small { font-size:clamp(10px,2.95vw,13px); display:block; overflow-wrap:anywhere; }
+  .card .doors p { font-size:14px; }
+  /* En la única franja disponible, primero las alarmas graves y después el aviso más reciente. */
+  #hud .toasts { top:128px; width:calc(100vw - 12px); zoom:1; }
+  #hud .toast:not(:last-child), #hud:has(.hud-msg.sev3:not(.idle)) .toasts,
+  #hud:has(.toast) .hud-msg:not(.sev3), #hud:has(.toast) .banner { display:none; }
+  #hud .toast { font-size:14px; line-height:1.2; padding:5px 8px; }
+  #hud .hud-tl .status.boost { font-size:12px; }
 }

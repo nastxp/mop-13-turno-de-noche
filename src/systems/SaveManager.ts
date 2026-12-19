@@ -1,3 +1,4 @@
+import { PAIRS } from '../core/twinDoors';
 import { CHALLENGES } from '../data/missions';
 import { readMask, stampCount, totalStamps, type Passport } from '../core/passport';
 import type { Report } from './Evaluation';
@@ -14,6 +15,7 @@ export interface SaveData {
   shifts: number;
   bestInfinite: number;
   passport: Passport;
+  routes: Partial<Record<ShipStyle, { solo?: number; team?: number }>>;
   daily?: { day: string; score: number };
   upgrades: Partial<Record<UpgradeId, number>>;
   achievements: string[];
@@ -34,11 +36,13 @@ const KEY = 'mop13-save-v1';
 const fresh = (): SaveData => ({
   version: 2, credits: 0, xp: 0, level: 1, night: 1, shifts: 0, bestInfinite: 0, upgrades: {}, achievements: [],
   settings: { master: 0.8, music: 0.45, sfx: 0.8, reduceFx: false, uiScale: 1, autoPause: true, touch: 'auto', ship: 'aurora', view: 'deck', viewSet: false },
-  passport: {}, lastSeed: '', history: [], spec: null, look: { uniform: 'amarillo', hat: 'cap' },
+  passport: {}, routes: {}, lastSeed: '', history: [], spec: null, look: { uniform: 'amarillo', hat: 'cap' },
   secrets: { notes: [], socks: 0, prophecies: 0, conspiracy: [], eternalCleans: 0, lockers: 0 },
   memory: { roomClean: {}, foam: [], disinfect: [], helped: {} },
   bosses: [], missionsDone: [],
 });
+
+const validRoute = (t: unknown): t is number => typeof t === 'number' && Number.isSafeInteger(t) && t > 0;
 
 /** Recupera cada campo de forma independiente para conservar los avances válidos. */
 function normalize(d: SaveData, defaults: SaveData) {
@@ -57,6 +61,14 @@ function normalize(d: SaveData, defaults: SaveData) {
   if (!d.daily || !/^\d{4}-\d{2}-\d{2}$/.test(d.daily.day) || !Number.isSafeInteger(d.daily.score) || d.daily.score < 0) delete d.daily;
   if (!Number.isFinite(d.bestInfinite) || d.bestInfinite < 0) d.bestInfinite = 0;
   d.passport = Object.fromEntries(shipIds.map(id => [id, readMask(d.passport?.[id])]));
+  const routes = d.routes;
+  d.routes = {};
+  for (const id of shipIds) {
+    for (const kind of ['solo', 'team'] as const) {
+      const t = routes?.[id]?.[kind];
+      if (validRoute(t)) (d.routes[id] ??= {})[kind] = t;
+    }
+  }
   if (!['cap', 'beanie', 'hardhat', 'helmet', 'medic', 'chef', 'captain', 'alien'].includes(d.look.hat)) d.look.hat = 'cap';
   if (!Object.prototype.hasOwnProperty.call(UNIFORM_COLORS, d.look.uniform) ||
       (d.look.uniform === 'eclipse' && stampCount(d.passport) < totalStamps)) d.look.uniform = 'amarillo';
@@ -144,6 +156,15 @@ class SaveManager {
     const earned = report.empty ? 0 : readMask(report.stamps);
     report.personal = { fresh: earned & ~before, previous: d.daily?.day === day ? d.daily?.score : undefined };
     if (report.empty) return 0;
+    const route = report.doors;
+    const finished = report.reason === 'time' || (report.reason === 'quit' && (report.mode === 'zen' || report.mode === 'infinito'));
+    if (finished && route?.pairs === PAIRS && validRoute(route.seconds)) {
+      const kind = guest || route.team ? 'team' : 'solo';
+      const times = d.routes[ship] ??= {};
+      const previous = times[kind];
+      report.personal.newRoute = previous === undefined || route.seconds < previous;
+      report.personal.routeBest = times[kind] = Math.min(previous ?? Infinity, route.seconds);
+    }
     if (report.reason === 'time' && report.mode === 'desafio' && report.challenge?.done &&
         CHALLENGES.some(c => c.id === challenge) && !d.missionsDone.includes(`c_${challenge}`)) {
       d.missionsDone.push(`c_${challenge}`);

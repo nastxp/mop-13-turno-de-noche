@@ -1,3 +1,4 @@
+import { cleaningReach } from '../../core/twinDoors';
 import { liftOf } from '../../core/gravity';
 import { cues, sleepingPlace, slipPose } from '../../core/posture';
 import { falling, rest, steadyHands } from './postures';
@@ -371,6 +372,25 @@ export function buildCast(
       suit(k, pose, col, hat);
     } else k.origin(eyeX, pose.float, eyeZ, yaw);
     if (!down) equipment(k, p, t, fps, col, pose);
+    if (!down && w.pairs.active('grip', w.t) && !w.ship.zeroG && !fps) {
+      k.origin(pose.x, 0.073, pose.z, yaw);
+      for (const side of [-1, 1]) {
+        k.part('plane', 'glow', amber, side * 0.14, 0, -0.07, 0.34, 0.84, 1, -quarter);
+        k.part('box', 'light', amber, side * 0.14, 0.005, -0.21, 0.05, 0.017, 0.21);
+      }
+    }
+    if (!down && w.pairs.active('turbo', w.t) && p.using && (p.tool === 'fregona' || p.tool === 'superfregona')) {
+      const head = p.mopHead();
+      const reach = cleaningReach(p.tool === 'superfregona' ? 40 : 19, true);
+      k.origin(head.x / 16, 0.1 + pose.float, head.y / 16);
+      k.part('ring', 'light', 0x6eedff, 0, 0, 0, 2 * reach / 16, 2 * reach / 16, 0.033, quarter);
+      k.part('plane', 'glow', 0x1699ee, 0, 0, 0, 1.55, 1.55, 1, -quarter);
+    }
+    if (!down && w.pairs.active('turbo', w.t) && p.using && p.tool === 'aspiradora') {
+      const h = p.hand();
+      k.origin((h.x + p.aim.x * 8) / 16, 0.1 + pose.float, (h.y + 5 + p.aim.y * 8) / 16);
+      k.part('plane', 'glow', 0x1699ee, 0, 0, 0, 1.8, 1.8, 1, -quarter);
+    }
     k.origin();
     if (local && p.reticle.visible)
       k.part(

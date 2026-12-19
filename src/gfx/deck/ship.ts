@@ -1,4 +1,5 @@
 import { fleet, type ShipStyle } from '../../data/fleet';
+import { prize, twin, type TwinDoors } from '../../core/twinDoors';
 import { facade, aisle } from './architecture';
 import { cotLayout, isCot } from '../../core/posture';
 import type { ShipMap, Prop } from '../../world/ShipMap';
@@ -106,6 +107,7 @@ export function buildDeck(
   power: boolean,
   t: number,
   pov: boolean,
+  pairs: TwinDoors,
 ) {
   const hull = fleet[ship];
   const near = (x: number, z: number) => Math.abs(x - px) < span && Math.abs(z - pz) < (pov ? span : 11);
@@ -268,13 +270,32 @@ export function buildDeck(
       k.part('box', 'light', lamp, dx, height, 0.01, width * 0.4, 0.014, 0.028);
     }
     if (horizontal) {
-      const label = map.room(d.a).name.toUpperCase();
+      // El rótulo se monta sobre el marco. Ninguna franja, rejilla o cable del pasillo
+      // comparte su superficie. La profundidad sigue ocultándolo tras los personajes.
+      const room = map.room(d.a);
+      const label = (pov ? room.name : room.def!.short).toUpperCase();
+      const level = pairs.level(room.slot);
+      const lit = pairs.linked(room.slot) ? 0x78ffba : prize(room.slot) === 'turbo' ? 0x62eaff : amber;
+      const back = pairs.level(twin(room.slot)) === 2 ? lit : dark;
       if (pov) {
         k.part('box', 'alloy', dark, 0, 2.294, 0, width, 0.318, 1);
-        for (const s of [-1, 1])
-          k.part('plane', label, 0xffffff, 0, 2.29, s * 0.508, width - 0.16, 0.25, 1, 0, s > 0 ? 0 : Math.PI);
+        for (const s of [-1, 1]) {
+          k.part('plane', label, 0xffffff, 0, 2.30, s * 0.508, width - 0.16, 0.24, 1, 0, s > 0 ? 0 : Math.PI);
+          for (let i = 0; i < 2; i++)
+            k.part('box', 'light', level > i ? lit : 0x3e555d, (i - 0.5) * 0.58 * s, 2.16, s * 0.512, 0.52, 0.024, 0.014);
+        }
+      } else {
+        // Al seccionar la pared cercana, apoyar la placa en el borde del umbral.
+        // La del fondo se inclina hacia la cámara para que las letras no se aplasten.
+        const y = 0.055;
+        k.origin(x, front ? 0.128 : height - 0.076, z + (front ? -0.56 : 0.49), 0, 1, 0, front ? 0 : 0.72);
+        k.part('box', 'alloy', dark, 0, 0, 0, width + 0.18, 0.09, 0.60);
+        k.part('plane', label, 0xffffff, 0, y, 0, width + 0.08, 0.45, 1, -quarter);
+        for (let i = 0; i < 2; i++) {
+          k.part('box', 'light', level > i ? lit : 0x435865, (i - 0.5) * 0.84, y, 0.262, 0.78, 0.018, 0.048);
+          if (back !== dark) k.part('box', 'light', back, (2 * i - 1) * (width / 2 + 0.069), y, 0, 0.043, 0.015, 0.54);
+        }
       }
-      k.part('plane', label, 0xffffff, 0, 0.026, front ? -0.76 : 0.76, 1.88, 0.32, 1, -quarter);
     }
   }
   k.origin();

@@ -25,6 +25,7 @@ const { Pose, Animation } = await vite.ssrLoadModule('/src/gfx/deck/motion.ts');
 const { coast, liftStep, liftOf, looseStep } = await vite.ssrLoadModule('/src/core/gravity.ts');
 const { makeBoard, validBoard, stepBoard, hint } = await vite.ssrLoadModule('/src/core/maintenance.ts');
 const { ShiftBonus, dailyShift } = await vite.ssrLoadModule('/src/core/shiftBonus.ts');
+const { TwinDoors, countsForDoor, countsForChain, twin, BOOST_SECONDS } = await vite.ssrLoadModule('/src/core/twinDoors.ts');
 
 test('Las noches, los desafíos y sus sucesos hacen referencia a datos existentes', () => {
   const ids = new Set(EVENTS.map((e) => e.id));
@@ -297,4 +298,87 @@ test('El invitado conserva su récord y no duplica sellos ni cobra sesiones vac�
   const before = JSON.stringify(d);
   saves.settle({ ...report, total: 0, xp: 0, empty: true, stamps: 7 }, 'aurora', day, true);
   assert.equal(JSON.stringify(d), before);
+});
+
+test('Puertas gemelas · 64 distribuciones, cuatro parejas reales y una sola activación por columna', () => {
+  for (let seed = 0; seed < 64; seed++) {
+    const rng = new Rng(seed + 1);
+    const rooms = new ShipMap(rng, { secretLocker: seed % 2 === 0 }).rooms.filter(r => r.slot >= 0);
+    const pairs = new TwinDoors();
+    const order = rng.shuffle(rooms.slice());
+    const completed = new Set();
+    const expected = { turbo: 0, grip: 0 };
+    for (const r of order) {
+      const mate = rooms.find(other => other.slot === twin(r.slot));
+      assert.equal(r.x, mate.x);
+      assert.notEqual(r.y, mate.y);
+      assert.equal(pairs.clean(r.slot, false, 5), 'first');
+      const final = completed.has(mate.slot);
+      const power = r.slot < 4 ? 'turbo' : 'grip';
+      assert.equal(pairs.clean(r.slot, false, 5), final ? power : 'ready');
+      if (final) expected[power]++;
+      completed.add(r.slot);
+      assert.equal(pairs.clean(r.slot, true, 6), null);
+      assert.equal(pairs.completed, expected.turbo + expected.grip);
+    }
+    assert.equal(pairs.completed, 4);
+    assert.equal(pairs.perfectAt, 5);
+    for (const power of ['turbo', 'grip']) {
+      const end = 5 + expected[power] * BOOST_SECONDS;
+      assert.equal(pairs.active(power, end - 0.001), expected[power] > 0);
+      assert.equal(pairs.active(power, end), false);
+    }
+  }
+});
+
+test('Puertas gemelas · última mancha, residuos válidos, pasillo, reloj y resincronización', () => {
+  const valid = (type, bornT = 0, art = false) => countsForDoor({ type, bornT, art });
+  for (const type of ['agua', 'huellas']) {
+    assert.equal(valid(type), true);
+    assert.equal(valid(type, 1), false);
+    assert.equal(countsForChain({ type, bornT: 0, art: false }), false);
+  }
+  assert.equal(valid('cafe', 4), true);
+  assert.equal(valid('cafe', 1, true), false);
+  for (const type of ['espuma', 'hielo']) assert.equal(valid(type), false);
+  const a = new TwinDoors(), b = new TwinDoors();
+  for (const slot of [-1, 8, 1.5, NaN]) assert.equal(a.clean(slot, true, 1), null);
+  assert.equal(a.clean(4, true, 1), 'ready');
+  assert.equal(a.clean(0, true, 150), 'turbo');
+  const msg = a.snapshot();
+  b.sync(undefined, 2);
+  b.sync(msg, 150);
+  b.sync(msg, 160);
+  assert.equal(b.countdown(169.3), 'Turbo 1 s');
+  assert.equal(b.countdown(170), '');
+  b.sync({ ...msg, charge: [1,2] }, 171);
+  b.sync({ ...msg, charge: Array(8).fill(3) }, 171);
+  assert.equal(b.completed, 1);
+  b.sync({ ...msg, turbo: Infinity, grip: 9999 }, 172);
+  assert.equal(b.countdown(172), '');
+  msg.charge[0] = 0;
+  assert.equal(a.completed, 1);
+  assert.equal(b.completed, 1);
+});
+
+test('Puertas gemelas · mejor ruta por nave y modalidad sin premiar abandonos ni sobrescribir tiempos mejores', async () => {
+  const { saves } = await vite.ssrLoadModule('/src/systems/SaveManager.ts');
+  const store = new saves.constructor();
+  const finish = (seconds, team = false, guest = false, extra = {}) => {
+    const report = { mode: 'story', reason: 'time', xp: 0, total: 0, doors: { pairs: 4, seconds, team }, ...extra };
+    store.settle(report, 'nexo', undefined, guest);
+    return report.personal;
+  };
+  assert.equal(finish(112).newRoute, true);
+  assert.equal(finish(119).newRoute, false);
+  assert.equal(finish(95, true).newRoute, true);
+  assert.equal(finish(90, true, true).newRoute, true);
+  assert.equal(finish(90, true, true).newRoute, false);
+  for (const extra of [{empty:true}, {reason:'quit'}, {reason:'death'}, {reason:'destroyed'}, {doors:{pairs:3,seconds:20}}]) {
+    assert.equal(finish(20, false, false, extra).routeBest, undefined);
+  }
+  for (const t of [NaN, 0, 0.1, -3, Infinity, '3']) assert.equal(finish(t).routeBest, undefined);
+  assert.equal(finish(100, false, false, {reason:'quit', mode:'zen'}).newRoute, true);
+  assert.deepEqual(store.data.routes, { nexo: { solo:100, team:90 } });
+  assert.equal(store.data.credits, 0);
 });
