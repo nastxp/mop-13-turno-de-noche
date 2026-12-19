@@ -25,8 +25,9 @@ export interface Report {
   empty?: boolean;
   challenge?: { title: string; done: boolean };
   stamps?: number;
+  doors?: { pairs: number; seconds?: number; team: boolean };
   // El récord y los sellos anteriores pertenecen al perfil de cada participante.
-  personal?: { fresh: number; previous?: number };
+  personal?: { fresh: number; previous?: number; routeBest?: number; newRoute?: boolean };
   xp: number;
   badges: { name: string; desc: string }[];
   playerCaused: string[];
@@ -162,6 +163,8 @@ export function buildReport(w: GameScene, reason: EndReason): Report {
   return {
     empty, stamps: !empty && (reason === 'time' || (reason === 'quit' && !earlyDeparture))
       ? earnStamps(s.residuesRemoved, s.tasksDone, w.bonus.best) : 0,
+    doors: w.pairs.completed ? { pairs: w.pairs.completed, team: w.netRole !== 'solo',
+      seconds: w.pairs.perfectAt === null ? undefined : Math.ceil(w.pairs.perfectAt) } : undefined,
     reason, challenge, dailyScore, mode: w.cfg.mode, night: w.cfg.night, seed: w.cfg.seed, grade, gradeLine: pick(GRADE_LINES[grade]), corporate, cleanPct: clean,
     stats, ledger, total, xp, badges: empty ? [] : badges, playerCaused: s.playerCaused.slice(0, 6), survived, story: s.story.slice(-6),
   };

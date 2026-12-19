@@ -159,6 +159,25 @@ test('Sin agua respeta las tres herramientas y el reloj de las tareas', async (t
   assert.match(await p.innerText('.brief'), /01:12/);
   await click(p, 'go');
   assert.deepEqual(await p.evaluate(() => __mop.scene().player.available), ['aspiradora', 'desinfectante', 'crio']);
+  assert.deepEqual(await p.evaluate(() => {
+    const w = __mop.scene(), hero = w.player;
+    hero.x = 624;
+    hero.y = 216;
+    hero.aim = { x:1, y:0 };
+    const h = hero.hand();
+    const d = w.dirt.add('polvo', h.x + 56, h.y + 5, 0.9, { merge:false });
+    w.cleaning.vacuum(hero, 0.01);
+    const regular = d.amount;
+    w.pairs.clean(4, true, w.t);
+    w.pairs.clean(0, true, w.t);
+    const charge = hero.toolState.charge;
+    w.cleaning.vacuum(hero, 0.01);
+    const turbo = d.amount;
+    const usesTank = hero.toolState.charge > charge;
+    hero.toolState.charge = hero.toolState.cap;
+    w.cleaning.vacuum(hero, 0.01);
+    return [regular, turbo < regular, usesTank, d.amount === turbo];
+  }), [0.9, true, true, true]);
   await p.evaluate(() => {
     const w = __mop.scene();
     w.t = w.cfg.duration;
@@ -294,6 +313,15 @@ test('Sala local con anfitrión WebSocket e invitado táctil por sondeo HTTP', a
   assert.ok(use.y >= pause.y + pause.height, 'El botón de pausa no debe tapar USAR');
   await guest.tap('[data-t=pause]');
   await click(guest, 'resume');
+  // La carga es del equipo. Las réplicas reciben el vencimiento del anfitrión.
+  const expiry = await a.evaluate(() => {
+    const w = __mop.scene();
+    w.pairs.clean(0, true, w.t);
+    w.pairs.clean(4, true, w.t);
+    return w.pairs.snapshot().grip;
+  });
+  await guest.waitForFunction(() => __mop.scene().pairs.completed === 1);
+  assert.equal(await guest.evaluate(() => __mop.scene().pairs.snapshot().grip), expiry);
   await a.evaluate(() => {
     const w = __mop.scene();
     w.stats.residuesRemoved = 6;
@@ -1173,4 +1201,114 @@ test('Desafío con jefe desde sala, intento fallido, revancha y victoria en el e
   assert.match(await p.innerText('[data-k=results]'), /Desafío superado/);
   await click(p,'menu');
   await click(p,'leave');
+});
+
+test('Puertas gemelas · carteles sobre la línea, elección real, mapa táctil y perfil antiguo', async t => {
+  const p = await page(t, { touch:true, save:{ version:2, credits:42,
+    settings:{ reduceFx:true, ship:'aurora', view:'deck' }, routes:{ aurora:{ solo:-1, team:99 }, zzz:{ solo:4 } } } });
+  await p.setViewportSize({ width:390, height:655 });
+  await p.fill('[data-k=seed]', 'MOP13');
+  await start(p);
+  assert.deepEqual(await p.evaluate(() => __mop.saves.data.routes), { aurora:{ team:99 } });
+  await p.evaluate(() => {
+    const w = __mop.scene(), r = w.map.room('laboratorio');
+    w.player.x = (r.x + 7) * 16;
+    w.player.y = 13.5 * 16;
+  });
+  const result = await p.evaluate(() => {
+    const w = __mop.scene(), hero = w.player;
+    const lab = w.map.room('laboratorio');
+    w.deck.render();
+    const plates = w.map.rooms.filter(r => r.slot >= 0 && r.x === lab.x).map(r => {
+      const mesh = w.deck.parts.batches.get('plane/' + r.def.short.toUpperCase());
+      return [mesh?.count, mesh?.instanceMatrix.array[13]];
+    });
+    const add = (slot, type = 'cafe') => {
+      const r = w.map.rooms.find(r => r.slot === slot);
+      const { tx, ty } = r.floorTiles[0];
+      const { x, y } = w.map.tileCenter(tx, ty);
+      return w.dirt.add(type, x, y, 0.6, { merge:false });
+    };
+    const activate = slot => {
+      const list = [add(slot), add(slot)];
+      for (const d of list) w.dirt.remove(d, 'player');
+    };
+    w.t = 10;
+    w.dirt.remove(add(7, 'agua'), 'player');
+    w.dirt.remove(add(7), 'other');
+    const ignored = w.pairs.level(7);
+    hero.aim = { x:1, y:0 };
+    const head = hero.mopHead();
+    const spill = w.dirt.add('cafe', head.x + 24, head.y, 0.9, { merge:false });
+    w.cleaning.mop(hero, 0.1, false);
+    const before = spill.amount;
+    activate(4); activate(0); activate(1); activate(5);
+    const charge = hero.toolState.charge;
+    w.cleaning.mop(hero, 0.1, false);
+    const clean = spill.amount < before && hero.toolState.charge === charge;
+    const door = lab.doors.find(d => d.orient === 'h');
+    const tile = door.tiles[0], x = tile.tx * 16 + 8, y = tile.ty * 16 + 8;
+    const blocked = () => w.cleaning.canReach({ x, y:y-16 }, { x, y:y+16 });
+    door.locked = true;
+    const locked = !blocked();
+    door.locked = false;
+    const free = blocked();
+    Object.assign(w.analog, { active:true, run:true, dx:1, dy:0 });
+    hero.stamina = 25;
+    hero.update(0.05);
+    const sprint = hero.stamina >= 25;
+    w.t = 31;
+    const old = hero.stamina;
+    hero.update(0.05);
+    const expired = hero.stamina < old;
+    Object.assign(w.analog, { active:false, run:false, dx:0 });
+    return { plates, ignored, before, clean, locked, free, sprint, expired, count:w.pairs.completed, credits:__mop.saves.data.credits };
+  });
+  // Varios avisos simultáneos solo pueden ocupar una línea de mensajes en vertical.
+  const visible = await p.evaluate(() => {
+    const ui = __mop.ui;
+    ui.toast('Puerta preparada');
+    ui.toast('2/4 · Turbo · Limpieza rápida · +20 s');
+    const boxes = Array.from(document.querySelectorAll('.toast, .hud-msg:not(.idle)'));
+    return boxes.filter(el => el.getBoundingClientRect().height > 0).length;
+  });
+  assert.equal(visible, 1);
+  const { plates, ...rest } = result;
+  assert.equal(plates.length, 2);
+  assert.ok(plates.every(([count, y]) => count === 1 && y > 0.081), JSON.stringify(plates));
+  assert.deepEqual(rest, { ignored:0, before:0.9, clean:true, locked:true, free:true, sprint:true, expired:true, count:2, credits:42 });
+  for (const width of [390,320]) {
+    await p.setViewportSize({ width, height:655 });
+    for (const key of ['map','pause','run','q']) {
+      const box = await p.locator('[data-t=' + key + ']').boundingBox();
+      assert.ok(box.x + box.width < width / 2 - 95 || box.x > width / 2 + 95, key);
+    }
+    const clear = await p.evaluate(() => {
+      const w = __mop.scene(), ui = __mop.ui;
+      const state = w.hudState();
+      ui.updateHud({ ...state, bonus:{ phase:'offer', left:9 } });
+      const rect = document.querySelector('.rush').getBoundingClientRect();
+      const map = document.querySelector('[data-t=map]').getBoundingClientRect();
+      ui.updateHud(state);
+      return rect.width > 0 && rect.right < innerWidth / 2 - 30 && rect.bottom < map.top;
+    });
+    assert.ok(clear, 'La prima debe dejar libres el conserje y el botón del mapa');
+    await p.tap('[data-t=map]');
+    assert.equal(await p.locator('[data-door]').count(), 8);
+    assert.equal(await p.locator('[data-stage=linked]').count(), 4);
+    assert.equal(await p.locator('[data-doors] b').textContent(), '2/4');
+    assert.ok(await p.locator('.bigmap').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await click(p, 'close');
+  }
+  await p.evaluate(() => {
+    const w = __mop.scene();
+    for (const slot of [2,6,7,3]) w.pairs.clean(slot, true, 80);
+    w.t = 480;
+    w.endShift('time');
+  });
+  await p.locator('.eval').waitFor();
+  assert.match(await p.locator('.eval').innerText(), /Nueva mejor ruta en solitario/i);
+  await p.reload();
+  await p.waitForFunction(() => window.__mop?.ui?.modal === 'menu');
+  assert.deepEqual(await p.evaluate(() => __mop.saves.data.routes.aurora), { solo:80, team:99 });
 });

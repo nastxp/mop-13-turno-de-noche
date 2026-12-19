@@ -1,3 +1,4 @@
+import { twin, PAIRS, BOOST_SECONDS } from '../core/twinDoors';
 import { titleScreen } from './title';
 import { RepairPanel, repairShell } from './RepairPanel';
 import { makeBoard, stepBoard, validBoard, type RepairBoard, type RepairKind } from '../core/maintenance';
@@ -296,7 +297,9 @@ export class UI {
     this.bar('st', s.stamina / 100);
     this.bar('o2', s.o2 / 100);
     this.$.o2row.classList.toggle('hidden', s.o2 >= 99.5 && s.oxygen > 30);
-    this.$.status.textContent = s.status;
+    const boost = this.scene?.pairs.countdown(this.scene.t) ?? '';
+    this.$.status.textContent = s.status || boost;
+    this.$.status.classList.toggle('boost', !!boost && !s.status);
     if (s.stamps && this.scene) {
       const known = (saves.data.passport[this.scene.shipStyle] ?? 0) | this.announcedStamps;
       const newStamps = stamps.filter(mark => s.stamps! & mark.bit & ~known);
@@ -395,7 +398,10 @@ export class UI {
     this.vignette.classList.toggle('on', severe);
     this.vignette.classList.toggle('calm', saves.data.settings.reduceFx);
     if (this.scene) this.minimap.draw(this.scene, s.alerts, this.pinned);
-    if (this.bigMap && this.scene && this.modal === 'map') this.bigMap.draw(this.scene, s.alerts, this.pinned);
+    if (this.bigMap && this.scene && this.modal === 'map') {
+      this.bigMap.draw(this.scene, s.alerts, this.pinned);
+      this.updateDoors(this.scene);
+    }
   }
 
   setTasksCollapsed(v: boolean) {
@@ -412,7 +418,9 @@ export class UI {
     const done = tasks.filter((t) => t.done).length;
     if (this.tasksCollapsed) {
       const next = tasks.find((t) => !t.done && !t.failed && t.kind !== 'survive');
-      el.innerHTML = `<h4>TAREAS ${done}/${tasks.length} <small>${this.touch.enabled ? '＋' : '[TAB] VER'}</small></h4>${next ? `<div class="next">▸ ${esc(next.title)}</div>` : ''}`;
+      const title = next?.kind === 'room_clean' && next.room && this.scene
+        ? `Fregar ${this.scene.map.room(next.room).def?.short ?? ROOM_NAMES[next.room]} · ${next.target} %` : next?.title;
+      el.innerHTML = `<h4>TAREAS ${done}/${tasks.length} <small>${this.touch.enabled ? '＋' : '[TAB] VER'}</small></h4>${title ? `<div class="next">▸ ${esc(title)}</div>` : ''}`;
       return;
     }
     const rows = tasks.map((t) => {
@@ -687,15 +695,17 @@ export class UI {
   }
 
   private showPassport() {
-    const { passport, settings } = saves.data;
+    const { passport, settings, routes } = saves.data;
     const count = stampCount(passport);
     this.open('help', `<div class="card passport">
       <div class="eyebrow">MOP-13 &nbsp; / &nbsp; Expediente de servicio</div>
       <h2>Pasaporte de la flota <span>${count} / ${totalStamps}</span></h2>
-      <p>Consigue cada sello en un turno, a solas o en equipo. Llega a las 06:00 o ficha la salida en Zen o Infinito. Los sellos no caducan.</p>
+      <p>Consigue cada sello en un turno, a solas o en equipo. Llega a las 06:00 o ficha la salida en Zen o Infinito. Los sellos no caducan. Completa las cuatro parejas de puertas y termina el turno para guardar tu mejor tiempo por nave, en solitario o en equipo.</p>
       <div class="ports">${shipIds.map(id => `<button data-port="${id}" aria-pressed="${settings.ship === id}">
         <small>${fleet[id].number} · ${fleet[id].type}</small><strong>${fleet[id].name}</strong>
         ${stamps.map(s => `<span class="${(passport[id] ?? 0) & s.bit ? 'earned' : ''}">${(passport[id] ?? 0) & s.bit ? '✓' : '○'} ${s.title}</span>`).join('')}
+        ${routes[id]?.solo ? `<small>Ruta en solitario · ${fmtTime(routes[id]!.solo!)}</small>` : ''}
+        ${routes[id]?.team ? `<small>Ruta en equipo · ${fmtTime(routes[id]!.team!)}</small>` : ''}
         <em>${id === settings.ship ? 'Nave elegida' : 'Elegir nave'}</em></button>`).join('')}</div>
       ${stamps.map(s => `<p><b>${s.title}</b> · ${s.goal}.</p>`).join('')}
       <div class="flight-log">${count === totalStamps ? 'Uniforme Eclipse desbloqueado' : `Uniforme Eclipse · Faltan ${totalStamps - count} de ${totalStamps} sellos`}</div>
@@ -1141,8 +1151,12 @@ private clearPreview?: () => void;
       <p>Pulsa E, A en el mando o el botón de interacción junto a una avería para abrir su panel. Ajusta la presión del inodoro, gira los contactos, alinea las válvulas, fija el parche o equilibra el reactor. Puedes activar la guía para ver el siguiente paso. El turno sigue en marcha. Esc o B te permite salir.</p>
       <p>En gravedad cero flotan también la tripulación, los bichos y los drones. Frena con impulsos cortos en sentido contrario y aléjate de las brechas. Si falla el generador, repara el panel del puente. En la misión Gravedad cero dura todo el turno.</p>
       <p>Pulsa G, la derecha de la cruceta o el reloj para iluminar los residuos cercanos. El azul indica manchas, el ámbar con una barra indica sólidos y la cruz roja marca peligros eléctricos o corrosivos. Se recarga en nueve segundos.</p>
-      <h3>RACHAS Y GUARDIA DIARIA</h3>
+      <h3>RACHAS Y PRIMAS</h3>
       <p>Encadena cuatro residuos con un máximo de 12 segundos entre ellos. Espera 9 segundos para cobrar 12 CR o pulsa F, B en el mando o el aviso para triplicar la prima. Entrará una plaga y tendrás 45 segundos para retirar otros seis residuos. Solo arriesgas esa prima. Hay dos oportunidades por turno y las decide el anfitrión. Las huellas, la espuma, el hielo y el agua no cuentan. En Zen no hay primas.</p>
+      <h3>PUERTAS GEMELAS</h3>
+      <p>Las dos salas que se miran desde el pasillo comparten un circuito. Retira dos residuos en cada una o recoge el último que quede. Se encienden dos luces por puerta. No cuentan las obras de arte, la espuma, el hielo ni las huellas y el agua que aparecen después de empezar.</p>
+      <p>Elige dónde terminar. Arriba ganas Turbo para fregar y aspirar más rápido y con más alcance. La fregona deja de saturarse. El depósito de la aspiradora puede llenarse y los líquidos siguen siendo peligrosos. Abajo ganas Agarre para correr sin cansarte ni resbalar. Toda la cuadrilla recibe ${BOOST_SECONDS} segundos por pareja, una vez por turno. Consulta el mapa para elegir la ruta.</p>
+      <h3>GUARDIA DIARIA</h3>
       <p>La guardia diaria cambia a las 00:00 UTC. Cada residuo suma 10 puntos, cada punto de limpieza 2, cada tarea 75 y cada prima triplicada 120. La mejor racha se multiplica por 15. Termina los tres minutos para guardar la puntuación del equipo.</p>
       <h3>CONSEJOS</h3>
       <ul>
@@ -1213,6 +1227,7 @@ private clearPreview?: () => void;
         <div><kbd>ESC</kbd> pausa</div>`}
       </div>
       ${this.scene?.rules.has('zen') ? '' : '<p class="bonus-tip">Encadena 4 residuos en intervalos de 12 s. Cobra 12 CR o arriesga la prima ante una plaga y limpia 6 más en 45 s por 36 CR.</p>'}
+      <p class="bonus-tip"><b>Puertas gemelas</b> · Limpia dos residuos o el último en cada sala enfrentada. Termina arriba para ganar Turbo o abajo para ganar Agarre. Consulta el mapa.</p>
       <p class="pad-keys">A Interactuar · RT Usar · LT Correr · LB / RB Herramientas · Y Cámara · Menú Pausa</p>
       <div class="row-btns"><button class="primary" data-act="go">Fichar y empezar el turno</button></div></div>`);
     this.on('[data-act="go"]', () => { this.close(); onStart(); });
@@ -1277,6 +1292,32 @@ private clearPreview?: () => void;
     render();
   }
 
+  /** El plano conserva la misma disposición que la cubierta, también en POV. */
+  private updateDoors(sc: GameScene) {
+    const root = this.overlay.querySelector<HTMLElement>('[data-doors]');
+    if (!root) return;
+    const here = sc.map.roomAtPx(sc.player.x, sc.player.y);
+    const pairs = sc.pairs;
+    const count = `${pairs.completed}/${PAIRS}`;
+    const badge = root.querySelector('b')!;
+    if (badge.textContent !== count) badge.textContent = count;
+    const passage = root.querySelector('[data-passage]')!;
+    const pct = `Pasillo · ${Math.floor(sc.dirt.roomClean('pasillo'))} %`;
+    if (passage.textContent !== pct) passage.textContent = pct;
+    for (const cell of root.querySelectorAll<HTMLElement>('[data-door]')) {
+      const room = sc.map.room(cell.dataset.door as keyof typeof ROOM_NAMES);
+      const slot = room.slot;
+      const linked = pairs.linked(slot);
+      const stage = linked ? 'linked' : pairs.level(slot) === 2 ? 'ready' : pairs.level(twin(slot)) === 2 ? 'target' : 'idle';
+      const state = linked ? 'Unidas' : stage === 'ready' ? 'Lista' : `${pairs.level(slot)}/2`;
+      const line = `${Math.floor(sc.dirt.roomClean(room.id))} % · ${state}`;
+      const output = cell.querySelector('small')!;
+      if (output.textContent !== line) output.textContent = line;
+      if (cell.dataset.stage !== stage) cell.dataset.stage = stage;
+      cell.classList.toggle('here', room.id === here);
+    }
+  }
+
   toggleMap() {
     const sc = this.scene;
     if (!sc || !this.inGame() || (this.modal && this.modal !== 'map')) return;
@@ -1285,12 +1326,19 @@ private clearPreview?: () => void;
     this.open('map', `<div class="card bigmap" style="max-width:960px"><h2>MAPA DE LA USC DESASTRE</h2>
       <canvas data-k="big"></canvas>
       <div class="legend"><span><i style="background:#ffd23f"></i>MOP-13</span><span><i style="background:#e8e6f8"></i>Tripulación</span><span><i style="background:#5dff9b"></i>Criatura</span><span><i style="background:#ff8a3d"></i>Fuego</span><span><i style="background:#ff4d5a"></i>Puerta bloqueada / alerta grave</span></div>
-      <div class="legend">${sc.map.rooms.map((r) => `<span><i style="background:${r.accent}"></i>${esc(r.name)} · ${Math.round(sc.dirt.roomClean(r.id))} %</span>`).join('')}</div>
+      <section class="doors" data-doors>
+        <div class="door-head">Puertas gemelas <b></b> <span data-passage></span></div>
+        <div class="door-grid">${sc.map.rooms.filter(r => r.slot >= 0).sort((a,b) => a.slot - b.slot).map(r =>
+          `<div data-door="${r.id}" title="${esc(r.name)}"><i style="background:${r.accent}"></i><span>${esc(r.def!.short)}</span><small></small></div>`).join('')}</div>
+        <p>Retira dos residuos o el último en las dos salas de una columna. La segunda puerta activa ${BOOST_SECONDS} s para todo el equipo.</p>
+        <p><strong>Arriba · Turbo</strong> Friega y aspira con más rapidez y alcance. <strong>Abajo · Agarre</strong> Corre sin cansarte ni resbalar.</p>
+      </section>
       <div class="row-btns"><button class="primary" data-act="close">Cerrar [M]</button></div></div>`);
     const c = this.overlay.querySelector<HTMLCanvasElement>('[data-k="big"]')!;
     this.bigMap = new Minimap(c, 7);
     this.bigMap.setMap(sc.map);
     this.bigMap.draw(sc, sc.allAlerts(), this.pinned);
+    this.updateDoors(sc);
     this.on('[data-act="close"]', () => { this.close(); sc.setPaused(false); });
   }
 
@@ -1316,6 +1364,8 @@ private clearPreview?: () => void;
       <div class="flight-log" data-k="results">
         <b>${r.total > 0 ? '+' : ''}${r.total} CR · +${r.xp} XP</b>
         ${record ? `<strong>${r.dailyScore} pts · ${record}</strong>` : ''}
+        ${r.doors ? `<strong>Puertas gemelas · ${r.doors.pairs}/${PAIRS}${r.doors.seconds ? ' · ' + fmtTime(r.doors.seconds) : ''}</strong>` : ''}
+        ${r.personal?.routeBest ? `<span>${r.personal.newRoute ? 'Nueva mejor ruta' : 'Mejor ruta'} ${r.doors?.team ? 'en equipo' : 'en solitario'} · ${fmtTime(r.personal.routeBest)}</span>` : ''}
         ${r.challenge ? `<span>${r.challenge.done ? 'Desafío superado' : 'Desafío pendiente'} · ${esc(r.challenge.title)}</span>` : ''}
         ${earned.length ? `<strong>Sellos nuevos · ${earned.join(' · ')}</strong>` : ''}
         <span>Pasaporte ${stampCount(d.passport)}/${totalStamps} · ${nextGoal(d.passport, this.scene?.shipStyle ?? d.settings.ship, r.mode === 'zen')}</span>

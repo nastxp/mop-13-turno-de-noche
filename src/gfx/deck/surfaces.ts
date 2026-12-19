@@ -95,10 +95,10 @@ function markings(label: string) {
     g.fillStyle = '#ffc154';
     g.fillRect(0, 0, 9, 512);
     g.textAlign = 'center';
-    g.fillStyle = '#d9faff';
-    g.font = 'bold 76px sans-serif';
+    g.fillStyle = '#f2fcff';
+    g.font = 'bold 87px "Chakra Petch", sans-serif';
     g.scale(1, 4);
-    g.fillText(label, 260, 90, 456);
+    g.fillText(label, 259, 94, 470);
   });
 }
 

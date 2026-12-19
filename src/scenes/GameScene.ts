@@ -1,3 +1,4 @@
+import { TwinDoors, countsForChain, countsForDoor, twin, prize, boostName, BOOST_SECONDS, PAIRS } from '../core/twinDoors';
 import { looseStep } from '../core/gravity';
 import Phaser from 'phaser';
 import { DEPTH, sortDepth, TILE, WORLD_H, WORLD_W, shiftTime, DEBUG } from '../config';
@@ -68,6 +69,7 @@ export class GameScene extends Phaser.Scene {
   missions!: MissionManager;
   stats!: ShiftStats;
   bonus = new ShiftBonus();
+  pairs = new TwinDoors();
   private dailyAlarm = false;
   scanLeft = 0;
   scanX = 0;
@@ -244,6 +246,7 @@ export class GameScene extends Phaser.Scene {
     }
     this.stats = new ShiftStats();
     this.bonus = new ShiftBonus();
+    this.pairs = new TwinDoors();
     this.dailyAlarm = false;
     this.scanLeft = 0;
     this.ship = new ShipSystems(this);
@@ -637,9 +640,24 @@ export class GameScene extends Phaser.Scene {
       if (this.rng.chance(0.5)) this.announce('vomit', { pct: Math.round(this.ship.morale) }, { room: c.room() ?? 'pasillo' });
     });
     bus.on('dirt:removed', (d: Dirt, reason: string) => {
-      if (reason === 'player' && this.netRole !== 'client' && !this.attract && !this.over && this.started &&
-          !this.rules.has('zen') && !d.art && !['espuma','agua','hielo','huellas'].includes(d.type)) {
-        this.bonus.clean(this.t, (this.cfg.duration ?? Infinity) - this.t);
+      if (reason === 'player' && this.netRole !== 'client' && !this.attract && !this.over && this.started) {
+        if (!this.rules.has('zen') && countsForChain(d)) this.bonus.clean(this.t, (this.cfg.duration ?? Infinity) - this.t);
+        if (d.room && d.room !== 'pasillo' && countsForDoor(d)) {
+          const slot = this.map.room(d.room).slot;
+          if (this.pairs.level(slot) < 2) {
+            const last = !this.dirt.list.some(other => other.room === d.room && countsForDoor(other));
+            const earned = this.pairs.clean(slot, last, this.t);
+            if (earned === 'ready') {
+              const next = this.map.rooms.find(r => r.slot === twin(slot))!;
+              ui.toast(`Sigue en ${next.def!.short} · ${boostName[prize(next.slot)]} +${BOOST_SECONDS} s`);
+              audio.sfx('doorReady');
+            } else if (earned === 'grip' || earned === 'turbo') {
+              const power = earned === 'grip' ? 'Agarre · Sprint seguro' : 'Turbo · Limpieza rápida';
+              ui.toast(`${this.pairs.completed}/${PAIRS} · ${power} · +${BOOST_SECONDS} s`, earned === 'turbo' ? 'fregona' : 'task');
+              audio.sfx(earned === 'grip' ? 'gripOn' : 'turboOn');
+            }
+          }
+        }
       }
       if (d.art && this.artFrame) { this.artFrame.destroy(); this.artFrame = null; }
     });
@@ -1509,6 +1527,7 @@ export class GameScene extends Phaser.Scene {
     return {
       stamps: earnStamps(s.residuesRemoved, s.tasksDone, this.bonus.best),
       bonus: this.bonus.status(this.t),
+      pairs: this.pairs.snapshot(),
       modeLabel: this.modeLabel(),
       timeStr: shiftTime(this.t, dur),
       subStr: dur ? `quedan ${fmtTime(dur - this.t)}` : `llevas ${fmtTime(this.t)}`,

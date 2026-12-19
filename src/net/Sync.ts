@@ -217,7 +217,7 @@ export class HostSync {
     const w = this.w;
     switch (d.a) {
       case 'repair': w.interactions.get(p)?.work(d.ticket, d.revision, d.index); break;
-      case 'slip': p.slipConsequences(); break;
+      case 'slip': if (!w.pairs.active('grip', w.t)) p.slipConsequences(); break;
       case 'place': {
         const tool = d.tool === 'robot' ? 'robot' : 'trampa';
         const ts = p.tools[tool];
@@ -610,6 +610,7 @@ export class ClientSync {
   private applyHud(h: any) {
     const w = this.w;
     this.hud = h;
+    w.pairs.sync(h.pairs, w.t);
     this.alerts = h.al ?? [];
     this.tasks = h.tk ?? [];
     w.setCooldowns(h.cd?.[0] ?? 0, h.cd?.[1] ?? 0);

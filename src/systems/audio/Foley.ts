@@ -274,6 +274,16 @@ export class Foley {
         noise(3900, 750, 0.047, 0.075);
         tone(828, 0.068, 0.035, 398);
         break;
+      case 'doorReady':
+        tone(523.25, 0.23, 0.057);
+        tone(783.99, 0.32, 0.045, 783.99, 0.092);
+        break;
+      case 'turboOn':
+      case 'gripOn': {
+        const notes = name === 'turboOn' ? [523.25, 659.25, 783.99, 1046.5] : [392, 523.25, 659.25, 783.99];
+        notes.forEach((f, i) => tone(f, 0.39, 0.054, f, i * 0.068, 'triangle', 0.01));
+        break;
+      }
       case 'scan':
         tone(264, .28, .054, 1040, 0, 'sine');
         tone(1040, .35, .033, 831, .23, 'sine');

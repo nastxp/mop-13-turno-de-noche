@@ -14,6 +14,18 @@ Elegimos cinco referentes por las acciones que comparten con MOP-13. Las página
 | [Lethal Company](https://store.steampowered.com/app/1966720/) | Decidir cuánto riesgo asumir por una recompensa mayor | La cuadrilla puede cobrar o arriesgar la prima. Un fracaso deja intacto el resto del sueldo. |
 | [Deep Rock Galactic](https://store.steampowered.com/app/548430/) | Cooperación en espacios que varían y peligros que obligan a reaccionar | La semilla fija el escenario de la guardia. La nave modifica la ambientación y el tipo de emergencia asociada al reto. |
 
+## Puertas gemelas
+
+«El puente está limpio y solo falta un charco de café en el laboratorio. ¿Lo recoges ya para cruzar la cubierta corriendo o guardamos el impulso hasta que haya una avería?»
+
+Cada columna del pasillo enlaza dos salas. El mapa muestra el progreso en las mismas dos filas que la cubierta. Se enciende una luz por residuo retirado por la cuadrilla o su dron y la segunda si era el último válido. No cuentan el arte, la espuma, el hielo, las huellas recientes ni el agua creada durante el turno. Una puerta cargada espera sin caducar.
+
+La segunda puerta da 20 segundos a la cuadrilla. Terminar arriba activa Turbo, que amplía el barrido un 45 %, aumenta el ritmo de fregado y aspiración un 65 % y evita saturar la fregona. La Superfregona sigue consumiendo batería. El depósito y el desgaste por líquidos de la aspiradora se mantienen incluso en Sin agua. Terminar abajo activa Agarre, que permite correr sin gastar resistencia ni resbalar. La gravedad cero conserva su inercia. Las ventajas distintas pueden coincidir. Las iguales suman tiempo. Cada pareja se usa una vez y el siguiente turno empieza a cero.
+
+Al unir las cuatro se anota el tiempo de la última pareja. Llega al final del turno o ficha la salida en Zen o Infinito para conservar la mejor marca en el pasaporte. Cada nave tiene un registro en solitario y otro en equipo. Comparten registro las distintas semillas, dificultades y mejoras del mismo tipo de partida. Es una referencia personal. Esta ruta no añade créditos, compra obligatoria, penalización ni clasificación pública.
+
+Para comprobarlo, inicia la semilla MOP13 y sitúate en el pasillo entre el puente y el laboratorio. Comprueba los carteles y los botones en vertical y al girar el móvil. Completa primero el laboratorio y después el puente. Repite en orden inverso en el siguiente turno. En cooperativo, comprobad que ambos veis la misma pareja y el mismo vencimiento.
+
 ## Un turno de prueba
 
 1. En **Más modos**, inicia la **Guardia diaria**. Dura tres minutos. La fecha UTC fija una nave y una semilla para repetir el desafío. El récord se guarda en el perfil local.
