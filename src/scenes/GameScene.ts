@@ -40,7 +40,8 @@ import { BossSystem } from '../systems/BossSystem';
 import { SecretsSystem } from '../systems/SecretsSystem';
 import { audio } from '../systems/AudioManager';
 import { saves } from '../systems/SaveManager';
-import { buildReport, type EndReason } from '../systems/Evaluation';
+import { earnStamps } from '../core/passport';
+import { buildReport, hasActivity, type EndReason } from '../systems/Evaluation';
 import { ui, type HudState } from '../ui/UI';
 import { mp } from '../net/Net';
 import { HostSync, ClientSync, ensurePeerTexture } from '../net/Sync';
@@ -345,6 +346,9 @@ export class GameScene extends Phaser.Scene {
     else if (c.mode === 'caos') memo = 'El Director de Caos ha tomado demasiado café. Todo ocurrirá más rápido, más fuerte y más pegajoso. Puede fichar la salida desde la pausa.';
     else if (c.mode === 'desafio') memo = this.mission?.memo ?? (c.challengeDesc ?? 'Reglas especiales en vigor.');
     else memo = 'No hay hora de salida. La nave se volverá cada vez más caótica. Puede fichar la salida desde la pausa cuando quiera cobrar. O cuando ya no quede nave.';
+    if (c.mode === 'desafio') memo += this.mission
+      ? ` Para superar el desafío, llega a las 06:00 y cumple este objetivo. ${this.missions.challengeGoal().title}.`
+      : ' Sobrevive hasta las 06:00 para superar el desafío.';
     if (this.spec) memo += ` Especialización activa: ${this.specName()}.`;
     if (this.memoryNotes.length) memo += ` La nave recuerda: ${this.memoryNotes.join(' ')}`;
     return memo;
@@ -1344,14 +1348,15 @@ export class GameScene extends Phaser.Scene {
       this.hudT -= dt;
       if (this.hudT <= 0) { this.hudT = 0.12; ui.updateHud(this.hudState()); }
       if (!this.tasksFolded && this.t > 18) { this.tasksFolded = true; ui.setTasksCollapsed(true); }
-      if (this.cfg.duration && this.t >= this.cfg.duration) this.endShift('time');
-      else if (this.ship.integrity <= 0) {
+      if (this.ship.integrity <= 0) {
         this.shake(0.03, 1200);
         audio.sfx('explosion');
         this.fx.explosion(this.player.x, this.player.y);
         ui.message('Integridad estructural: 0 %. La nave se ha partido. Se ruega abandonar el puesto ordenadamente.', 3);
         this.time.delayedCall(1200, () => this.endShift('destroyed'));
         this.over = true;
+      } else if (this.cfg.duration && this.t >= this.cfg.duration && !(this.netRole === 'solo' && this.player.dead)) {
+        this.endShift('time');
       }
     } else {
       // la demo del menú no debe degenerar: se repara sola
@@ -1496,11 +1501,13 @@ export class GameScene extends Phaser.Scene {
     const s = this.stats;
     const clean = this.ship.hygiene;
     const base = dur ? 100 * Math.min(1, this.t / dur) : (this.t / 60) * 14;
-    const credits = Math.round(this.bonus.credits + base + clean * 0.6 + s.emergenciesResolved * 6 + s.taskRewards + s.crewRescued * 10 + s.creaturesCaptured * 25 + s.creaturesRepelled * 10
+    const active = hasActivity(this) || (this.cfg.mode === 'infinito' && this.t >= 60);
+    const credits = !active ? 0 : Math.round(this.bonus.credits + base + clean * 0.6 * Math.min(1, this.t / 60) + s.emergenciesResolved * 6 + s.taskRewards + s.crewRescued * 10 + s.creaturesCaptured * 25 + s.creaturesRepelled * 10
       + s.bodiesRecovered * 12 + s.bossesDefeated * 40 + s.secretsFound * 5 + s.curedByPlayer * 6
       - s.mopsBroken * 15 - s.vacuumsBroken * 20 - s.playerCaused.length * 5 - s.foamOnCrew * 3 - (100 - this.ship.integrity) * 0.5);
     const b = this.bosses;
     return {
+      stamps: earnStamps(s.residuesRemoved, s.tasksDone, this.bonus.best),
       bonus: this.bonus.status(this.t),
       modeLabel: this.modeLabel(),
       timeStr: shiftTime(this.t, dur),
@@ -1536,7 +1543,7 @@ export class GameScene extends Phaser.Scene {
       timeStr: sh.timeStr, subStr: sh.subStr, progress: sh.progress,
       clean: this.ship.hygiene, integrity: this.ship.integrity, power: this.ship.power, oxygen: this.ship.oxygen, morale: this.ship.morale, zeroG: this.ship.zeroG,
       contam: this.disease.globalContam(),
-      credits: sh.credits, bonus: sh.bonus,
+      credits: sh.credits, bonus: sh.bonus, stamps: sh.stamps,
       tool: p.tool, tools: p.tools, available: p.available, carrying: p.carrying, carryName: p.body?.name ?? null,
       tasks: this.missions.tasks, alerts, roomName: ROOM_NAMES[room], roomClean: this.dirt.roomClean(room), favors: this.favors,
       boss: sh.boss,
@@ -1564,6 +1571,8 @@ export class GameScene extends Phaser.Scene {
   endShift(reason: EndReason) {
     if (this.over && reason !== 'destroyed') return;
     if (this.stats.timeSurvived > 0) return;
+    if (this.ship.integrity <= 0) reason = 'destroyed';
+    else if (this.netRole === 'solo' && this.player.dead) reason = 'death';
     this.over = true;
     const won = reason === 'time' || (reason === 'quit' && !this.cfg.duration);
     this.missions.finish(won);
@@ -1572,25 +1581,22 @@ export class GameScene extends Phaser.Scene {
     audio.stopLoops();
     audio.stopMusic();
     const report = buildReport(this, reason);
-    this.hostSync?.endShift(report);
-    const d = saves.data;
-    d.credits = Math.max(0, d.credits + report.total);
-    d.shifts++;
-    saves.recordDaily(this.cfg.daily, report.dailyScore);
-    if (this.cfg.mode === 'historia' && reason === 'time') d.night = Math.max(d.night, this.cfg.night + 1);
-    if (this.mission && reason === 'time' && !d.missionsDone.includes(this.mission.id)) d.missionsDone.push(this.mission.id);
-    if (this.cfg.mode === 'desafio' && won && this.cfg.challenge && !d.missionsDone.includes(`c_${this.cfg.challenge}`)) d.missionsDone.push(`c_${this.cfg.challenge}`);
-    if (this.stats.bossesDefeated && this.mission?.boss && !d.bosses.includes(this.mission.boss)) d.bosses.push(this.mission.boss);
-    if (this.cfg.mode === 'infinito') d.bestInfinite = Math.max(d.bestInfinite, this.t);
-    for (const a of this.stats.achievements) if (!d.achievements.includes(a)) d.achievements.push(a);
-    this.saveMemory();
-    const ups = saves.addXp(report.xp);
-    d.history.push({ date: new Date().toISOString(), mode: this.cfg.mode, grade: report.grade, credits: report.total, night: this.cfg.night });
-    if (d.history.length > 20) d.history.shift();
-    d.lastSeed = this.cfg.seed;
-    saves.save();
+    this.hostSync?.endShift({ ...report });
+    const ups = saves.settle(report, this.shipStyle, this.cfg.daily, false, this.cfg.challenge);
+    if (!report.empty) {
+      const d = saves.data;
+      if (this.cfg.mode === 'historia' && reason === 'time') d.night = Math.max(d.night, this.cfg.night + 1);
+      if (this.mission && reason === 'time' && report.challenge?.done !== false &&
+          !d.missionsDone.includes(this.mission.id)) d.missionsDone.push(this.mission.id);
+      if (this.stats.bossesDefeated && this.mission?.boss && !d.bosses.includes(this.mission.boss)) d.bosses.push(this.mission.boss);
+      if (this.cfg.mode === 'infinito') d.bestInfinite = Math.max(d.bestInfinite, this.t);
+      for (const a of this.stats.achievements) if (!d.achievements.includes(a)) d.achievements.push(a);
+      this.saveMemory();
+      d.lastSeed = this.cfg.seed;
+      saves.save();
+    }
     ui.labels.clear();
-    audio.sfx(report.grade === 'DESPEDIDO' ? 'error' : 'coin');
+    if (!report.empty) audio.sfx(report.grade === 'DESPEDIDO' ? 'error' : 'coin');
     const mode = this.cfg.mode;
     this.time.delayedCall(reason === 'time' ? 400 : 200, () => {
       ui.showEvaluation(report, ups,

@@ -16,7 +16,7 @@ before(async () => {
   const port = bind.address().port;
   await new Promise((resolve) => bind.close(resolve));
   origin = `http://127.0.0.1:${port}`;
-  server = spawn(process.execPath, ['deploy/server.js', '../dist'], {
+  server = spawn(process.execPath, ['deploy/server.js'], {
     env: { ...process.env, HOST: '127.0.0.1', PORT: String(port) },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
@@ -140,6 +140,11 @@ for (const mode of ['zen', 'infinite']) {
     const report = await p.innerText('.eval');
     assert.doesNotMatch(report, /abandonado/);
     assert.match(report, /Salida registrada/);
+    assert.match(report, /SIN ACTIVIDAD/);
+    assert.deepEqual(await p.evaluate(() => {
+      const { credits, xp, level, history, shifts, bestInfinite } = __mop.saves.data;
+      return [credits, xp, level, history.length, shifts, bestInfinite];
+    }), [0, 0, 1, 0, 0, 0]);
     if (mode === 'zen') assert.doesNotMatch(report, /turno infinito/i);
     assert.equal(await p.evaluate(() => __mop.scene().missions.tasks.find((x) => x.kind === 'survive').done), true);
   });
@@ -289,8 +294,20 @@ test('Sala local con anfitrión WebSocket e invitado táctil por sondeo HTTP', a
   assert.ok(use.y >= pause.y + pause.height, 'El botón de pausa no debe tapar USAR');
   await guest.tap('[data-t=pause]');
   await click(guest, 'resume');
-  await quit(a);
+  await a.evaluate(() => {
+    const w = __mop.scene();
+    w.stats.residuesRemoved = 6;
+    w.endShift('time');
+  });
+  await a.locator('.eval').waitFor();
   await guest.locator('.eval').waitFor();
+  const result = (p) => p.evaluate(() => {
+    const d = __mop.saves.data;
+    return [d.shifts, d.credits, d.xp, d.passport.fragua];
+  });
+  assert.deepEqual(await result(a), await result(guest));
+  assert.equal((await result(guest))[3] & 1, 1);
+  assert.equal(await guest.evaluate(() => __mop.saves.data.night), 1);
   await click(a, 'menu');
   await guest.locator('.mp-codebig').waitFor();
   await click(a, 'leave');
@@ -665,6 +682,9 @@ test('Guardia diaria, oferta de riesgo, pago y récord guardado', { timeout: 120
   await p.locator('.eval').waitFor();
   assert.match(await p.innerText('.eval'), /Prima por rachas/);
   assert.ok(await p.evaluate(() => __mop.saves.data.daily.score >= 370));
+  assert.match(await p.innerText('[data-k=results]'), /Primera marca del día/);
+  assert.match(await p.innerText('[data-k=results]'), /Primera pasada.*Sin pausa/);
+  assert.equal(await p.evaluate(() => __mop.saves.data.passport[__mop.scene().shipStyle] & 5), 5);
   assert.equal(await p.evaluate(() => __mop.saves.data.night), 1);
 });
 
@@ -911,4 +931,246 @@ test('El taller permite practicar las cinco averías sin iniciar turno ni dar cr
   assert.equal(await p.evaluate(() => JSON.stringify(__mop.saves.data)), before);
   await click(p, 'back');
   await p.locator('[data-act=workshop]').waitFor();
+});
+
+test('El fin de turno da prioridad al casco y evita dos nóminas en el mismo fotograma', async (t) => {
+  const p = await page(t, { save: { settings: { uiScale: 1.4, reduceFx: true } } });
+  await start(p);
+  await p.evaluate(() => {
+    const w = __mop.scene();
+    w.bosses.spawn('reina');
+    w.emerg.breakPanel(
+      w.map.fixtures.find((f) => f.isGravity),
+      'test',
+      false,
+    );
+    w.hudT = 0;
+  });
+  await p.waitForSelector('.bossbar:not(.hidden)');
+  for (const [width, height] of [
+    [1280, 720],
+    [1024, 768],
+    [854, 480],
+  ]) {
+    await p.setViewportSize({ width, height });
+    assert.ok(
+      await p.evaluate(() => {
+        const rect = (sel) => document.querySelector(sel).getBoundingClientRect();
+        return (
+          rect('.clock').bottom <= rect('.bossbar').top &&
+          rect('.bossbar').left >= rect('.hud-tasks').right &&
+          rect('.bossbar').right <= rect('.ship').left
+        );
+      }),
+      'Reloj, jefe, nave y tareas sin solape a ' + width,
+    );
+  }
+  await p.evaluate(() => {
+    const w = __mop.scene();
+    w.t = w.cfg.duration - 0.005;
+    w.ship.integrity = 0;
+    w.update(0, 25);
+  });
+  await p.locator('.eval').waitFor();
+  assert.match(await p.innerText('.eval'), /nave ha quedado destruida/);
+  assert.deepEqual(
+    await p.evaluate(() => {
+      __mop.scene().endShift('destroyed');
+      const d = __mop.saves.data;
+      return [d.night, d.shifts, d.history.length, d.history[0].grade, d.passport.aurora];
+    }),
+    [1, 1, 1, 'DESPEDIDO', 0],
+  );
+});
+
+test('Salir de Historia sin trabajar conserva saldo, XP e historial y se puede repetir', async (t) => {
+  const p = await page(t, { save: { credits: 71, xp: 51, level: 2, shifts: 1, settings: { reduceFx: true } } });
+  await start(p);
+  await quit(p);
+  assert.match(await p.innerText('.eval'), /SIN ACTIVIDAD/);
+  assert.deepEqual(
+    await p.evaluate(() => {
+      const d = __mop.saves.data;
+      return [d.credits, d.xp, d.level, d.shifts, d.night, d.history.length];
+    }),
+    [71, 51, 2, 1, 1, 0],
+  );
+  await click(p, 'retry');
+  await click(p, 'go');
+  await p.waitForFunction(() => __mop.scene().started);
+  const values = await p.evaluate(() => {
+    const w = __mop.scene(),
+      tasks = w.missions;
+    const goal = tasks.tasks.find((t) => t.kind === 'timed_room');
+    w.t = goal.deadline - 0.02;
+    tasks.checkT = 0.3;
+    w.dirt.roomClean = () => 79.9;
+    tasks.update(0.01);
+    const pct = goal.progress;
+    w.dirt.roomClean = () => 80;
+    tasks.update(0.01);
+    const last = tasks.tasks.find((t) => t.kind === 'room_clean');
+    w.dirt.roomClean = () => 86;
+    w.player.dead = true;
+    w.endShift('time');
+    return [pct, goal.done, last.done, __mop.saves.data.night, __mop.saves.data.history.at(-1).grade];
+  });
+  assert.deepEqual(values, [79, true, true, 1, 'DESPEDIDO']);
+});
+
+test('Pasaporte, meta final, persistencia del uniforme y vestuario horizontal', async (t) => {
+  const p = await page(t, {
+    touch: true,
+    save: { passport: { aurora: 7, fragua: 7, nexo: 6 }, settings: { reduceFx: true } },
+  });
+  await p.setViewportSize({ width: 844, height: 390 });
+  await click(p, 'profile');
+  await click(p, 'wardrobe');
+  assert.ok(await p.isDisabled('[data-u=eclipse]'));
+  assert.ok(
+    await p.evaluate(() => {
+      const r = document.querySelector('.preview').getBoundingClientRect();
+      const save = document.querySelector('[data-act=save]').getBoundingClientRect();
+      return r.height >= 115 && r.top > 0 && r.bottom <= save.top && save.bottom <= innerHeight;
+    }),
+  );
+  await click(p, 'back');
+  await click(p, 'passport');
+  assert.equal(await p.locator('.ports .earned').count(), 8);
+  await p.click('[data-port=nexo]');
+  await click(p, 'play');
+  await start(p, 'zen');
+  await p.evaluate(() => {
+    const w = __mop.scene();
+    for (let i = 0; i < 6; i++)
+      w.dirt.remove(w.dirt.add('cafe', w.player.x, w.player.y, 0.6, { merge: false }), 'player');
+    w.endShift('quit');
+  });
+  await p.locator('.eval').waitFor();
+  assert.match(await p.innerText('[data-k=results]'), /Flota completa/);
+  await click(p, 'menu');
+  await click(p, 'profile');
+  await click(p, 'wardrobe');
+  await p.click('[data-u=eclipse]');
+  await click(p, 'save');
+  await p.reload();
+  await p.locator('#boot').waitFor({ state: 'detached' });
+  assert.deepEqual(
+    await p.evaluate(() => {
+      const d = __mop.saves.data;
+      return [d.look.uniform, d.passport.nexo, d.settings.ship];
+    }),
+    ['eclipse', 7, 'nexo'],
+  );
+});
+
+test('Almacenamiento denegado, recuperación y respeto a perfiles de versiones posteriores', async (t) => {
+  const p = await page(t);
+  await p.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = () => {
+      throw Error('QuotaExceeded');
+    };
+    __mop.saves.save();
+    Storage.prototype.setItem = original;
+  });
+  await p.locator('#profile-warning').waitFor();
+  await p.evaluate(() => __mop.saves.save());
+  assert.equal(await p.locator('#profile-warning').count(), 0);
+  await p.evaluate(() => localStorage.setItem('mop13-save-v1', JSON.stringify({ version: 3, credits: 785 })));
+  await p.reload();
+  await p.locator('#profile-warning').waitFor();
+  assert.equal(
+    await p.evaluate(() => {
+      __mop.saves.save();
+      return JSON.parse(localStorage.getItem('mop13-save-v1')).credits;
+    }),
+    785,
+  );
+});
+
+test('Salas con HTTP 503, reintento, tres fallos seguidos y vuelta al menú', { timeout: 75000 }, async (t) => {
+  const p = await page(t, { poll: true });
+  const outage = (route) => route.fulfill({ status: 503, body: 'Temporalmente fuera de servicio' });
+  await p.route('**/mp/**', outage);
+  await click(p, 'mp');
+  await p.waitForSelector('.mp-status.err');
+  await click(p, 'create');
+  await p.waitForSelector('.mp-status.err');
+  assert.match(await p.innerText('.mp-status'), /solitario/);
+  await p.unroute('**/mp/**', outage);
+  await click(p, 'create');
+  await p.locator('.mp-codebig').waitFor();
+  await p.route('**/mp/send?*', outage);
+  for (let i = 0; i < 3; i++) {
+    await p.evaluate(() => __mop.mp.session.sendTo('all', { k: 'test' }));
+    if (i < 2) await p.waitForFunction((n) => __mop.mp.session?.sendFailures === n, i + 1);
+  }
+  await p.locator('.mp-status.err').waitFor();
+  assert.match(await p.innerText('.mp-status'), /conexión/);
+  await click(p, 'back');
+  await p.locator('[data-act=story]').waitFor();
+});
+
+test('Servidor desde la raíz, cuatro jugadores, sala llena, relevo y cierre', async (t) => {
+  const call = (path, method = 'GET', body) =>
+    fetch(origin + path, { method, body, signal: AbortSignal.timeout(6000) });
+  assert.match(await (await call('/healthz?check=1')).text(), /ok · salas/);
+  assert.match(await (await call('/')).text(), /MOP-13/);
+  assert.ok(Array.isArray((await (await call('/mp/ice')).json()).iceServers));
+  const open = async () => (await (await call('/mp/open', 'POST')).json()).sid;
+  const ids = await Promise.all(Array.from({ length: 5 }, open));
+  const close = (i) => call('/mp/close?sid=' + ids[i], 'POST');
+  t.after(() => Promise.all(ids.map((_, i) => close(i))));
+  const send = async (i, msg) =>
+    assert.equal((await call('/mp/send?sid=' + ids[i], 'POST', JSON.stringify([msg]))).status, 200);
+  const receive = async (i) => (await call('/mp/recv?sid=' + ids[i])).json();
+  await send(0, { t: 'create', name: 'Equipo' });
+  const [{ code }] = await receive(0);
+  for (let i = 1; i <= 4; i++) {
+    await send(i, { t: 'join', code, name: 'P' + i });
+    const [reply] = await receive(i);
+    if (i === 4) assert.match(reply.msg, /llena/);
+    else assert.equal(reply.peers.length, i + 1);
+  }
+  await close(3);
+  await send(4, { t: 'join', code, name: 'Relevo' });
+  assert.equal((await receive(4))[0].peers.length, 4);
+  const pending = receive(4);
+  await send(0, { t: 'tx', to: 'all', d: { k: 'ready' } });
+  assert.equal((await pending)[0].d.k, 'ready');
+  await close(0);
+  assert.equal((await receive(4))[0].t, 'closed');
+  assert.equal((await call('/mp/recv?sid=' + ids[0])).status, 410);
+});
+
+test('Desafío con jefe desde sala, intento fallido, revancha y victoria en el expediente', { timeout: 150000 }, async t => {
+  const p = await page(t);
+  await click(p, 'mp');
+  await click(p, 'create');
+  await click(p, 'coopchallenge');
+  assert.equal(await p.locator('[data-ch]').count(), 13);
+  await click(p, 'back');
+  await click(p, 'coopchallenge');
+  await p.click('[data-ch=m_reina_moho]');
+  assert.match(await p.innerText('.brief'), /Para superar el desafío.*Derrotar a la Reina/);
+  const end = async won => {
+    await click(p, 'go');
+    await p.waitForFunction(() => __mop.scene().started);
+    await p.evaluate(won => {
+      const w = __mop.scene();
+      if (won) w.missions.bump('boss',1);
+      else w.missions.bump('room_clean',100);
+      w.endShift('time');
+    },won);
+    await p.locator('.eval').waitFor();
+    assert.equal(await p.evaluate(() => __mop.saves.data.missionsDone.includes('c_m_reina_moho')),won);
+  };
+  await end(false);
+  assert.match(await p.innerText('[data-k=results]'), /Desafío pendiente/);
+  await click(p, 'retry');
+  await end(true);
+  assert.match(await p.innerText('[data-k=results]'), /Desafío superado/);
+  await click(p,'menu');
+  await click(p,'leave');
 });

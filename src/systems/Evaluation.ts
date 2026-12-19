@@ -3,6 +3,7 @@ import { RESIDUES } from '../data/residues';
 import { ROOM_NAMES } from '../data/rooms';
 import { ACHIEVEMENTS } from './HumorSystem';
 import type { GameScene } from '../scenes/GameScene';
+import { earnStamps } from '../core/passport';
 import { fmtTime } from '../core/util';
 
 export type EndReason = 'time' | 'death' | 'destroyed' | 'quit';
@@ -21,6 +22,11 @@ export interface Report {
   ledger: { label: string; amount: number }[];
   total: number;
   dailyScore?: number;
+  empty?: boolean;
+  challenge?: { title: string; done: boolean };
+  stamps?: number;
+  // El récord y los sellos anteriores pertenecen al perfil de cada participante.
+  personal?: { fresh: number; previous?: number };
   xp: number;
   badges: { name: string; desc: string }[];
   playerCaused: string[];
@@ -29,6 +35,13 @@ export interface Report {
 }
 
 const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
+
+export function hasActivity(w: GameScene) {
+  const s = w.stats;
+  return s.residuesRemoved + s.binsEmptied + s.crewRescued + s.creaturesCaptured +
+    s.creaturesRepelled + s.fireCellsOut + s.panelsRepaired + s.breachesSealed + s.bodiesRecovered +
+    s.curedByPlayer + s.bossesDefeated + s.secretsFound + s.tasksDone > 0;
+}
 
 /** Panel corporativo de fin de turno: datos reales del turno + ironía institucional. */
 export function buildReport(w: GameScene, reason: EndReason): Report {
@@ -40,6 +53,9 @@ export function buildReport(w: GameScene, reason: EndReason): Report {
   let score = clean * 0.5 + Math.min(1, emergRatio) * 25 + w.ship.integrity * 0.15 + Math.min(10, s.crewRescued * 4) + s.tasksDone * 3 - s.playerCaused.length * 3 - injured * 5
     + s.bossesDefeated * 8 + Math.min(8, s.bodiesRecovered * 2) - corpsesLeft * 3 + Math.min(6, s.curedByPlayer * 2);
   const earlyDeparture = reason === 'quit' && w.cfg.duration !== null;
+  const empty = reason === 'quit' && !hasActivity(w) && (w.cfg.mode !== 'infinito' || w.t < 60);
+  // Una salida muy corta no debe regalar la limpieza inicial ni toda la XP del turno.
+  const share = empty ? 0 : reason === 'quit' ? Math.min(1, w.t / 60) : 1;
   const untimedMode = w.cfg.mode === 'zen' ? 'limpieza zen' : 'turno infinito';
   if (earlyDeparture) score -= 10;
   let grade: Grade = score >= 80 ? 'EXCELENTE' : score >= 65 ? 'ACEPTABLE' : score >= 50 ? 'MEJORABLE' : score >= 35 ? 'DEFICIENTE' : 'DESPEDIDO';
@@ -51,7 +67,7 @@ export function buildReport(w: GameScene, reason: EndReason): Report {
   if (w.bonus.credits) ledger.push({ label: 'Prima por rachas de limpieza', amount: w.bonus.credits });
   if (w.cfg.duration) ledger.push({ label: reason === 'time' ? 'Salario del turno' : 'Salario proporcional', amount: Math.round(reason === 'time' ? 100 : 100 * Math.min(1, w.t / w.cfg.duration)) });
   else ledger.push({ label: `Salario (${fmtTime(w.t)} de ${untimedMode})`, amount: Math.round(minutes * 14) });
-  ledger.push({ label: `Bonificación por limpieza (${clean} %)`, amount: Math.round(clean * 0.6) });
+  ledger.push({ label: `Bonificación por limpieza (${clean} %)`, amount: Math.round(clean * 0.6 * share) });
   if (s.emergenciesResolved) ledger.push({ label: `Emergencias resueltas ×${s.emergenciesResolved}`, amount: s.emergenciesResolved * 6 });
   if (s.crewRescued) ledger.push({ label: `Tripulantes reanimados ×${s.crewRescued}`, amount: s.crewRescued * 10 });
   if (s.creaturesCaptured) ledger.push({ label: `Especímenes capturados ×${s.creaturesCaptured}`, amount: s.creaturesCaptured * 25 });
@@ -75,15 +91,19 @@ export function buildReport(w: GameScene, reason: EndReason): Report {
   const dmg = Math.round(100 - w.ship.integrity);
   if (dmg > 0) ledger.push({ label: `Daños estructurales (${dmg} %)`, amount: -Math.round(dmg * 0.5) });
   if (injured) ledger.push({ label: `Traslados a la enfermería ×${injured}`, amount: -8 * injured });
-  const ab = pick(ABSURD_PENALTIES);
-  ledger.push({ label: ab.text, amount: -ab.amount });
-  if (Math.random() < 0.35) { const b = pick(ABSURD_BONUSES); ledger.push({ label: b.text, amount: b.amount }); }
+  if (share === 1) {
+    const ab = pick(ABSURD_PENALTIES);
+    ledger.push({ label: ab.text, amount: -ab.amount });
+    if (Math.random() < 0.35) { const b = pick(ABSURD_BONUSES); ledger.push({ label: b.text, amount: b.amount }); }
+  }
+  if (empty) ledger.splice(0, ledger.length, { label: 'Sin actividad registrada', amount: 0 });
   if (reason === 'death') ledger.push({ label: 'Gastos de sepelio (descontados del finado)', amount: -25 });
   const total = ledger.reduce((a, l) => a + l.amount, 0);
 
   // ── frase corporativa ──
   const parts: string[] = [];
-  parts.push(`Ha salvado a ${s.crewRescued + w.crew.filter((c) => c.alive && c.prof !== 'inspector').length} tripulantes`);
+  const alive = w.crew.filter((c) => c.alive && c.prof !== 'inspector').length;
+  if (s.crewRescued) parts.push(`reanimado a ${s.crewRescued} tripulantes`);
   if (s.emergenciesResolved) parts.push(`resuelto ${s.emergenciesResolved} emergencias`);
   if (s.creaturesCaptured + s.creaturesRepelled) parts.push(`detenido ${s.creaturesCaptured + s.creaturesRepelled} invasiones`);
   if (w.stats.events.includes('Sobrecalentamiento del reactor') && !s.reactorBooms) parts.push('evitado la explosión del reactor');
@@ -102,7 +122,8 @@ export function buildReport(w: GameScene, reason: EndReason): Report {
   if (reason === 'death') however = 'Sin embargo, ha fallecido en horario laboral, lo cual está expresamente prohibido.';
   if (reason === 'destroyed') however = 'Sin embargo, la nave ha quedado destruida. Esto afecta negativamente a su evaluación.';
   if (earlyDeparture) however = 'Sin embargo, ha abandonado su puesto antes de tiempo.';
-  const corporate = `${sentence}. ${however} Evaluación: ${grade}.`;
+  const corporate = empty ? `${earlyDeparture ? 'Has abandonado el turno sin actividad.' : 'Sin actividad.'} Se conservan tus créditos, tu nivel y tu historial.` :
+    `Tripulantes con vida al cierre del turno: ${alive}. ${sentence ? `Ha ${sentence}. ` : ''}${however} Evaluación: ${grade}.`;
 
   // ── insignias ──
   if (!s.playerCaused.length && reason === 'time') s.achievements.push('manos_limpias');
@@ -129,15 +150,19 @@ export function buildReport(w: GameScene, reason: EndReason): Report {
   if (s.bossesDefeated) stats.push({ label: 'Jefes derrotados', value: `${s.bossesDefeated}`, cls: 'good' });
   if (s.secretsFound) stats.push({ label: 'Secretos encontrados', value: `${s.secretsFound}`, cls: 'good' });
   if (s.falseAlarms) stats.push({ label: 'Falsas alarmas comprobadas', value: `${s.falseAlarms}` });
-  const xp = Math.max(10, Math.round(score * 2));
+  const xp = Math.round(Math.max(10, score * 2) * share);
   const dailyScore = w.cfg.mode === 'diaria' && reason === 'time'
     ? s.residuesRemoved * 10 + w.bonus.best * 15 + w.bonus.completed * 120 + clean * 2 + s.tasksDone * 75 : undefined;
   if (w.bonus.best >= 2) stats.push({ label: 'Mejor racha de limpieza', value: `×${w.bonus.best}`, cls: 'good' });
   if (w.bonus.completed) stats.push({ label: 'Primas triplicadas', value: String(w.bonus.completed), cls: 'good' });
   if (dailyScore !== undefined) stats.unshift({ label: 'Guardia diaria', value: `${dailyScore} puntos`, cls: 'good' });
+  const challenge = w.cfg.mode === 'desafio' ? w.missions.challengeGoal() : undefined;
+  if (challenge && reason !== 'time') challenge.done = false;
   const survived = w.cfg.duration ? (reason === 'time' ? 'Turno completado (06:00)' : `Turno interrumpido a los ${fmtTime(w.t)}`) : `${reason === 'quit' ? 'Salida registrada' : 'Turno interrumpido'} tras ${fmtTime(w.t)} de ${untimedMode}`;
   return {
-    reason, dailyScore, mode: w.cfg.mode, night: w.cfg.night, seed: w.cfg.seed, grade, gradeLine: pick(GRADE_LINES[grade]), corporate, cleanPct: clean,
-    stats, ledger, total, xp, badges, playerCaused: s.playerCaused.slice(0, 6), survived, story: s.story.slice(-6),
+    empty, stamps: !empty && (reason === 'time' || (reason === 'quit' && !earlyDeparture))
+      ? earnStamps(s.residuesRemoved, s.tasksDone, w.bonus.best) : 0,
+    reason, challenge, dailyScore, mode: w.cfg.mode, night: w.cfg.night, seed: w.cfg.seed, grade, gradeLine: pick(GRADE_LINES[grade]), corporate, cleanPct: clean,
+    stats, ledger, total, xp, badges: empty ? [] : badges, playerCaused: s.playerCaused.slice(0, 6), survived, story: s.story.slice(-6),
   };
 }

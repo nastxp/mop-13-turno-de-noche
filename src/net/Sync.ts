@@ -238,7 +238,8 @@ export class HostSync {
   }
 
   onPeer(peer: Peer, on: boolean) {
-    if (on) this.sendStart(peer.pid);
+    if (on && this.w.over) this.s.sendTo(peer.pid, { k: 'lobby' });
+    else if (on) this.sendStart(peer.pid);
     else this.w.removeRemote(peer.pid);
   }
 
@@ -742,7 +743,7 @@ export class ClientSync {
       hp: p.hp, maxHp: p.maxHp, stamina: p.stamina, o2: p.o2, status,
       night: w.cfg.night, mode: w.cfg.mode, modeLabel: h.modeLabel ?? '', timeStr: h.timeStr ?? '22:00', subStr: h.subStr ?? '', progress: h.progress ?? 0,
       clean: w.ship.hygiene, integrity: w.ship.integrity, power: w.ship.power, oxygen: w.ship.oxygen, morale: w.ship.morale, zeroG: w.ship.zeroG,
-      contam: h.gc ?? 0, credits: h.credits ?? 0, bonus: h.bonus ?? null,
+      contam: h.gc ?? 0, credits: h.credits ?? 0, bonus: h.bonus ?? null, stamps: h.stamps ?? 0,
       tool: p.tool, tools: p.tools, available: p.available, carrying: p.carrying, carryName: p.body?.name ?? null,
       tasks: this.tasks, alerts: this.alerts, roomName: ROOM_NAMES[room], roomClean: w.dirt.roomClean(room), favors: h.favors ?? 0,
       boss: h.boss ?? null,
@@ -762,16 +763,10 @@ export class ClientSync {
     w.cleaning.stopLoops();
     audio.stopLoops();
     audio.stopMusic();
-    const d = saves.data;
-    d.credits = Math.max(0, d.credits + report.total);
-    d.shifts++;
-    saves.recordDaily(w.cfg.daily, report.dailyScore);
-    const ups = saves.addXp(report.xp);
-    d.history.push({ date: new Date().toISOString(), mode: `${w.cfg.mode} (cooperativo)`, grade: report.grade, credits: report.total, night: w.cfg.night });
-    if (d.history.length > 20) d.history.shift();
-    saves.save();
+    const ups = saves.settle(report, w.shipStyle, w.cfg.daily, true, w.cfg.challenge);
+    if (!report.empty) saves.save();
     ui.labels.clear();
-    audio.sfx(report.grade === 'DESPEDIDO' ? 'error' : 'coin');
+    if (!report.empty) audio.sfx(report.grade === 'DESPEDIDO' ? 'error' : 'coin');
     ui.showEvaluation(report, ups,
       () => ui.toast('El anfitrión decide cuándo empieza el siguiente turno.', 'task'),
       () => ui.toast('El anfitrión decide cuándo empieza el siguiente turno.', 'task'),

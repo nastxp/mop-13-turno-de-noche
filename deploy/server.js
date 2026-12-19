@@ -21,7 +21,11 @@ const crypto = require('crypto');
 
 const PORT = Number(process.env.PORT) || Number(process.argv[3]) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
-const ROOT = path.resolve(__dirname, process.argv[2] || 'dist');
+// Desde el repositorio Vite escribe en la raíz. El ZIP autónomo trae dist junto al servidor.
+const sourceBuild = path.resolve(__dirname, '../dist');
+const fromRepo = fs.existsSync(path.resolve(__dirname, '../src/main.ts')) &&
+  fs.existsSync(path.join(sourceBuild, 'index.html'));
+const ROOT = path.resolve(__dirname, process.argv[2] || (fromRepo ? sourceBuild : 'dist'));
 const SLIDES_ROOT = path.resolve(__dirname, 'slides');
 const MAX_PLAYERS = 4;
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -370,7 +374,7 @@ class PollConn extends Conn {
     if (this.closed) return;
     this.closed = true;
     polls.delete(this.sid);
-    if (this.waiting) { this.waiting.writeHead(410); this.waiting.end(); this.waiting = null; }
+    if (this.waiting) { clearTimeout(this.waiting._t); this.waiting.writeHead(410); this.waiting.end(); this.waiting = null; }
     leaveRoom(this);
   }
 }
@@ -410,10 +414,10 @@ async function handlePoll(req, res) {
     return json(200, { ok: true });
   }
   if (op === 'recv' && req.method === 'GET') {
-    if (c.waiting) { c.waiting.writeHead(200, { 'Content-Type': 'application/json' }); c.waiting.end('[]'); }
+    if (c.waiting) { clearTimeout(c.waiting._t); c.waiting.writeHead(200, { 'Content-Type': 'application/json' }); c.waiting.end('[]'); }
     c.waiting = res;
     res._t = setTimeout(() => { if (c.waiting === res) { c.waiting = null; res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end('[]'); } }, 25000);
-    req.on('close', () => { if (c.waiting === res) { c.waiting = null; clearTimeout(res._t); } });
+    res.on('close', () => { if (c.waiting === res) { c.waiting = null; clearTimeout(res._t); } });
     c.flush();
     return;
   }
@@ -438,7 +442,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     return res.end(JSON.stringify({ iceServers: iceServers() }));
   }
-  if (url === '/healthz') {
+  if (url.split('?')[0] === '/healthz') {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
     return res.end(`ok · salas ${rooms.size}`);
   }
