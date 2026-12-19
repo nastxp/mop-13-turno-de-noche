@@ -34,12 +34,12 @@ export const MISSIONS: Record<string, MissionDef> = {
   banquete: {
     id: 'banquete', name: 'El banquete del capitán', rules: ['banquete'], forced: ['fiesta', 'bandeja', 'bandeja'],
     desc: 'Cuarenta invitados cenan en el comedor y el robot camarero no ayuda.',
-    memo: 'Esta noche el capitán celebra un banquete. El comedor debe mantenerse por encima del 70 % durante las tres inspecciones del maître.',
+    memo: 'Esta noche el capitán celebra un banquete. Mantén el comedor al 70 % o más en al menos dos de las tres visitas del maître.',
   },
   gravedad_cero: {
     id: 'gravedad_cero', name: 'Gravedad cero', rules: ['gravedad_cero'], forced: [],
     desc: 'El generador de gravedad está fuera de servicio todo el turno. Toda la tripulación, los bichos y la basura flotan.',
-    memo: 'El generador de gravedad está en revisión. Toda la noche. Recoja la suciedad flotante; sus botas magnéticas son orientativas.',
+    memo: 'El generador de gravedad está en revisión. Toda la noche. Recoge los residuos flotantes. Las botas magnéticas son orientativas.',
   },
   reina_moho: {
     id: 'reina_moho', name: 'La Reina del Moho', rules: ['moho'], boss: 'reina', forced: [],
@@ -59,7 +59,7 @@ export const MISSIONS: Record<string, MissionDef> = {
   fiesta: {
     id: 'fiesta', name: 'Fiesta intergaláctica', rules: ['fiesta_total', 'diplomaticos'], forced: ['fiesta', 'fiesta'],
     desc: 'Una celebración diplomática multiespecie. Lo que pueda salir mal, saldrá mal.',
-    memo: 'Hoy se celebra la Fiesta de la Amistad Intergaláctica. Asisten tres especies con costumbres higiénicas incompatibles. Mantenga la moral por encima del 60 %.',
+    memo: 'Hoy se celebra la Fiesta de la Amistad Intergaláctica. Asisten tres especies con costumbres higiénicas incompatibles. Termina con la moral de la tripulación al 60 % o más.',
   },
 };
 

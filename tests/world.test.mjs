@@ -264,3 +264,37 @@ test('Paneles resolubles con y sin mejoras, sin aceptar pasos fuera del tablero'
   }
   assert.equal(validBoard({ kind: '__proto__', cells: [1], ticket: 1, revision: 0, target: 3 }), false);
 });
+
+test('Sellos por nave, orden de objetivos, Zen sin rachas y datos antiguos', async () => {
+  const { earnStamps, readMask, stampCount, nextGoal } = await vite.ssrLoadModule('/src/core/passport.ts');
+  assert.equal(earnStamps(5, 0, 5), 0);
+  assert.equal(earnStamps(6, 0, 0), 1);
+  assert.equal(earnStamps(0, 1, 0), 2);
+  assert.equal(earnStamps(6, 1, 6), 7);
+  for (const mask of [undefined, null, 2.5, '7', -1, 8, 15]) assert.equal(readMask(mask), 0);
+  const book = { aurora: 3, fragua: 7 };
+  assert.match(nextGoal(book, 'aurora'), /Encadena/);
+  assert.match(nextGoal(book, 'aurora', true), /Nexo/);
+  assert.equal(stampCount(book), 5);
+  book.aurora |= 7;
+  book.aurora |= 7;
+  book.nexo = 7;
+  assert.equal(stampCount(book), 9);
+  assert.match(nextGoal(book, 'nexo', true), /Eclipse/);
+});
+
+test('El invitado conserva su récord y no duplica sellos ni cobra sesiones vacías', async () => {
+  const { saves } = await vite.ssrLoadModule('/src/systems/SaveManager.ts');
+  const day = '2026-12-19';
+  const report = { mode: 'diaria', night: 1, grade: 'ACEPTABLE', total: 14, xp: 60, stamps: 5, dailyScore: 400 };
+  saves.settle(report, 'nexo', day, true);
+  assert.deepEqual(report.personal, { fresh: 5, previous: undefined });
+  const repeat = { ...report, dailyScore: 360 };
+  assert.equal(saves.settle(repeat, 'nexo', day, true), 1);
+  assert.deepEqual(repeat.personal, { fresh: 0, previous: 400 });
+  const d = saves.data;
+  assert.deepEqual([d.daily.score, d.level, d.xp, d.shifts, d.credits], [400, 2, 20, 2, 28]);
+  const before = JSON.stringify(d);
+  saves.settle({ ...report, total: 0, xp: 0, empty: true, stamps: 7 }, 'aurora', day, true);
+  assert.equal(JSON.stringify(d), before);
+});

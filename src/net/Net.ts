@@ -37,6 +37,9 @@ export class NetSession {
   private sid = '';
   private outbox: string[] = [];
   private flushTimer = 0;
+  private sending: Promise<void> | null = null;
+  private receive?: AbortController;
+  private sendFailures = 0;
   private pending: { resolve: (r: RoomInfo) => void; reject: (e: Error) => void } | null = null;
   private closedByUs = false;
 
@@ -80,21 +83,36 @@ export class NetSession {
       const { sid } = await r.json();
       if (typeof sid !== 'string' || !sid) throw new Error();
       this.sid = sid;
-    } catch { throw new Error('No se pudo conectar al servidor multijugador.'); }
+    } catch { throw new Error('Las salas no están disponibles. Vuelve a intentarlo o juega en solitario desde el menú.'); }
     finally { clearTimeout(timeout); }
     this.recvLoop();
   }
 
   private async recvLoop() {
-    while (this.sid) {
+    const sid = this.sid;
+    let failures = 0;
+    while (sid && this.sid === sid) {
+      const controller = this.receive = new AbortController();
+      // El servidor responde en 25 s aunque no haya mensajes.
+      const timeout = setTimeout(() => controller.abort(), 34000);
       try {
-        const r = await fetch(url(`./mp/recv?sid=${this.sid}`), { cache: 'no-store' });
-        if (r.status === 410) { this.lost(); return; }
-        if (!r.ok) { await new Promise((res) => setTimeout(res, 800)); continue; }
-        const arr = await r.json();
-        for (const m of arr) this.handle(m);
+        const r = await fetch(url(`./mp/recv?sid=${sid}`), { cache: 'no-store', signal: controller.signal });
+        if (this.sid !== sid) return;
+        if (r.status === 410) return this.lost();
+        if (!r.ok) throw Error('recv');
+        const messages = await r.json();
+        if (!Array.isArray(messages)) throw Error('recv');
+        for (const m of messages) {
+          if (this.sid !== sid) return;
+          this.handle(m);
+        }
+        failures = 0;
       } catch {
-        await new Promise((res) => setTimeout(res, 1000));
+        if (this.sid !== sid) return;
+        if (++failures >= 3) return this.lost();
+        await new Promise(res => setTimeout(res, failures * 600));
+      } finally {
+        clearTimeout(timeout);
       }
     }
   }
@@ -104,6 +122,9 @@ export class NetSession {
     this.open = false;
     this.ws = null;
     this.sid = '';
+    this.receive?.abort();
+    clearTimeout(this.flushTimer);
+    this.outbox = [];
     const reason = 'Se ha perdido la conexión con el servidor.';
     if (this.pending) {
       this.pending.reject(new Error(reason));
@@ -117,16 +138,31 @@ export class NetSession {
     if (this.ws) { if (this.ws.readyState === WebSocket.OPEN) this.ws.send(s); return; }
     if (!this.sid) return;
     this.outbox.push(s);
-    if (!this.flushTimer) this.flushTimer = window.setTimeout(() => this.flush(), 40);
+    if (!this.flushTimer && !this.sending) this.flushTimer = window.setTimeout(() => this.flush(), 40);
   }
 
+  /** Mantener el orden de los lotes para que el fin del turno llegue después del último estado. */
   private async flush() {
     this.flushTimer = 0;
-    if (!this.outbox.length || !this.sid) return;
+    const sid = this.sid;
+    if (!this.outbox.length || !sid || this.sending) return;
     const body = '[' + this.outbox.join(',') + ']';
     this.outbox = [];
-    try { await fetch(url(`./mp/send?sid=${this.sid}`), { method: 'POST', body, headers: { 'Content-Type': 'application/json' } }); }
-    catch { /* se reintenta con el siguiente envío */ }
+    this.sending = fetch(url(`./mp/send?sid=${sid}`), {
+      method: 'POST', body, headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(8000),
+    }).then(r => {
+      if (this.sid !== sid) return;
+      if (r.status === 410) return this.lost();
+      if (!r.ok) throw Error('send');
+      this.sendFailures = 0;
+    }).catch(() => {
+      // Reenviar el lote podría aplicar dos veces una acción ya recibida.
+      if (this.sid === sid && ++this.sendFailures >= 3) this.lost();
+    });
+    await this.sending;
+    this.sending = null;
+    if (this.sid === sid && this.outbox.length && !this.flushTimer)
+      this.flushTimer = window.setTimeout(() => this.flush(), 40);
   }
 
   /** bytes pendientes de enviar (para no saturar conexiones lentas) */
@@ -197,7 +233,13 @@ export class NetSession {
     this.stopSteam = undefined;
     try { this.raw({ t: 'bye' }); } catch { /* */ }
     if (this.ws) { try { this.ws.close(); } catch { /* */ } }
-    else if (this.sid) { const sid = this.sid; this.flush().then(() => fetch(url(`./mp/close?sid=${sid}`), { method: 'POST' }).catch(() => {})); }
+    else if (this.sid) {
+      const sid = this.sid;
+      this.receive?.abort();
+      // El cierre del servidor abandona la sala aunque haya un envío pendiente.
+      (this.sending ?? this.flush()).then(() => fetch(url(`./mp/close?sid=${sid}`),
+        { method: 'POST', signal: AbortSignal.timeout(8000) }).catch(() => {}));
+    }
     clearTimeout(this.flushTimer);
     this.ws = null;
     this.sid = '';

@@ -19,7 +19,7 @@
   container-type: inline-size;
 }
 .title-content h1 {
-  margin: 0 0 0 -.044em;
+  margin: 0 .05em 0 -.044em;
   font: 700 29cqw/.87 var(--px);
   letter-spacing: -.075em;
   color: #f0f3ef;

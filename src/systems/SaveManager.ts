@@ -1,4 +1,7 @@
-import { shipStyle, cameraView, type ShipStyle } from '../data/fleet';
+import { CHALLENGES } from '../data/missions';
+import { readMask, stampCount, totalStamps, type Passport } from '../core/passport';
+import type { Report } from './Evaluation';
+import { shipIds, shipStyle, cameraView, type ShipStyle } from '../data/fleet';
 import { UPGRADES, SPECIALIZATIONS, type SpecId, type UpgradeId } from '../data/upgrades';
 import { UNIFORM_COLORS, type HatStyle } from '../data/crew';
 
@@ -10,6 +13,7 @@ export interface SaveData {
   night: number;
   shifts: number;
   bestInfinite: number;
+  passport: Passport;
   daily?: { day: string; score: number };
   upgrades: Partial<Record<UpgradeId, number>>;
   achievements: string[];
@@ -30,7 +34,7 @@ const KEY = 'mop13-save-v1';
 const fresh = (): SaveData => ({
   version: 2, credits: 0, xp: 0, level: 1, night: 1, shifts: 0, bestInfinite: 0, upgrades: {}, achievements: [],
   settings: { master: 0.8, music: 0.45, sfx: 0.8, reduceFx: false, uiScale: 1, autoPause: true, touch: 'auto', ship: 'aurora', view: 'deck', viewSet: false },
-  lastSeed: '', history: [], spec: null, look: { uniform: 'amarillo', hat: 'cap' },
+  passport: {}, lastSeed: '', history: [], spec: null, look: { uniform: 'amarillo', hat: 'cap' },
   secrets: { notes: [], socks: 0, prophecies: 0, conspiracy: [], eternalCleans: 0, lockers: 0 },
   memory: { roomClean: {}, foam: [], disinfect: [], helped: {} },
   bosses: [], missionsDone: [],
@@ -52,7 +56,10 @@ function normalize(d: SaveData, defaults: SaveData) {
   if (d.xp >= 100 + (d.level - 1) * 80) d.xp = 0;
   if (!d.daily || !/^\d{4}-\d{2}-\d{2}$/.test(d.daily.day) || !Number.isSafeInteger(d.daily.score) || d.daily.score < 0) delete d.daily;
   if (!Number.isFinite(d.bestInfinite) || d.bestInfinite < 0) d.bestInfinite = 0;
-  if (!Object.prototype.hasOwnProperty.call(UNIFORM_COLORS, d.look.uniform)) d.look.uniform = 'amarillo';
+  d.passport = Object.fromEntries(shipIds.map(id => [id, readMask(d.passport?.[id])]));
+  if (!['cap', 'beanie', 'hardhat', 'helmet', 'medic', 'chef', 'captain', 'alien'].includes(d.look.hat)) d.look.hat = 'cap';
+  if (!Object.prototype.hasOwnProperty.call(UNIFORM_COLORS, d.look.uniform) ||
+      (d.look.uniform === 'eclipse' && stampCount(d.passport) < totalStamps)) d.look.uniform = 'amarillo';
   if (!Object.prototype.hasOwnProperty.call(SPECIALIZATIONS, d.spec ?? '')) d.spec = null;
   const levels = d.upgrades;
   d.upgrades = {};
@@ -77,6 +84,7 @@ function normalize(d: SaveData, defaults: SaveData) {
 /** El prototipo de PC guardaba en el navegador integrado. Solo se importa en el perfil local vacío. */
 class SaveManager {
   data: SaveData = fresh();
+  private blocked = false;
 
   load(): SaveData {
     try {
@@ -85,39 +93,69 @@ class SaveManager {
       const raw = profile ?? ((!pc || pc.local) ? localStorage.getItem(KEY) : null);
       if (raw) {
         const old = JSON.parse(raw);
+        if (!old || typeof old !== 'object' || Array.isArray(old) || old.version > 2) throw Error('profile');
         const f = fresh();
-        this.data = { ...f, ...old, version: 2, settings: { ...f.settings, ...(old.settings ?? {}) }, look: { ...f.look, ...(old.look ?? {}) },
+        const restored = { ...f, ...old, version: 2, settings: { ...f.settings, ...(old.settings ?? {}) }, look: { ...f.look, ...(old.look ?? {}) },
           secrets: { ...f.secrets, ...(old.secrets ?? {}) }, memory: { ...f.memory, ...(old.memory ?? {}) } };
         // La elección manual de las versiones anteriores tiene prioridad.
-        normalize(this.data, f);
+        normalize(restored, f);
+        this.data = restored;
         if (pc && !profile) this.save();
       }
-    } catch { /* almacenamiento no disponible */ }
+    } catch {
+      // Un perfil ilegible o de otra versión nunca se sobrescribe al abrir Ajustes.
+      this.blocked = true;
+      this.warning('No se pudo leer el perfil. Tu partida anterior se conserva. Los cambios de esta sesión son temporales.');
+    }
     return this.data;
   }
 
+  private warning(message: string) {
+    const el = document.getElementById('profile-warning') ?? document.createElement('div');
+    el.id = 'profile-warning';
+    el.setAttribute('role', 'alert');
+    el.textContent = message;
+    if (!el.isConnected) document.body.append(el);
+  }
+
   save() {
-    const value = JSON.stringify(this.data);
-    if (window.mopDesktop) {
-      let ok = false;
-      try { ok = window.mopDesktop.write(value); } catch { /* se avisa abajo */ }
-      const warning = document.getElementById('profile-warning');
-      if (ok) warning?.remove();
-      else if (!warning) {
-        const el = document.createElement('div');
-        el.id = 'profile-warning';
-        el.setAttribute('role', 'alert');
-        el.textContent = 'No se pudo guardar la partida. Comprueba el espacio y los permisos de la carpeta de usuario.';
-        document.body.append(el);
-      }
-      return;
+    if (this.blocked) return;
+    try {
+      const value = JSON.stringify(this.data);
+      if (window.mopDesktop) {
+        if (!window.mopDesktop.write(value)) throw Error('write');
+      } else localStorage.setItem(KEY, value);
+      document.getElementById('profile-warning')?.remove();
+    } catch {
+      this.warning('No se pudo guardar la partida. Comprueba el espacio y los permisos de almacenamiento.');
     }
-    try { localStorage.setItem(KEY, value); } catch { /* navegador sin almacenamiento */ }
   }
 
   reset() {
+    this.blocked = false;
     this.data = fresh();
     this.save();
+  }
+
+  /** La contabilidad del equipo es común. El historial, los sellos y la marca diaria son locales. */
+  settle(report: Report, ship: ShipStyle, day: string | undefined, guest = false, challenge?: string) {
+    const d = this.data;
+    const before = readMask(d.passport[ship]);
+    const earned = report.empty ? 0 : readMask(report.stamps);
+    report.personal = { fresh: earned & ~before, previous: d.daily?.day === day ? d.daily?.score : undefined };
+    if (report.empty) return 0;
+    if (report.reason === 'time' && report.mode === 'desafio' && report.challenge?.done &&
+        CHALLENGES.some(c => c.id === challenge) && !d.missionsDone.includes(`c_${challenge}`)) {
+      d.missionsDone.push(`c_${challenge}`);
+    }
+    d.passport[ship] = before | earned;
+    d.credits = Math.max(0, d.credits + report.total);
+    d.shifts++;
+    this.recordDaily(day, report.dailyScore);
+    d.history.push({ date: new Date().toISOString(), mode: report.mode + (guest ? ' (cooperativo)' : ''),
+      grade: report.grade, credits: report.total, night: report.night });
+    if (d.history.length > 20) d.history.shift();
+    return this.addXp(report.xp);
   }
 
   recordDaily(day?: string, score?: number) {

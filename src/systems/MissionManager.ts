@@ -155,7 +155,10 @@ export class MissionManager {
 
   update(dt: number) {
     this.checkT -= dt;
-    if (this.checkT > 0) return;
+    // Revisar también el último fotograma elegible antes de vencer un plazo.
+    if (this.checkT > 0 && !this.tasks.some(t => !t.done && !t.failed &&
+      ((t.deadline != null && this.w.t + this.checkT >= t.deadline) ||
+       (t.checks?.length && this.w.t >= t.checks[0])))) return;
     this.checkT = 0.5;
     const w = this.w;
     for (const t of this.tasks) {
@@ -163,7 +166,7 @@ export class MissionManager {
       switch (t.kind) {
         case 'room_clean': case 'timed_room': {
           const v = w.dirt.roomClean(t.room!);
-          t.progress = Math.round(v);
+          t.progress = Math.floor(v);
           if (t.deadline && w.t >= t.deadline) this.fail(t);
           else if (v >= t.target) this.complete(t);
           break;
@@ -175,13 +178,13 @@ export class MissionManager {
           break;
         }
         case 'morale':
-          t.progress = Math.round(w.ship.morale);
+          t.progress = Math.floor(w.ship.morale);
           break;
         case 'banquet': {
           const checks = t.checks!;
           if (checks.length && w.t >= checks[0]) {
             checks.shift();
-            const v = Math.round(w.dirt.roomClean('comedor'));
+            const v = Math.floor(w.dirt.roomClean('comedor'));
             const ok = v >= 70;
             if (ok) t.progress++;
             w.announce('banquet', { pct: v, verdict: ok ? 'El maître asiente. Casi sonríe.' : 'El maître se desmaya con elegancia.' });
@@ -195,12 +198,29 @@ export class MissionManager {
     }
   }
 
+  /** Solo en Desafíos. La misma condición alimenta el aviso inicial y el expediente. */
+  challengeGoal() {
+    // Los cuatro desafíos de supervivencia ya restringen los medios o el tiempo.
+    if (!this.w.mission) return {
+      title: 'Sobrevivir hasta las 06:00 con las reglas especiales',
+      done: this.tasks.some(t => t.kind === 'survive' && t.done),
+    };
+    const required = this.tasks.find(t => t.kind === 'boss' || t.kind === 'banquet' ||
+      t.kind === 'morale' || t.stat === 'floatingCollected');
+    return required ? { title: required.title, done: required.done } : {
+      title: 'Completar al menos una tarea con recompensa',
+      done: this.tasks.some(t => t.done && t.reward > 0),
+    };
+  }
+
   /** Al terminar el turno se cierran las tareas de supervivencia y moral. */
   finish(survived: boolean) {
+    this.checkT = 0;
+    this.update(0);
     for (const t of this.tasks) {
       if (t.done || t.failed) continue;
       if (t.kind === 'survive') { t.progress = survived ? 1 : 0; if (survived) this.complete(t); else t.failed = true; }
-      else if (t.kind === 'morale') { t.progress = Math.round(this.w.ship.morale); if (survived && t.progress >= t.target) this.complete(t); else t.failed = true; }
+      else if (t.kind === 'morale') { t.progress = Math.floor(this.w.ship.morale); if (survived && t.progress >= t.target) this.complete(t); else t.failed = true; }
     }
   }
 }

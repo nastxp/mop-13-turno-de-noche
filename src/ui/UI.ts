@@ -3,6 +3,7 @@ import { RepairPanel, repairShell } from './RepairPanel';
 import { makeBoard, stepBoard, validBoard, type RepairBoard, type RepairKind } from '../core/maintenance';
 import { dailyShift, type BonusStatus } from '../core/shiftBonus';
 import { icon } from './deckIcons';
+import { nextGoal, stampCount, stamps, totalStamps } from '../core/passport';
 import { fleet, shipStyle, cameraView, shipIds } from '../data/fleet';
 import { showroom, type Exhibit } from '../gfx/deck/Showroom';
 import { WorldLabels } from './Labels';
@@ -30,6 +31,7 @@ import type { GameScene } from '../scenes/GameScene';
 import type { ToolState } from '../entities/Player';
 
 export interface HudState {
+  stamps?: number;
   bonus: BonusStatus | null;
   hp: number; maxHp: number; stamina: number; o2: number; status: string;
   night: number; mode: GameMode; modeLabel: string; timeStr: string; subStr: string; progress: number;
@@ -96,6 +98,7 @@ export class UI {
   private lastTasksKey = '';
   private lastToolsKey = '';
   private alertsCollapsed = false;
+  private announcedStamps = 0;
 
   constructor() {
     this.buildHud();
@@ -270,6 +273,7 @@ export class UI {
 
   showHud(on: boolean) {
     if (on && this.scene) activity(this.scene.netRole!=='solo' ? 'coop' : this.scene.cfg.mode==='diaria' ? 'daily' : 'solo');
+    if (!on) this.announcedStamps = 0;
     this.hud.classList.toggle('hidden', !on);
     this.touch?.setVisible(on && !this.modal);
   }
@@ -294,6 +298,15 @@ export class UI {
     this.bar('o2', s.o2 / 100);
     this.$.o2row.classList.toggle('hidden', s.o2 >= 99.5 && s.oxygen > 30);
     this.$.status.textContent = s.status;
+    if (s.stamps && this.scene) {
+      const known = (saves.data.passport[this.scene.shipStyle] ?? 0) | this.announcedStamps;
+      const newStamps = stamps.filter(mark => s.stamps! & mark.bit & ~known);
+      if (newStamps.length) {
+        this.announcedStamps |= s.stamps;
+        const goal = this.scene.cfg.duration ? 'Llega a las 06:00' : 'Ficha la salida';
+        this.toast(`${newStamps.map(mark => mark.title).join(' · ')} · ${goal} para sellar el pasaporte`, 'achievement');
+      }
+    }
     const bonus = s.bonus;
     const indicator = this.$.rush as HTMLButtonElement;
     indicator.classList.toggle('hidden', !bonus);
@@ -677,6 +690,31 @@ export class UI {
     this.on('[data-act="back"]', () => this.showModes());
   }
 
+  private showPassport() {
+    const { passport, settings } = saves.data;
+    const count = stampCount(passport);
+    this.open('help', `<div class="card passport">
+      <div class="eyebrow">MOP-13 &nbsp; / &nbsp; Expediente de servicio</div>
+      <h2>Pasaporte de la flota <span>${count} / ${totalStamps}</span></h2>
+      <p>Consigue cada sello en un turno, a solas o en equipo. Llega a las 06:00 o ficha la salida en Zen o Infinito. Los sellos no caducan.</p>
+      <div class="ports">${shipIds.map(id => `<button data-port="${id}" aria-pressed="${settings.ship === id}">
+        <small>${fleet[id].number} · ${fleet[id].type}</small><strong>${fleet[id].name}</strong>
+        ${stamps.map(s => `<span class="${(passport[id] ?? 0) & s.bit ? 'earned' : ''}">${(passport[id] ?? 0) & s.bit ? '✓' : '○'} ${s.title}</span>`).join('')}
+        <em>${id === settings.ship ? 'Nave elegida' : 'Elegir nave'}</em></button>`).join('')}</div>
+      ${stamps.map(s => `<p><b>${s.title}</b> · ${s.goal}.</p>`).join('')}
+      <div class="flight-log">${count === totalStamps ? 'Uniforme Eclipse desbloqueado' : `Uniforme Eclipse · Faltan ${totalStamps - count} de ${totalStamps} sellos`}</div>
+      <div class="row-btns"><button class="primary" data-act="play">${count === totalStamps ? 'Abrir vestuario' : 'Volver al menú'}</button>
+      <button data-act="back">Mi conserje</button></div></div>`);
+    this.on('[data-port]', el => {
+      settings.ship = shipStyle(el.dataset.port);
+      saves.save();
+      this.showPassport();
+      this.overlay.querySelector<HTMLElement>('[aria-pressed=true]')?.focus({ preventScroll: true });
+    });
+    this.on('[data-act=play]', () => count === totalStamps ? this.showWardrobe() : this.showMenu());
+    this.on('[data-act=back]', () => this.showProfile());
+  }
+
   private showProfile() {
     const d = saves.data;
     const specOk = d.level >= 5;
@@ -687,6 +725,7 @@ export class UI {
         <button data-act="wardrobe">Vestuario<small>Uniforme y casco</small></button>
         <button data-act="spec" ${specOk ? '' : 'disabled'}>Especialización<small>${specOk ? (d.spec ? SPECIALIZATIONS[d.spec].name : 'Sin elegir') : 'Nivel 5'}</small></button>
         <button data-act="secrets">Archivo secreto<small>${this.secretCount()} hallazgos</small></button>
+        <button data-act="passport">Pasaporte de la flota<small>${stampCount(d.passport)} / ${totalStamps} sellos</small></button>
         <button data-act="badges">Logros<small>${d.achievements.length}/${Object.keys(ACHIEVEMENTS).length}</small></button>
       </div>
       <div class="row-btns"><button data-act="back">Volver</button></div></div>`);
@@ -694,6 +733,7 @@ export class UI {
     this.on('[data-act="wardrobe"]', () => this.showWardrobe());
     this.on('[data-act="spec"]', () => this.showSpecs());
     this.on('[data-act="secrets"]', () => this.showSecrets());
+    this.on('[data-act="passport"]', () => this.showPassport());
     this.on('[data-act="badges"]', () => this.showBadges());
     this.on('[data-act="back"]', () => this.showMenu());
   }
@@ -721,7 +761,7 @@ export class UI {
     if (steam) { this.showSteamRoom(error); return; }
     const name = this.mpName() || `MOP-${Math.floor(10 + Math.random() * 89)}`;
     this.open('mp', `<div class="card mp"><h2>MULTIJUGADOR COOPERATIVO</h2>
-      <p style="color:var(--muted)">Hasta 4 conserjes en la misma nave. El anfitrión crea la sala y comparte el código; la tripulación, los bichos y las emergencias son los mismos para todos.</p>
+      <p style="color:var(--muted)">Hasta 4 conserjes en la misma nave. El anfitrión comparte el código y simula la nave. Toda la cuadrilla comparte los objetivos y los sellos.</p>
       ${DESKTOP ? `<p class="camera-tip">Servidor · ${esc(new URL(window.mopDesktop!.server).hostname)} · Micrófono opcional</p>` : ''}
       <div class="mp-row"><label>Tu nombre</label><input data-k="name" maxlength="16" value="${esc(name)}"></div>
       <div class="mp-cols">
@@ -731,10 +771,23 @@ export class UI {
           <input class="mp-code" data-k="code" maxlength="5" placeholder="ABCDE" value="${esc(code)}" autocomplete="off" spellcheck="false">
           <button data-act="join">Unirse</button></div>
       </div>
-      <div class="mp-status ${error ? 'err' : ''}" data-k="mpstatus">${esc(error)}</div>
+      <div class="mp-status ${error ? 'err' : ''}" role="status" aria-live="polite" data-k="mpstatus">${esc(error)}</div>
       <div class="row-btns"><button data-act="back">Volver</button></div></div>`);
     const $ = (k: string) => this.overlay.querySelector<HTMLInputElement>(`[data-k="${k}"]`)!;
-    const status = (t: string, err = false) => { const el = $('mpstatus'); el.textContent = t; el.classList.toggle('err', err); };
+    const roomPanel = $('mpstatus');
+    const status = (t: string, err = false) => {
+      roomPanel.textContent = t;
+      roomPanel.classList.toggle('err', err);
+    };
+    if (!error) {
+      // El diagnóstico HTTP nunca impide probar WebSocket en un alojamiento con proxy.
+      fetch(new URL('./mp/ice', location.href), { cache: 'no-store', signal: AbortSignal.timeout(4500) })
+        .then(async r => { if (!r.ok || !Array.isArray((await r.json()).iceServers)) throw Error('relay'); })
+        .catch(() => {
+          if (roomPanel.isConnected && !roomPanel.textContent)
+            status('El servicio de salas no responde. Puedes intentar conectar o volver al menú y jugar en solitario.', true);
+        });
+    }
     const getName = () => { const n = $('name').value.trim().slice(0, 16) || name; this.saveMpName(n); return n; };
     const busy = (b: boolean) => this.overlay.querySelectorAll('button').forEach((x) => ((x as HTMLButtonElement).disabled = b));
     $('code').addEventListener('input', () => { $('code').value = $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
@@ -793,7 +846,7 @@ export class UI {
       ${host
         ? `<h3>MODO</h3><div class="mp-modes">
             <button class="primary" data-mode="historia">Historia · Noche ${saves.data.night}</button>
-            <button data-mode="diaria">Guardia diaria · 3 min</button><button data-mode="infinito">Turno infinito</button><button data-mode="zen">Limpieza zen</button><button data-mode="caos">Modo caos</button></div>
+            <button data-mode="diaria">Guardia diaria · 3 min</button><button data-mode="infinito">Turno infinito</button><button data-mode="zen">Limpieza zen</button><button data-mode="caos">Modo caos</button><button data-act="coopchallenge">Desafíos</button></div>
             <p style="color:var(--muted)">Puedes empezar solo: quien se una después entrará directamente en la nave.</p>`
         : '<p class="mp-wait">Esperando a que el anfitrión empiece el turno…</p>'}
       <div class="row-btns"><button data-act="leave">Salir de la sala</button><button data-act="menu">Menú</button></div></div>`);
@@ -804,6 +857,7 @@ export class UI {
       try { navigator.clipboard.writeText(link).then(done, () => { inp.select(); document.execCommand('copy'); done(); }); }
       catch { inp.select(); document.execCommand('copy'); done(); }
     });
+    this.on('[data-act=coopchallenge]', () => this.showChallenges('', () => this.showLobby()));
     this.on('[data-mode]', (el) => this.handlers.start(el.dataset.mode as StartMode, ''));
     this.on('[data-act="leave"]', () => this.handlers.leaveRoom());
     this.on('[data-act="menu"]', () => this.showMenu());
@@ -906,15 +960,15 @@ export class UI {
     return s.notes.length + (s.socks ? 1 : 0) + (s.prophecies ? 1 : 0) + s.conspiracy.length + (s.eternalCleans ? 1 : 0) + (s.lockers ? 1 : 0);
   }
 
-  showChallenges(seed = '') {
+  showChallenges(seed = '', back: () => void = () => this.showModes()) {
     const done = new Set(saves.data.missionsDone);
     this.open('help', `<div class="card challenges"><h2>DESAFÍOS Y MISIONES</h2>
-      <p style="color:var(--muted)">Reglas especiales y misiones de la campaña, cuando quieras. Superarlas cuenta para tu expediente.</p>
+      <p style="color:var(--muted)">Llega a las 06:00 y cumple el objetivo del parte inicial. En equipo, el desafío cuenta para todos.</p>
       <div class="chal-grid">${CHALLENGES.map((c) => `<button class="chal ${done.has(`c_${c.id}`) ? 'done' : ''}" data-ch="${c.id}">
         <span class="n">${done.has(`c_${c.id}`) ? '✔ ' : ''}${esc(c.name)}</span><span class="d">${esc(c.desc)}</span>
         ${c.mission && MISSIONS[c.mission].boss ? '<span class="tag">JEFE</span>' : ''}</button>`).join('')}</div>
       <div class="row-btns"><button class="primary" data-act="back">Volver</button></div></div>`);
-    this.on('[data-act="back"]', () => this.showModes());
+    this.on('[data-act="back"]', back);
     this.on('[data-ch]', (el) => this.handlers.start('desafio', seed, { challenge: el.dataset.ch }));
   }
 
@@ -977,7 +1031,8 @@ private clearPreview?: () => void;
           <h3>Uniforme</h3>
           <div class="opts swatches">${Object.entries(UNIFORM_COLORS).map(([id,u])=>{
             const level = UNIFORM_LEVEL[id] ?? 1;
-            return `<button data-u="${id}" ${level>d.level?'disabled':''}><i style="background:${u.top}"></i>${esc(u.label)}${level>d.level?` · Nv. ${level}`:''}</button>`;
+            const lock = id === 'eclipse' && stampCount(d.passport) < totalStamps ? ` · ${totalStamps} sellos` : level > d.level ? ` · Nv. ${level}` : '';
+            return `<button data-u="${id}" ${lock ? 'disabled' : ''}><i style="background:${u.top}"></i>${esc(u.label)}${lock}</button>`;
           }).join('')}</div>
           <h3>Casco y accesorios</h3>
           <div class="opts">${HATS.map(h=>`<button data-h="${h.id}" ${h.level>d.level?'disabled':''}>${esc(h.name)}${h.level>d.level?` · Nv. ${h.level}`:''}</button>`).join('')}</div>
@@ -1168,6 +1223,7 @@ private clearPreview?: () => void;
   showBriefing(title: string, memo: string, tasks: Task[], onStart: () => void) {
     this.open('brief', `<div class="card brief"><h2>${esc(title)}</h2>
       <div class="eyebrow">${fleet[this.scene!.shipStyle].name} &nbsp; / &nbsp; ${fleet[this.scene!.shipStyle].type}</div>
+      <div class="flight-log"><b>Pasaporte · ${stampCount(saves.data.passport)}/${totalStamps}</b> ${nextGoal(saves.data.passport, this.scene!.shipStyle, this.scene!.cfg.mode === 'zen')}</div>
       <div class="memo"><div class="hdr"><span>MEMORÁNDUM INTERNO · CL-0R0</span><span>CONFIDENCIAL</span></div>
         <p>${esc(memo)}</p>
         <p><b>Tareas asignadas:</b></p>
@@ -1282,13 +1338,25 @@ private clearPreview?: () => void;
     const ledger = r.ledger.map((l) => `<tr><td>${esc(l.label)}</td><td class="${l.amount >= 0 ? 'good' : 'bad'}">${l.amount >= 0 ? '+' : ''}${l.amount}</td></tr>`).join('');
     const modeName: Record<string, string> = { historia: `Noche ${r.night}`, infinito: 'Turno infinito', zen: 'Limpieza zen', caos: 'Modo caos', desafio: 'Desafío', diaria: 'Guardia diaria' };
     const d = saves.data;
+    const earned = stamps.filter(s => (r.personal?.fresh ?? 0) & s.bit).map(s => s.title);
+    const previous = r.personal?.previous;
+    const record = r.dailyScore === undefined ? '' : previous === undefined ? 'Primera marca del día' :
+      r.dailyScore > previous ? `¡Nuevo récord! +${r.dailyScore - previous} puntos` :
+      r.dailyScore === previous ? 'Has igualado tu récord' : `A ${previous - r.dailyScore} puntos de tu récord`;
     const specUnlocked = levelUps && d.level >= 5 && d.level - levelUps < 5;
     this.open('eval', `<div class="card eval" style="max-width:900px">
       <h2>INFORME CORPORATIVO DE FIN DE TURNO</h2>
       <p style="color:var(--muted);font-size:18px">${esc(modeName[r.mode] ?? r.mode)} · Semilla ${esc(r.seed)} · ${esc(r.survived)}</p>
-      <div class="stamp ${r.grade}">${r.grade}</div>
+      <div class="flight-log" data-k="results">
+        <b>${r.total > 0 ? '+' : ''}${r.total} CR · +${r.xp} XP</b>
+        ${record ? `<strong>${r.dailyScore} pts · ${record}</strong>` : ''}
+        ${r.challenge ? `<span>${r.challenge.done ? 'Desafío superado' : 'Desafío pendiente'} · ${esc(r.challenge.title)}</span>` : ''}
+        ${earned.length ? `<strong>Sellos nuevos · ${earned.join(' · ')}</strong>` : ''}
+        <span>Pasaporte ${stampCount(d.passport)}/${totalStamps} · ${nextGoal(d.passport, this.scene?.shipStyle ?? d.settings.ship, r.mode === 'zen')}</span>
+      </div>
+      <div class="stamp ${r.empty ? 'neutral' : esc(r.grade)}">${r.empty ? 'SIN ACTIVIDAD' : esc(r.grade)}</div>
       <div class="corp">${esc(r.corporate)}</div>
-      <p style="color:var(--muted)">«${esc(r.gradeLine)}» — CL-0R0</p>
+      ${r.empty ? '' : `<p style="color:var(--muted)">«${esc(r.gradeLine)}» — CL-0R0</p>`}
       <div class="cols">
         <div><h3>ESTADÍSTICAS</h3><table>${r.stats.map((s) => `<tr><td>${esc(s.label)}</td><td class="${s.cls ?? ''}">${esc(s.value)}</td></tr>`).join('')}</table>
           ${r.story.length ? `<h3>LO QUE PASÓ ESTA NOCHE</h3>${r.story.map((x) => `<div class="caused" style="color:var(--muted)">· ${esc(x)}</div>`).join('')}` : ''}</div>

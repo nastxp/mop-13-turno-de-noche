@@ -60,6 +60,7 @@ export const UNIFORM_COLORS: Record<string, { top: string; hat: string; label: s
   naranja: { top: '#ff8a3d', hat: '#ff9a4a', label: 'Naranja de alta visibilidad' },
   menta: { top: '#5ce0b0', hat: '#7af0c4', label: 'Menta hospitalario' },
   rosa: { top: '#ff6eb0', hat: '#ff8ac4', label: 'Rosa motivacional' },
+  eclipse: { top: '#47caff', hat: '#f6bc52', label: 'Eclipse' },
   violeta: { top: '#9a6aff', hat: '#b48aff', label: 'Violeta nebulosa' },
 };
 
