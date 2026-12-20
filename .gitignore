@@ -24,3 +24,8 @@ Thumbs.db
 
 # Reservas del piloto de la versión desplegada
 .mop-quota/
+
+# La configuración privada de Node se proporciona al arrancar.
+.env
+.env.*
+!.env.example

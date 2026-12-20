@@ -1,5 +1,33 @@
 'use strict';
 const { timingSafeEqual } = require('node:crypto');
+const { lstatSync, readFileSync } = require('node:fs');
+const { basename, dirname, join } = require('node:path');
+const { parseEnv } = require('node:util');
+
+// Solo en el proceso de aplicación. Hostinger puede aportar la configuración
+// directamente o en el .env privado de la versión Node activa.
+function runtimeConfig(env, directory) {
+  const keys = ['OPENAI_API_KEY', 'MOP_AI_PILOT', 'MOP_AI_CALLS', 'MOP_AI_MODEL'];
+  const settings = Object.fromEntries(keys.map(key => [key, env[key]]));
+  const root = basename(directory) === 'deploy' ? dirname(directory) : directory;
+  if (basename(root) !== 'nodejs' || typeof parseEnv !== 'function') return settings;
+  for (const dir of new Set([root, directory])) {
+    const file = join(dir, '.env');
+    try {
+      const fileInfo = lstatSync(file);
+      if (!fileInfo.isFile() || fileInfo.size > 256 * 1024) continue;
+      const parsed = parseEnv(readFileSync(file, 'utf8'));
+      for (const key of keys) {
+        if (settings[key] === undefined || (key === 'OPENAI_API_KEY' && !settings[key].trim())) {
+          settings[key] = parsed[key];
+        }
+      }
+    } catch (error) {
+      if (error.code !== 'ENOENT') console.warn('MOP-13 · No se pudo leer la configuración privada de Node.');
+    }
+  }
+  return settings;
+}
 const rooms = [
   'puente',
   'comedor',
@@ -157,6 +185,9 @@ function createAdviser(env = process.env, request = fetch, report = () => {}, in
       : typeof args?.pass === 'string' &&
         Buffer.byteLength(args.pass) === Buffer.byteLength(secret) &&
         timingSafeEqual(Buffer.from(args.pass), Buffer.from(secret));
+    if (!authorized && invite && args?.check === true && invite.matches(args.pass)) {
+      return reply(403, { error: 'origin', ...invite.site(req) });
+    }
     if (!authorized) return reply(enabled ? 401 : 503);
     if (!enabled) return reply(503, { missing: invalid });
     if (args.check === true && exact(args, ['pass', 'check'])) {
@@ -208,4 +239,4 @@ function createAdviser(env = process.env, request = fetch, report = () => {}, in
     }
   };
 }
-module.exports = { createAdviser };
+module.exports = { createAdviser, runtimeConfig };

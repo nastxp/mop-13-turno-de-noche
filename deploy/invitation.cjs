@@ -13,13 +13,27 @@ function invitation(config, directory) {
   const digest = Buffer.from(config.passSHA256, 'hex');
   const budget = join(directory, '.mop-quota', config.passSHA256.slice(0, 16));
   const host = new URL(config.origin).host;
+  function matches(pass) {
+    return typeof pass === 'string' && pass.length >= 16 && pass.length <= 96 &&
+      timingSafeEqual(digest, createHash('sha256').update(pass).digest());
+  }
+  function site(req) {
+    const headers = req.headers;
+    const target = headers.host?.toLowerCase().replace(/:443$/, '');
+    const address = target === host;
+    const source = headers.origin === undefined
+      ? headers['sec-fetch-site'] === 'same-origin' || headers.referer?.startsWith(config.origin + '/') === true
+      : headers.origin === config.origin;
+    return { address, source };
+  }
   let next = 0;
   return {
     limit: config.attempts,
+    matches,
+    site,
     accepts(req, pass) {
-      if (req.headers.host !== host || req.headers.origin !== config.origin ||
-          typeof pass !== 'string' || pass.length < 16 || pass.length > 96) return false;
-      return timingSafeEqual(digest, createHash('sha256').update(pass).digest());
+      const { address, source } = site(req);
+      return address && source && matches(pass);
     },
     reserve(limit) {
       mkdirSync(budget, { recursive: true, mode: 0o700 });

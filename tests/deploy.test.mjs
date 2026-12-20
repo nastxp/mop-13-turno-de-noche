@@ -70,6 +70,7 @@ for (const standalone of [false, true]) {
     if (!standalone) {
       for (const file of ['package.json', 'server.js']) cpSync(file, join(app, file));
     }
+    writeFileSync(join(app, '.env'), 'OPENAI_API_KEY=test-only-private-env\nMOP_AI_CALLS=0\n');
     const loader = join(cwd, 'lsnode.cjs');
     writeFileSync(loader, "require(process.argv[2]);\n");
     const bind = createServer().listen(0, '127.0.0.1');
@@ -79,7 +80,7 @@ for (const standalone of [false, true]) {
     const child = spawn(process.execPath, [loader, join(app, 'server.js')], {
       cwd, env: {
         NODE_ENV: 'production', HOST: '127.0.0.1', PORT: String(port),
-        OPENAI_API_KEY: 'test-only', MOP_AI_PILOT: 'test-only-local-pass', MOP_AI_CALLS: '1',
+        MOP_AI_PILOT: 'test-only-local-pass', MOP_AI_CALLS: '1',
       },
       stdio: ['ignore', 'pipe', 'inherit'],
     });
@@ -107,6 +108,10 @@ for (const standalone of [false, true]) {
     assert.deepEqual(await probe.json(), {});
     assert.equal((await get('/server.js')).status, 404);
     assert.equal((await get('/deploy/server.js')).status, 404);
+    for (const file of ['/.env', '/deploy/.env', '/deploy/dist/.env']) {
+      const response = await get(file);
+      assert.doesNotMatch(await response.text(), /test-only-private-env/);
+    }
   });
 }
 

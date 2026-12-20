@@ -39,6 +39,8 @@ Desde la misma revisión de Git, ejecuta `npm run check:online` para comprobar e
 
 El juego y las salas siguen funcionando si `/mp/adviser` está desactivado. En ese caso la ruta responde 503 y el proceso de Node escribe **Piloto IA desactivado** en el registro privado de inicio. El mensaje indica las variables que hay que revisar, sin mostrar valores.
 
+En hPanel, guarda `OPENAI_API_KEY` en **Variables de entorno** del sitio y aplica los cambios. Reinicia el proceso para leer el nuevo valor. En Node 22, si Hostinger conserva la configuración en el archivo privado `.env` de la aplicación activa, el servidor solo lee los cuatro nombres de configuración del piloto. Las variables del proceso tienen prioridad. La compilación no copia claves. No pongas un archivo de configuración en `public_html`, `dist` ni en Git.
+
 ### Acceso privado del sitio
 
 La invitación de `pilot.json` está limitada al dominio indicado, con `OPENAI_API_KEY` en el entorno. El fichero solo contiene el origen, la huella SHA-256 de un pase aleatorio de 256 bits y un máximo de 25 intentos por despliegue. El pase se entrega en privado. La web y el repositorio no lo incluyen. Al agotarse el cupo se conserva la simulación local. Cada reserva se registra en un archivo vacío de `.mop-quota/`, fuera del directorio estático. Compartir la carpeta entre procesos conserva el límite al reiniciar. Cada nuevo despliegue puede renovar el cupo. Las llamadas a OpenAI pueden generar cargos.

@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, request as httpRequest } from 'node:http';
 import { once } from 'node:events';
-import { createAdviser } from '../deploy/adviser.cjs';
+import { createAdviser, runtimeConfig } from '../deploy/adviser.cjs';
 import { invitation } from '../deploy/invitation.cjs';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync, readdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, readdirSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -168,6 +168,9 @@ test('Invitación privada limitada al dominio y compartida entre procesos, sin g
   assert.deepEqual(await send({ pass, check: true }), [200, { model: 'gpt-6-luna', limit: 1 }]);
   assert.deepEqual(await send({ pass: digest, frame }), [401, {}]);
   assert.deepEqual(await send({ pass, frame }, 'https://otro.example'), [401, {}]);
+  assert.deepEqual(await send({ pass, check: true }, 'https://otro.example'),
+    [403, { error: 'origin', address: true, source: false }]);
+  assert.equal((await send({ pass, check: true }, grant.origin, 'test.example:443'))[0], 200);
   assert.deepEqual(await send({ pass, frame }, grant.origin, 'otro.example'), [401, {}]);
   assert.deepEqual(await send({ pass, frame: {} }), [400, {}]);
   const absent = await make({ OPENAI_API_KEY: '' });
@@ -192,4 +195,26 @@ test('Invitación privada limitada al dominio y compartida entre procesos, sin g
   assert.equal(invitation({ ...grant, attempts: 0 }, dir), null);
   assert.equal(invitation({ ...grant, passSHA256: 'bad' }, dir), null);
   assert.equal(invitation(null, dir), null);
+});
+
+test('El piloto usa únicamente la configuración privada de la aplicación Node en ejecución', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'mop-env-'));
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  const root = join(dir, 'nodejs');
+  const app = join(root, 'deploy');
+  const web = join(dir, 'public_html');
+  mkdirSync(app, { recursive: true });
+  mkdirSync(web);
+  writeFileSync(join(web, '.env'), 'OPENAI_API_KEY=public-ignored');
+  assert.equal(runtimeConfig({}, web).OPENAI_API_KEY, undefined);
+  assert.equal(runtimeConfig({}, app).OPENAI_API_KEY, undefined);
+  writeFileSync(join(root, '.env'), 'OPENAI_API_KEY="test-host"\nHOST=unused\nMOP_AI_CALLS=0');
+  writeFileSync(join(app, '.env'), 'OPENAI_API_KEY=test-child');
+  const config = runtimeConfig({}, app);
+  assert.equal(config.OPENAI_API_KEY, 'test-host');
+  assert.equal(config.MOP_AI_CALLS, '0');
+  assert.equal(config.HOST, undefined);
+  assert.equal(runtimeConfig({ OPENAI_API_KEY: 'primary' }, root).OPENAI_API_KEY, 'primary');
+  rmSync(join(root, '.env'));
+  assert.equal(runtimeConfig({}, app).OPENAI_API_KEY, 'test-child');
 });

@@ -428,7 +428,8 @@ async function handlePoll(req, res) {
 
 // Si el operador define un pase en hPanel, sustituye por completo la invitación.
 const pilot = require('./invitation.cjs').invitation(require('./pilot.json'), __dirname);
-const adviser = require('./adviser.cjs').createAdviser(process.env, fetch, console.warn, pilot);
+const { runtimeConfig, createAdviser } = require('./adviser.cjs');
+const adviser = createAdviser(runtimeConfig(process.env, __dirname), fetch, console.warn, pilot);
 function health(req, res) {
   const ready = gameReady(ROOT);
   res.writeHead(ready ? 200 : 503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
