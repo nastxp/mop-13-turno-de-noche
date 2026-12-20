@@ -130,7 +130,7 @@ function requestBody(model, frame) {
 }
 function createAdviser(env = process.env, request = fetch, report = () => {}, invitation = null) {
   const model = env.MOP_AI_MODEL || 'gpt-6-luna';
-  const secret = env.MOP_AI_PILOT || '';
+  const secret = env.MOP_AI_PILOT?.trim() || '';
   // La configuración del operador tiene prioridad. Un valor inválido nunca
   // permite recurrir al pase del despliegue.
   const invite = env.MOP_AI_PILOT === undefined ? invitation : null;
@@ -138,8 +138,8 @@ function createAdviser(env = process.env, request = fetch, report = () => {}, in
   // Solo nombres de variables en el registro privado del servidor. Nunca claves ni pases.
   const invalid = [];
   if (!env.OPENAI_API_KEY?.trim()) invalid.push('OPENAI_API_KEY');
-  if (!invite && (secret.trim().length < 16 || secret.length > 96 ||
-      secret.trim().startsWith('sk-') || secret.trim() === env.OPENAI_API_KEY?.trim())) {
+  if (!invite && (secret.length < 16 || secret.length > 96 ||
+      /^sk-/i.test(secret) || secret === env.OPENAI_API_KEY?.trim())) {
     invalid.push('MOP_AI_PILOT');
   }
   if (!['gpt-6-luna', 'gpt-6.1-terra'].includes(model)) invalid.push('MOP_AI_MODEL');
@@ -159,7 +159,9 @@ function createAdviser(env = process.env, request = fetch, report = () => {}, in
       });
       res.end(JSON.stringify(data));
     };
-    if (!enabled && !invite) return reply(503);
+    // Un pase del operador válido también puede comprobar la configuración.
+    // Nunca se compara contra un pase vacío o una clave de proveedor.
+    if (!invite && invalid.includes('MOP_AI_PILOT')) return reply(503);
     if (
       req.method !== 'POST' ||
       !(req.headers['content-type'] || '').match(/^application\/json(?:;|$)/i) ||
@@ -209,7 +211,7 @@ function createAdviser(env = process.env, request = fetch, report = () => {}, in
     try {
       const r = await request('https://api.openai.com/v1/responses', {
         method: 'POST',
-        headers: { Authorization: 'Bearer ' + env.OPENAI_API_KEY, 'Content-Type': 'application/json' },
+        headers: { Authorization: 'Bearer ' + env.OPENAI_API_KEY.trim(), 'Content-Type': 'application/json' },
         body: JSON.stringify(requestBody(model, args.frame)),
         redirect: 'error',
         signal: AbortSignal.timeout(1900),

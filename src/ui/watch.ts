@@ -10,6 +10,7 @@ import {
   type WatchState,
 } from '../core/watch';
 import { esc } from '../core/util';
+import { validPass } from '../core/adviser';
 import { ROOM_NAMES } from '../data/rooms';
 import type { GameScene } from '../scenes/GameScene';
 import type { ShipStyle } from '../data/fleet';
@@ -63,8 +64,75 @@ export function pilot(w: GameScene) {
   if (!w.watch.enabled || w.netRole === 'client' || w.rules.has('zen')) return '';
   return `<details class="pilot"><summary>Piloto privado de IA · Opcional</summary>
     <p>La simulación funciona localmente. Con un pase, el servidor puede consultar a OpenAI hasta ocho veces por turno para elegir entre acciones del juego. Solo envía datos de la partida. El coste se carga a la cuenta de API del servidor.</p>
-    <label>Pase de prueba <input type="password" minlength="16" maxlength="96" data-pass autocomplete="off" placeholder="Solo pase del servidor"></label>
-    <small>Deja el campo vacío para jugar en local. Nunca introduzcas tu clave de OpenAI.</small></details>`;
+    <small>Deja el campo vacío para jugar en local. Nunca introduzcas tu clave de OpenAI.</small>
+    <div class="pilot-access">
+      <label>Pase de prueba <input type="password" minlength="16" maxlength="96" data-pass autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Solo pase del servidor"></label>
+      <button type="button" data-act="check-pass">Comprobar pase</button>
+    </div>
+    <small role="status" data-pilot-status>La comprobación no consume consultas de IA.</small></details>`;
+}
+
+// Comprobación opcional del acceso. No envía una escena ni espera al proveedor.
+export function bindPilot(root: HTMLElement) {
+  const field = root.querySelector<HTMLInputElement>('[data-pass]');
+  const button = root.querySelector<HTMLButtonElement>('[data-act="check-pass"]');
+  const status = root.querySelector<HTMLElement>('[data-pilot-status]');
+  if (!field || !button || !status) return;
+  const hint = status.textContent;
+  let pending: AbortController | undefined;
+  field.addEventListener('input', () => {
+    pending?.abort();
+    pending = undefined;
+    field.setCustomValidity('');
+    button.disabled = false;
+    status.textContent = hint;
+  });
+  button.addEventListener('click', async () => {
+    const pass = field.value.trim();
+    if (!validPass(pass)) {
+      field.value = '';
+      status.textContent = 'Usa un pase del juego de 16 a 96 caracteres. Nunca pegues la clave de OpenAI.';
+      field.focus();
+      return;
+    }
+    const controller = (pending = new AbortController());
+    const timer = setTimeout(() => controller.abort(), 10000);
+    button.disabled = true;
+    status.textContent = 'Comprobando el pase…';
+    try {
+      const response = await fetch('/mp/adviser', {
+        method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error',
+        signal: controller.signal, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pass, check: true }),
+      });
+      const data = await response.json();
+      if (pending !== controller) return;
+      if (response.ok && ['gpt-6-luna', 'gpt-6.1-terra'].includes(data?.model)) {
+        status.textContent = 'Pase válido · ' + data.model + '. La primera consulta se hará durante el turno.';
+      } else if (response.status === 401) {
+        status.textContent = 'Pase incorrecto. Revisa el pase privado del juego.';
+      } else if (response.status === 403) {
+        status.textContent = 'El pase no está disponible en este dominio. Abre la web original del juego.';
+      } else if (response.status === 503 && data?.missing?.includes('OPENAI_API_KEY')) {
+        status.textContent = 'Pase válido. Falta OPENAI_API_KEY en el servidor. Puedes jugar en local.';
+      } else {
+        status.textContent = 'Piloto no disponible. Puedes jugar con IA local.';
+      }
+    } catch {
+      if (pending === controller) status.textContent = 'No se pudo comprobar el pase. Puedes jugar en local.';
+    } finally {
+      clearTimeout(timer);
+      if (pending === controller) {
+        pending = undefined;
+        button.disabled = false;
+      }
+    }
+  });
+  return () => {
+    field.value = '';
+    pending?.abort();
+    pending = undefined;
+  };
 }
 export function watchStatus(s: WatchState, ship: ShipStyle, advice: string) {
   const b = buildInfo[s.build];

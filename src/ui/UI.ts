@@ -1,4 +1,5 @@
-import { watchBrief, watchReport, watchStatus, archiveText, pilot } from './watch';
+import { watchBrief, watchReport, watchStatus, archiveText, pilot, bindPilot } from './watch';
+import { validPass } from '../core/adviser';
 import type { Build } from '../core/watch';
 import { twin, PAIRS, BOOST_SECONDS } from '../core/twinDoors';
 import { titleScreen } from './title';
@@ -1257,6 +1258,7 @@ private clearPreview?: () => void;
       </details>${pilot(this.scene!)}
       <div class="row-btns"><button class="primary" data-act="go">Fichar y empezar el turno</button></div></div>`);
     const watch = this.scene!.watch;
+    const clearPilot = bindPilot(this.overlay);
     this.on('[data-rig]',el=>{
       watch.select(el.dataset.rig as Build);
       for(const b of this.overlay.querySelectorAll<HTMLElement>('[data-rig]'))
@@ -1266,16 +1268,16 @@ private clearPreview?: () => void;
     this.on('[data-act="go"]', () => {
       const field = this.overlay.querySelector<HTMLInputElement>('[data-pass]');
       const pass = field?.value.trim() ?? '';
-      if (field && pass && (pass.length < 16 || pass.startsWith('sk-'))) {
+      if (field && pass && !validPass(pass)) {
         field.value = '';
+        field.dispatchEvent(new Event('input'));
         field.focus();
         field.setCustomValidity('Usa un pase de prueba de al menos 16 caracteres o deja el campo vacío.');
         field.reportValidity();
-        field.oninput = () => field.setCustomValidity('');
         return;
       }
       watch.begin(pass);
-      if(field) field.value='';
+      clearPilot?.();
       this.close(); onStart();
     });
   }

@@ -1436,6 +1436,43 @@ test('Turno vivo · la médica debe llegar y la rata esquiva sin saltos de posic
   assert.deepEqual([x.x, x.y], [668, 216]);
 });
 
+test('Piloto en móvil · comprueba el pase sin consumir consultas y permite jugar en local', { timeout: 95000 }, async (t) => {
+  const p = await page(t, { touch: true });
+  await p.setViewportSize({ width: 390, height: 700 });
+  const checks = [];
+  const replies = [
+    { status: 503, json: { missing: ['OPENAI_API_KEY'] } },
+    { status: 401, json: {} },
+    { status: 200, json: { model: 'gpt-6-luna', limit: 25 } },
+  ];
+  await p.route('**/mp/adviser', async route => {
+    checks.push(route.request().postDataJSON());
+    await route.fulfill(replies.shift() ?? { status: 500, json: {} });
+  });
+  await click(p, 'story');
+  await p.locator('.pilot summary').click();
+  const status = p.locator('[data-pilot-status]');
+  const field = p.locator('[data-pass]');
+  await field.fill('sk-test-solo-ficticia');
+  await click(p, 'check-pass');
+  assert.equal(await field.inputValue(), '');
+  assert.equal(checks.length, 0);
+  assert.equal(await p.locator('.pilot').evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
+  const pass = 'prueba-solo-local';
+  await field.fill(pass);
+  for (const msg of ['Falta OPENAI_API_KEY', 'Pase incorrecto', 'Pase válido · gpt-6-luna']) {
+    await click(p, 'check-pass');
+    await status.filter({ hasText: msg }).waitFor({ timeout: 5000 });
+  }
+  assert.deepEqual(checks, Array(3).fill({ pass, check: true }));
+  await field.fill('');
+  assert.match(await status.textContent(), /no consume/);
+  await click(p, 'go');
+  await p.waitForFunction(() => window.__mop.scene().started);
+  assert.equal(await p.evaluate(() => __mop.scene().watch.adviser.enabled), false);
+  assert.equal(await p.evaluate(s => JSON.stringify(localStorage).includes(s), pass), false);
+});
+
 test(
   'Turno vivo · el piloto solo propone, se descarta una orden si cambia la escena',
   { timeout: 110000 },

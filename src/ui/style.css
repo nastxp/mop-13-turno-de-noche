@@ -885,6 +885,11 @@ button { font-weight: 700; font-size: 13px; letter-spacing: .06em; border-width:
 .pilot summary {font-size:14px;color:#92adb2;}
 .pilot small {display:block; margin-top:5px;}
 .pilot input {width:min(185px,100%);font-size:16px;}
+.pilot-access {display:flex;flex-wrap:wrap;align-items:end;gap:8px;margin:10px 0 6px;}
+.pilot-access label {display:grid;gap:4px;flex:1 1 155px;min-width:0;}
+.pilot-access input {width:100%;min-height:44px;}
+.pilot-access button {padding:8px 14px;min-height:44px;font-size:14px;}
+.pilot [data-pilot-status] {color:#a6f6dd;min-height:2.6em;overflow-wrap:anywhere;}
 .echo {color:#a6f6dd;font-weight:700;}
 .echo svg {width:27px;height:16px;stroke:currentColor;stroke-width:2;fill:none;vertical-align:middle;margin-right:4px;}
 .door-grid .echo-target {background:#123d40;border:1px dashed #85f7c7;}

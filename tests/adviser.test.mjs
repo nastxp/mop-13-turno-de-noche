@@ -181,6 +181,14 @@ test('Invitación privada limitada al dominio y compartida entre procesos, sin g
   const override = await make(env);
   assert.deepEqual(await override({ pass, frame }), [401, {}]);
   assert.equal((await override({ pass: env.MOP_AI_PILOT, check: true }))[0], 200);
+  const missingKey = await make({ ...env, OPENAI_API_KEY: '' });
+  assert.deepEqual(await missingKey({ pass, check: true }), [503, {}]);
+  assert.deepEqual(await missingKey({ pass: env.MOP_AI_PILOT, check: true }),
+    [503, { missing: ['OPENAI_API_KEY'] }]);
+  const badPass = await make({ ...env, MOP_AI_PILOT: '' });
+  assert.deepEqual(await badPass({ pass: '', check: true }), [503, {}]);
+  const exposed = await make({ ...env, MOP_AI_PILOT: 'sk-test-0000000000000' });
+  assert.deepEqual(await exposed({ pass: 'sk-test-0000000000000', check: true }), [503, {}]);
   assert.equal(used, 0);
   assert.deepEqual(readdirSync(dir), []);
   const results = await Promise.all([send({ pass, frame }), second({ pass, frame })]);

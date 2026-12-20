@@ -16,6 +16,10 @@ export type Frame = {
 };
 type Vote = { choice: number; tone: 'seco' | 'amable' };
 
+export function validPass(pass: string) {
+  return pass.length >= 16 && pass.length <= 96 && !/^sk-/i.test(pass.trim());
+}
+
 // Una instancia por anfitrión y turno. La clave de OpenAI nunca llega aquí.
 export class Adviser {
   #pass = '';
@@ -28,7 +32,7 @@ export class Adviser {
     return !!this.#pass && this.errors < 2 && this.used < 8;
   }
   optIn(pass: string) {
-    if (pass.length >= 16 && pass.length <= 96 && !pass.startsWith('sk-')) this.#pass = pass;
+    if (validPass(pass)) this.#pass = pass;
   }
   close() {
     this.#pass = '';
