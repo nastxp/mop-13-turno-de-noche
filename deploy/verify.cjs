@@ -1,6 +1,6 @@
 'use strict';
 // hPanel ejecuta esto dentro de deploy/, incluso si no existe el repositorio padre.
-const { readFileSync, statSync } = require('node:fs');
+const { readFileSync, statSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { createHash } = require('node:crypto');
 function assetsOf(root) {
@@ -23,7 +23,16 @@ function gameReady(root) {
     return false;
   }
 }
-module.exports = { gameReady };
+// Una huella de los archivos publicados permite reconocer tanto el cliente como
+// el proceso Node sin exponer el entorno ni depender de las fechas del alojamiento.
+function buildId() {
+  const hash = createHash('sha256');
+  for (const file of ['package.json', 'server.js', 'verify.cjs', 'adviser.cjs', 'release.json']) {
+    hash.update(file).update('\0').update(readFileSync(join(__dirname, file), 'utf8').replace(/\r\n/g, '\n'));
+  }
+  return hash.digest('hex').slice(0, 16);
+}
+module.exports = { gameReady, buildId };
 
 function verify() {
   const files = require('./release.json');
@@ -45,6 +54,14 @@ if (require.main === module) {
   try {
     require('./adviser.cjs');
     const count = verify();
+    if (process.argv.includes('--hostinger')) {
+      const express = require('express');
+      const app = express();
+      if (typeof app.listen !== 'function') throw Error('Express no está disponible');
+      const build = buildId();
+      writeFileSync(join(__dirname, 'dist', 'mop-version.json'), JSON.stringify({ build }) + '\n');
+      console.log('MOP-13 · Express preparado · server.js · versión ' + build);
+    }
     console.log('MOP-13 · Juego y presentación verificados (' + count + ' archivos).');
   } catch (error) {
     console.error('MOP-13 · ' + error.message);

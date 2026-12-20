@@ -10,7 +10,7 @@ import { join } from 'node:path';
 test('Hostinger desde deploy aislado, enlaces de sala y detección de recursos ausentes', { timeout: 30000 }, async (t) => {
   const cwd = mkdtempSync(join(tmpdir(), 'mop13-deploy-'));
   t.after(() => rmSync(cwd, { force: true, recursive: true }));
-  for (const name of ['server.js', 'adviser.cjs', 'verify.cjs', 'release.json', 'package.json', 'dist', 'slides']) {
+  for (const name of ['server.js', 'adviser.cjs', 'verify.cjs', 'release.json', 'package.json', 'package-lock.json', 'dist', 'slides']) {
     cpSync(join('deploy', name), join(cwd, name), { recursive: true });
   }
   const verify = () => spawnSync(process.execPath, ['verify.cjs'], { cwd, encoding: 'utf8' });
@@ -110,7 +110,7 @@ for (const standalone of [false, true]) {
   });
 }
 
-test('La compilación valida la entrada Express real y falla con una ruta ausente', () => {
+test('La prueba local valida la entrada Express real y falla con una ruta ausente', () => {
   const run = (entry) => spawnSync(process.execPath, ['deploy/smoke.cjs', entry], {
     timeout: 25000,
     encoding: 'utf8',
@@ -123,4 +123,18 @@ test('La compilación valida la entrada Express real y falla con una ruta ausent
     assert.doesNotMatch(result.stdout + result.stderr, /never-log-this/);
   }
   assert.notEqual(run('entrada-ausente.cjs').status, 0);
+});
+
+test('El empaquetado de Hostinger verifica Express sin abrir puertos ni consultar la red', () => {
+  const script = `
+    require('node:net').Server.prototype.listen = () => { throw Error('sin listener'); };
+    global.fetch = () => { throw Error('sin red'); };
+    process.argv = [process.execPath, require.resolve('./deploy/verify.cjs'), '--hostinger'];
+    require('node:module').runMain();
+  `;
+  const result = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  const marker = JSON.parse(readFileSync('deploy/dist/mop-version.json', 'utf8'));
+  assert.match(marker.build, /^[a-f0-9]{16}$/);
+  assert.ok(result.stdout.includes('Express preparado') && result.stdout.includes(marker.build));
 });

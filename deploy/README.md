@@ -16,9 +16,9 @@ La carpeta `deploy/` se puede publicar sola. Incluye la versión compilada de MO
 
 Selecciona el proyecto de servidor Express en hPanel y deja activo el despliegue automático de Git. La entrada es relativa al directorio seleccionado. `dist/` contiene únicamente el juego para el navegador. El proceso de Node necesita el paquete completo.
 
-La compilación valida las sumas de comprobación de `release.json` y carga `server.js` en un puerto local temporal. La prueba verifica Express, la portada, `/healthz`, el rechazo de una petición de IA sin pase y la apertura y el cierre de una sesión. Los datos del piloto son ficticios durante esta prueba. Si algo falla, el proceso devuelve un error. En caso de éxito se imprime **Express OK**. La prueba local en el entorno de compilación termina antes del arranque del servidor publicado.
+La compilación comprueba la sintaxis de la entrada, la instalación de Express y las sumas de comprobación de `release.json`. Escribe la versión en `dist/mop-version.json` y la imprime junto a **Express preparado**. No abre puertos ni utiliza la red durante la verificación. Solo el entorno de ejecución se encarga de servir la aplicación en el puerto asignado por la plataforma.
 
-Para reproducirlo en una copia limpia de esta carpeta usa `npm ci --omit=dev`, `npm run build` y `npm start`. Una copia portátil sin instalar paquetes conserva el servidor HTTP básico para uso local. En Hostinger se comprueba que Express esté disponible.
+Para reproducir el despliegue en una copia limpia de esta carpeta usa `npm ci --omit=dev`, `npm run build` y `npm start`. Con `npm test` también se comprueban en un puerto local la portada, el estado, el control de acceso al piloto y las sesiones. Las pruebas utilizan datos ficticios. Evita usar `npm test` como comando de compilación de hPanel.
 
 Con directorio raíz `./`, `npm run build` recompila el cliente y también comprueba Express. La opción `npm run hostinger` usa el cliente compilado y evita instalar las herramientas de desarrollo. Ambos modos usan la entrada `server.js`.
 
@@ -26,8 +26,10 @@ Para generar otra versión ejecuta `npm ci` y `npm run deploy:prepare` en la **r
 
 ### Comprobación tras publicar
 
+Desde la misma revisión de Git, ejecuta `npm run check:online` para comprobar el dominio del juego, o `npm run check:online -- https://tu-dominio.example` para otra instalación. Deben coincidir el identificador del cliente y la cabecera `X-MOP-Build` de `/healthz`. La prueba también comprueba que `/mp/ice` entregue JSON. No necesita claves ni crea partidas.
+
 - Si el registro indica `Cannot find module` para `hbuilds/current/nodejs/server.js`, comprueba si el archivo existe en esa ruta de la implementación activa. Un 503 HTML con esa excepción ocurre antes de que arranque el juego en Node. Comprueba en hPanel la rama, la raíz, el archivo de entrada y que la aplicación tenga ejecución de servidor.
-- Si el registro confirma **Express OK** y el dominio da un 503 HTML con `Cannot find module`, revisa en la implementación activa que Hostinger haya colocado la entrada en `hbuilds/current/nodejs/server.js`. Si solo hay registros y `tmp/`, comunica a soporte el identificador de la implementación, la rama, la raíz y el error. El contenido de la versión activa se sustituye en cada despliegue.
+- Si el registro confirma **Express preparado** y el dominio da un 503 HTML con `Cannot find module`, revisa en la implementación activa que Hostinger haya colocado la entrada en `hbuilds/current/nodejs/server.js`. Si solo hay registros y `tmp/`, comunica a soporte el identificador de la implementación, la rama, la raíz y el error. El contenido de la versión activa se sustituye en cada despliegue.
 - Abre la portada y empieza una partida. Los enlaces antiguos a `/dist/` conservan el código de sala.
 - `/healthz` responde `ok · salas 0` cuando el juego está disponible y no hay salas abiertas. Si la respuesta contiene `Faltan archivos del juego`, Node arrancó pero no pudo leer los recursos de inicio.
 - Comprueba que `/mp/ice` devuelve JSON y crea una sala desde dos dispositivos. Si WebSocket falla, el juego admite sondeo HTTP.

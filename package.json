@@ -8,12 +8,13 @@
   "scripts": {
     "dev": "vite --port 5173",
     "build": "tsc --noEmit && vite build && node scripts/prepare-deploy.mjs && npm run hostinger",
-    "hostinger": "node --check server.js && node --check deploy/server.js && node deploy/verify.cjs && node deploy/smoke.cjs server.js",
+    "hostinger": "node --check server.js && node --check deploy/server.js && node deploy/verify.cjs --hostinger",
     "typecheck": "tsc --noEmit",
     "test": "npm run build && node --test tests/deploy.test.mjs tests/adviser.test.mjs tests/game.test.mjs tests/world.test.mjs",
     "preview": "vite preview --port 4173",
-    "deploy:prepare": "npm run build",
-    "start": "node server.js"
+    "deploy:prepare": "npm run build && node deploy/smoke.cjs server.js",
+    "start": "node server.js",
+    "check:online": "node deploy/check-online.cjs"
   },
   "dependencies": {
     "@fontsource/barlow": "5.3.1",
@@ -26,6 +27,6 @@
     "@types/three": "0.187.0",
     "playwright": "1.66.0",
     "typescript": "5.8.3",
-    "vite": "6.3.5"
+    "vite": "6.4.6"
   }
 }

@@ -342,7 +342,7 @@ mop-13-turno-de-noche/
 ├── deploy/                ← lo que se sube al servidor
 │   ├── server.js          ← servidor Node.js: estáticos, salas (/mp), /healthz, /mp/ice y /slides/
 │   ├── package.json       ← aplicación Express independiente de Vite
-│   ├── smoke.cjs          ← prueba local de arranque durante la compilación
+│   ├── smoke.cjs          ← prueba de arranque local con npm run deploy:prepare
 │   ├── dist/ y slides/    ← recursos publicados
 │   ├── verify.cjs         ← comprueba los recursos con release.json
 │   ├── adviser.cjs        ← piloto opcional del servidor
@@ -381,7 +381,7 @@ La carpeta `deploy/` de `main` es una aplicación Express completa. Incluye su p
 | Comando de compilación | `npm run build` |
 | Archivo de entrada | `server.js` |
 
-Con la integración Git de hPanel y el despliegue automático activo, cada cambio de `main` inicia la publicación. El servidor escucha en el puerto asignado por la plataforma. El registro de compilación debe incluir **Express OK**. Después comprueba `/healthz` en el dominio para confirmar que el alojamiento ha arrancado la misma aplicación.
+Con la integración Git de hPanel y el despliegue automático activo, cada cambio de `main` inicia la publicación. El servidor escucha en el puerto asignado por la plataforma. El registro de compilación debe incluir **Express preparado** y el identificador de versión. Ejecuta `npm run check:online` desde el mismo código para verificar la versión del cliente, la cabecera de `/healthz` y la respuesta de `/mp/ice`.
 
 También se puede usar `./` como raíz del repositorio. En ese caso `npm run build` recompila con Vite y ejecuta la misma verificación. Si solo se instalan dependencias de producción, usa `npm run hostinger` con los recursos de `deploy/` ya compilados.
 

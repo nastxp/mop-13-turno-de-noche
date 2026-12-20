@@ -25,7 +25,7 @@ const PORT = process.env.PORT === '0' ? 0 : Number(process.env.PORT) || (direct 
 const HOST = process.env.HOST || '0.0.0.0';
 const ROOT = path.resolve(__dirname, (direct && process.argv[2]) || 'dist');
 const SLIDES_ROOT = path.join(__dirname, 'slides');
-const { gameReady } = require('./verify.cjs');
+const { gameReady, buildId } = require('./verify.cjs');
 const MAX_PLAYERS = 4;
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const MAX_MSG = 4 * 1024 * 1024;
@@ -481,7 +481,7 @@ function serveGame(req, res) {
 }
 
 // Una copia portátil puede arrancar sin node_modules. La compilación de Hostinger
-// exige Express y comprueba la ruta con una petición real en la interfaz local.
+// exige Express. La prueba de arranque además comprueba la ruta por HTTP.
 function createApp() {
   try {
     require.resolve('express');
@@ -493,7 +493,9 @@ function createApp() {
   const app = express();
   app.disable('x-powered-by');
   app.disable('etag');
+  const build = buildId();
   app.get('/healthz', (req, res) => {
+    res.set('X-MOP-Build', build);
     res.set('X-MOP-Runtime', 'express');
     health(req, res);
   });

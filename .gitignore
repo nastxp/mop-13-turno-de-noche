@@ -6,6 +6,7 @@ node_modules/
 /dist/*
 !/dist/index.html
 /dist-artifact/
+/deploy/dist/mop-version.json
 
 # paquetes generados
 *.zip
