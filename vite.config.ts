@@ -10,7 +10,9 @@ export default defineConfig(({ mode }) => ({
     transformIndexHtml: {
       order: 'pre',
       handler(html) {
-        return html.replace(/<script id="mop-static">[^<]*<\/script>/, '<script type="module" src="/src/main.ts"></script>');
+        return html
+          .replace('<!-- mop-preload -->', '<link rel="preload" as="image" href="/src/ui/art/turno.webp" />')
+          .replace(/<script id="mop-static">[^<]*<\/script>/, '<script type="module" src="/src/main.ts"></script>');
       },
     },
   }],
@@ -29,7 +31,8 @@ export default defineConfig(({ mode }) => ({
       },
     },
     assetsInlineLimit: 0,
-    outDir: mode === 'artifact' ? 'dist-artifact' : 'dist',
+    // La distribución Node contiene el único cliente compilado, también para vite preview.
+    outDir: mode === 'artifact' ? 'dist-artifact' : 'deploy/dist',
   },
   // en desarrollo, el multijugador se reenvía al servidor de deploy/server.js (npm start en :3000)
   server: { port: 5173, strictPort: true, proxy: { '/mp': { target: 'http://localhost:3000', ws: true } } },

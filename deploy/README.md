@@ -20,9 +20,10 @@ Para generar otra versión ejecuta `npm ci` y `npm run deploy:prepare` en la **r
 
 ### Comprobación tras publicar
 
-- Si el registro indica `Cannot find module` para `hbuilds/current/nodejs/server.js`, revisa en la implementación activa la rama, la raíz y el archivo de entrada. Vuelve a desplegar con la tabla anterior. Cambiar la clave de OpenAI no corrige una entrada ausente.
+- Si el registro indica `Cannot find module` para `hbuilds/current/nodejs/server.js`, comprueba si el archivo existe en esa ruta de la implementación activa. Un 503 HTML con esa excepción ocurre antes de que arranque el juego en Node. Comprueba en hPanel la rama, la raíz, el archivo de entrada y que la aplicación tenga ejecución de servidor.
+- Si `nodejs/` solo contiene `tmp/` y registros, pero la aplicación se ha publicado en `public_html/`, pide a Hostinger que revise la distribución de los archivos de la aplicación Node. Como recuperación temporal, si falta el servidor y no hay otros archivos de aplicación, extrae el contenido de un ZIP verificado de `deploy/` directamente en `hbuilds/current/nodejs/`. Conserva los registros y `tmp/`. Reinicia el proceso desde el panel. Una nueva implementación reemplaza la carpeta activa y puede perder esta reparación. No incluyas variables de entorno en los archivos.
 - Abre la portada y empieza una partida. Los enlaces antiguos a `/dist/` conservan el código de sala.
-- `/healthz` responde `ok · salas 0` cuando el juego está disponible y no hay salas abiertas. Un 503 en esta ruta indica que faltan archivos de arranque o son ilegibles.
+- `/healthz` responde `ok · salas 0` cuando el juego está disponible y no hay salas abiertas. Si la respuesta contiene `Faltan archivos del juego`, Node arrancó pero no pudo leer los recursos de inicio.
 - Comprueba que `/mp/ice` devuelve JSON y crea una sala desde dos dispositivos. Si WebSocket falla, el juego admite sondeo HTTP.
 - Abre `/slides/` para comprobar la presentación.
 

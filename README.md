@@ -196,7 +196,7 @@ En móvil puedes activar los controles táctiles desde *Opciones*. En POV, la pa
 |---|---|---|
 | Lenguaje | **TypeScript 5.8** | Modo `strict` |
 | Motor del juego | **Phaser 3.90** | Escenas, entrada, cámara y render en canvas/WebGL |
-| Build | **Vite 6** | Servidor de desarrollo y bundle de producción en `dist/` |
+| Build | **Vite 6** | Servidor de desarrollo y bundle de producción en `deploy/dist/` |
 | Gráficos | **Three.js r187** y Canvas | Modelado procedural, materiales e iluminación 3D en `src/gfx/deck/`. Visores interactivos de vestuario y fauna en `Showroom.ts` |
 | Sonido | **Web Audio API** | Mezcla estéreo en `src/systems/AudioManager.ts`, música y efectos en `src/systems/audio/` |
 | Interfaz | HTML + CSS | Menús y HUD en `src/ui/` con fuentes locales *Chakra Petch* y *Barlow* |
@@ -284,8 +284,8 @@ Otros comandos:
 
 ```bash
 npm run typecheck    # comprobación de tipos
-npm run build        # compila en dist/ y actualiza la publicación en deploy/
-npm run preview      # sirve dist/ en http://localhost:4173
+npm run build        # compila directamente en deploy/dist/ y prepara la publicación
+npm run preview      # sirve deploy/dist/ en http://localhost:4173
 ```
 
 El banco interno `gfx-preview.html` queda fuera de la compilación. Las dos cámaras, el vestuario y la selección de nave se prueban dentro del juego.
@@ -302,7 +302,7 @@ También se puede indicar la ruta de un Chromium compatible mediante la variable
 ### Versión de producción en local
 
 ```bash
-npm run deploy:prepare   # compila y copia dist/ y slides/ dentro de deploy/
+npm run deploy:prepare   # compila el juego y prepara la presentación en deploy/
 npm start                # http://localhost:3000 (juego) y http://localhost:3000/slides/ (presentación)
 ```
 
@@ -347,7 +347,7 @@ mop-13-turno-de-noche/
 │   ├── adviser.cjs        ← piloto opcional del servidor
 │   └── README.md          ← guía de despliegue (Hostinger y VPS)
 ├── scripts/
-│   └── prepare-deploy.mjs ← copia dist/ y slides/ dentro de deploy/
+│   └── prepare-deploy.mjs ← copia slides/ y las licencias y genera release.json
 ├── slides/                ← presentación del TFM hecha con HyperFrames
 │   ├── index.html         ← mazo navegable (reproductor + controles de HyperFrames)
 │   ├── composition/       ← la composición: 13 escenas, fuentes, capturas y GSAP
@@ -384,7 +384,7 @@ El comando `npm run hostinger` verifica las dos entradas del servidor y los arch
 
 **Al cambiar el juego o la presentación**, ejecuta desde la raíz del repositorio `npm ci` y `npm run build`. Incluye los cambios de `deploy/dist/`, `deploy/slides/` y `deploy/release.json` en el mismo commit que los fuentes. La compilación raíz regenera esas carpetas. Los cambios hechos directamente en ellas se sobrescriben.
 
-En una instalación que copia solo `deploy/`, la entrada sigue siendo `server.js` y el comando es `npm run build`. Si LiteSpeed no encuentra `nodejs/server.js` con ese directorio, vuelve a desplegar desde `./` con los ajustes de la tabla. El código de la IA se ejecuta después de cargar el archivo de entrada.
+En una instalación que copia solo `deploy/`, la entrada sigue siendo `server.js` y el comando es `npm run build`. Si LiteSpeed no encuentra `nodejs/server.js`, consulta la [comprobación de la implementación](deploy/README.md#comprobación-tras-publicar). Una portada que carga desde `/deploy/dist/` solo confirma que los archivos del juego están disponibles.
 
 ### Opción B · Subir un zip
 

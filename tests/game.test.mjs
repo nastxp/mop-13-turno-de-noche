@@ -1579,7 +1579,10 @@ test('La portada estática de Hostinger abre la compilación y conserva invitaci
   const errors = [];
   p.on('pageerror', e => errors.push(e.message));
   const html = readFileSync('index.html', 'utf8');
-  assert.doesNotMatch(html, /src="\/src\/main\.ts"/);
+  assert.doesNotMatch(html, /(?:src|href)="\/src\//);
+  const compiled = readFileSync('deploy/dist/index.html', 'utf8');
+  assert.doesNotMatch(compiled, /mop-static|mop-preload/);
+  assert.match(compiled, /rel="preload"[^>]+turno-[^"]+\.webp/);
   await p.route(origin + '/?sala=ABCDE', r => r.fulfill({ contentType: 'text/html', body: html }));
   await p.goto(origin + '/?sala=ABCDE#puente', { waitUntil: 'commit' });
   await p.waitForURL(origin + '/deploy/dist/?sala=ABCDE#puente');
