@@ -1583,11 +1583,13 @@ test('La portada estática de Hostinger abre la compilación y conserva invitaci
   const compiled = readFileSync('deploy/dist/index.html', 'utf8');
   assert.doesNotMatch(compiled, /mop-static|mop-preload/);
   assert.match(compiled, /rel="preload"[^>]+turno-[^"]+\.webp/);
-  await p.route(origin + '/?sala=ABCDE', r => r.fulfill({ contentType: 'text/html', body: html }));
-  await p.goto(origin + '/?sala=ABCDE#puente', { waitUntil: 'commit' });
-  await p.waitForURL(origin + '/deploy/dist/?sala=ABCDE#puente');
-  await p.locator('#boot').waitFor({ state: 'detached' });
-  await p.locator('[data-act=join]').waitFor();
-  assert.equal(await p.inputValue('[data-k=code]'), 'ABCDE');
+  for (const [url, body] of [['/', html], ['/dist/', readFileSync('dist/index.html', 'utf8')]]) {
+    await p.route(origin + url + '?sala=ABCDE', r => r.fulfill({ contentType: 'text/html', body }));
+    await p.goto(origin + url + '?sala=ABCDE#puente', { waitUntil: 'commit' });
+    await p.waitForURL(origin + '/deploy/dist/?sala=ABCDE#puente');
+    await p.locator('#boot').waitFor({ state: 'detached' });
+    await p.locator('[data-act=join]').waitFor();
+    assert.equal(await p.inputValue('[data-k=code]'), 'ABCDE');
+  }
   assert.deepEqual(errors, []);
 });

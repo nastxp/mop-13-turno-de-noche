@@ -2,7 +2,9 @@
 node_modules/
 
 # Solo se ignoran las salidas locales. Hostinger recibe deploy/ de forma autónoma.
-/dist/
+# Enlaces antiguos a /dist/ cuando el alojamiento sirve la página estática.
+/dist/*
+!/dist/index.html
 /dist-artifact/
 
 # paquetes generados
