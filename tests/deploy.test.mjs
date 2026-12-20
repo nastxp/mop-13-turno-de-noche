@@ -55,3 +55,57 @@ test('Hostinger desde deploy aislado, enlaces de sala y detección de recursos a
   assert.equal((await get('/healthz')).status, 503);
   assert.equal(verify().status, 1);
 });
+
+// LiteSpeed carga el archivo de entrada con require() desde un directorio diferente.
+// El entorno de ejecución de Hostinger se comprueba sin node_modules ni el código de Vite.
+for (const standalone of [false, true]) {
+  const name = standalone ? 'deploy' : 'repositorio completo';
+  test('Hostinger carga nodejs/server.js desde ' + name, { timeout: 30000 }, async (t) => {
+    const cwd = mkdtempSync(join(tmpdir(), 'mop13-hpanel-'));
+    const app = join(cwd, 'hbuilds', 'current', 'nodejs');
+    const target = standalone ? app : join(app, 'deploy');
+    for (const file of ['server.js', 'package.json', 'adviser.cjs', 'verify.cjs', 'release.json', 'dist', 'slides']) {
+      cpSync(join('deploy', file), join(target, file), { recursive: true });
+    }
+    if (!standalone) {
+      for (const file of ['package.json', 'server.js']) cpSync(file, join(app, file));
+    }
+    const loader = join(cwd, 'lsnode.cjs');
+    writeFileSync(loader, "require(process.argv[2]);\n");
+    const bind = createServer().listen(0, '127.0.0.1');
+    await once(bind, 'listening');
+    const port = bind.address().port;
+    await new Promise(resolve => bind.close(resolve));
+    const child = spawn(process.execPath, [loader, join(app, 'server.js')], {
+      cwd, env: {
+        NODE_ENV: 'production', HOST: '127.0.0.1', PORT: String(port),
+        OPENAI_API_KEY: 'test-only', MOP_AI_PILOT: 'test-only-local-pass', MOP_AI_CALLS: '1',
+      },
+      stdio: ['ignore', 'pipe', 'inherit'],
+    });
+    t.after(async () => {
+      if (child.exitCode === null && child.signalCode === null) {
+        const exit = once(child, 'exit');
+        child.kill();
+        await exit;
+      }
+      rmSync(cwd, { force: true, recursive: true });
+    });
+    await Promise.race([
+      once(child.stdout, 'data'),
+      once(child, 'exit').then(() => { throw Error('No se pudo cargar nodejs/server.js'); }),
+    ]);
+    const get = (path, opts) => fetch('http://127.0.0.1:' + port + path, { signal: AbortSignal.timeout(6000), ...opts });
+    const home = await get('/');
+    assert.equal(home.status, 200);
+    assert.match(await home.text(), /src="\.\/assets\/index-[^"]+\.js"/);
+    assert.equal((await get('/healthz')).status, 200);
+    assert.equal((await get('/slides/')).status, 200);
+    assert.ok(Array.isArray((await (await get('/mp/ice')).json()).iceServers));
+    const probe = await get('/mp/adviser', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(probe.status, 401);
+    assert.deepEqual(await probe.json(), {});
+    assert.equal((await get('/server.js')).status, 404);
+    assert.equal((await get('/deploy/server.js')).status, 404);
+  });
+}

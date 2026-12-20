@@ -9,17 +9,18 @@ La carpeta `deploy/` se puede publicar sola. Incluye la versión compilada de MO
 | Ajuste en hPanel | Valor |
 |---|---|
 | Preajuste y ejecución | Express · Node.js 22.x |
-| Rama y directorio raíz | `main` · `deploy` |
+| Rama y directorio raíz | `main` · `./` |
 | Gestor de paquetes | npm |
-| Comando de compilación | `npm run build` |
+| Comando de compilación | `npm run hostinger` |
 | Archivo de entrada | `server.js` |
 
-El comando en esta carpeta comprueba la sintaxis de `server.js` y ejecuta `verify.cjs`. Si falta un archivo o difiere de `release.json`, la compilación falla. Hostinger proporciona `PORT`. También se puede arrancar con `npm start`.
+Desde la raíz, `server.js` carga `deploy/server.js`. El comando `npm run hostinger` comprueba ambas entradas y ejecuta `deploy/verify.cjs` sin depender de Vite. Si se publica solo el contenido de `deploy/` mediante ZIP o como subcarpeta, usa `npm run build` en esa carpeta y `server.js` de entrada. Si falta un archivo o difiere de `release.json`, la compilación falla. Hostinger proporciona `PORT`. También se puede arrancar con `npm start`.
 
 Para generar otra versión ejecuta `npm ci` y `npm run deploy:prepare` en la **raíz del repositorio**. Publica los cambios de `deploy/dist/`, `deploy/slides/` y `deploy/release.json` junto con los fuentes. Para subir un ZIP incluye el contenido completo de `deploy/` sin credenciales ni dependencias locales. Selecciona la carpeta que contiene `server.js` como raíz del ZIP.
 
 ### Comprobación tras publicar
 
+- Si el registro indica `Cannot find module` para `hbuilds/current/nodejs/server.js`, revisa en la implementación activa la rama, la raíz y el archivo de entrada. Vuelve a desplegar con la tabla anterior. Cambiar la clave de OpenAI no corrige una entrada ausente.
 - Abre la portada y empieza una partida. Los enlaces antiguos a `/dist/` conservan el código de sala.
 - `/healthz` responde `ok · salas 0` cuando el juego está disponible y no hay salas abiertas. Un 503 en esta ruta indica que faltan archivos de arranque o son ilegibles.
 - Comprueba que `/mp/ice` devuelve JSON y crea una sala desde dos dispositivos. Si WebSocket falla, el juego admite sondeo HTTP.

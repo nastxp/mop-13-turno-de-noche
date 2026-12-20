@@ -3,15 +3,17 @@
   "private": true,
   "version": "0.6.0",
   "type": "module",
+  "main": "server.js",
   "description": "MOP-13 — Turno de noche en el espacio. Simulador de conserje espacial en Cubierta 3D y primera persona.",
   "scripts": {
     "dev": "vite --port 5173",
-    "build": "tsc --noEmit && vite build && node scripts/prepare-deploy.mjs && node deploy/verify.cjs",
+    "build": "tsc --noEmit && vite build && node scripts/prepare-deploy.mjs && npm run hostinger",
+    "hostinger": "node --check server.js && node --check deploy/server.js && node deploy/verify.cjs",
     "typecheck": "tsc --noEmit",
     "test": "npm run build && node --test tests/deploy.test.mjs tests/adviser.test.mjs tests/game.test.mjs tests/world.test.mjs",
     "preview": "vite preview --port 4173",
     "deploy:prepare": "npm run build",
-    "start": "node deploy/server.js"
+    "start": "node server.js"
   },
   "dependencies": {
     "@fontsource/barlow": "5.3.1",

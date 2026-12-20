@@ -336,6 +336,7 @@ mop-13-turno-de-noche/
 ├── tests/                 ← pruebas de navegador y generación de mundos
 ├── docs/                  ← revisión técnica e imágenes de las cámaras
 ├── index.html             ← página del juego
+├── server.js              ← entrada Node.js en la raíz para hPanel
 ├── gfx-preview.html       ← banco de pruebas gráfico (solo desarrollo)
 ├── vite.config.ts · tsconfig.json · package.json
 ├── deploy/                ← lo que se sube al servidor
@@ -358,7 +359,7 @@ mop-13-turno-de-noche/
 
 ## 7. Despliegue
 
-La portada está alojada en **Hostinger**. Las salas y la presentación requieren que se ejecute el servidor Node.js. Comprueba cada ruta tras publicar.
+La portada está alojada en **Hostinger**. Las salas y la IA opcional requieren que se ejecute el servidor Node.js. Comprueba cada ruta tras publicar.
 
 - **URL:** https://khaki-elk-914724.hostingersite.com
 - **Estado del servidor:** https://khaki-elk-914724.hostingersite.com/healthz
@@ -366,7 +367,7 @@ La portada está alojada en **Hostinger**. Las salas y la presentación requiere
 
 ### Opción A · Hostinger conectado a este repositorio de GitHub
 
-La aplicación Node.js se puede desplegar directamente desde la carpeta `deploy/` de GitHub. Esta carpeta contiene los recursos del juego y la presentación. El servidor gestiona también las salas, el estado del servicio y el piloto opcional.
+En hPanel selecciona la raíz completa del repositorio. El archivo `server.js` de la raíz arranca el mismo servidor incluido en `deploy/`. El juego compilado y la presentación se distribuyen en esa carpeta.
 
 | Campo | Valor |
 |---|---|
@@ -374,16 +375,16 @@ La aplicación Node.js se puede desplegar directamente desde la carpeta `deploy/
 | Rama | `main` |
 | Versión de Node | 22.x |
 | Tiempo de ejecución | Node.js |
-| Directorio raíz | `deploy` |
+| Directorio raíz | `./` (repositorio completo) |
 | Gestor de paquetes | npm |
-| Comando de compilación | `npm run build` |
+| Comando de compilación | `npm run hostinger` |
 | Archivo de entrada | `server.js` |
 
-En `deploy/`, el comando de compilación comprueba el servidor y los archivos de `release.json`. Hostinger asigna el puerto mediante `PORT`. Comprueba la portada, `/healthz`, `/mp/ice` y `/slides/` al publicar. El estado de la IA es independiente del juego.
+El comando `npm run hostinger` verifica las dos entradas del servidor y los archivos de `deploy/release.json` sin volver a compilar el juego. También se puede elegir `npm run build` si se instalan las dependencias de desarrollo. Hostinger asigna el puerto mediante `PORT`. Comprueba la portada, `/healthz`, `/mp/ice` y `/slides/` al publicar. El estado de la IA es independiente del juego.
 
 **Al cambiar el juego o la presentación**, ejecuta desde la raíz del repositorio `npm ci` y `npm run build`. Incluye los cambios de `deploy/dist/`, `deploy/slides/` y `deploy/release.json` en el mismo commit que los fuentes. La compilación raíz regenera esas carpetas. Los cambios hechos directamente en ellas se sobrescriben.
 
-Si despliegas desde la raíz completa del repositorio (`./`), usa `npm run deploy:prepare` y el archivo de entrada `deploy/server.js`. En esa modalidad se necesitan las dependencias de desarrollo.
+En una instalación que copia solo `deploy/`, la entrada sigue siendo `server.js` y el comando es `npm run build`. Si LiteSpeed no encuentra `nodejs/server.js` con ese directorio, vuelve a desplegar desde `./` con los ajustes de la tabla. El código de la IA se ejecuta después de cargar el archivo de entrada.
 
 ### Opción B · Subir un zip
 

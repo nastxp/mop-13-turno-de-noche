@@ -19,10 +19,11 @@ const path = require('path');
 const zlib = require('zlib');
 const crypto = require('crypto');
 
-const PORT = Number(process.env.PORT) || Number(process.argv[3]) || 3000;
+// Si LiteSpeed carga el módulo mediante require(), los argumentos pertenecen a lsnode.
+const direct = require.main === module;
+const PORT = Number(process.env.PORT) || (direct && Number(process.argv[3])) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
-// Las dos formas de publicación (GitHub y ZIP) tienen los mismos directorios públicos.
-const ROOT = path.resolve(__dirname, process.argv[2] || 'dist');
+const ROOT = path.resolve(__dirname, (direct && process.argv[2]) || 'dist');
 const SLIDES_ROOT = path.join(__dirname, 'slides');
 const { gameReady } = require('./verify.cjs');
 const MAX_PLAYERS = 4;
