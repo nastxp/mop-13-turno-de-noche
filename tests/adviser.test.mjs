@@ -1,8 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { once } from 'node:events';
 import { createAdviser } from '../deploy/adviser.cjs';
+import { invitation } from '../deploy/invitation.cjs';
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdtempSync, rmSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const env = { OPENAI_API_KEY: 'test-key', MOP_AI_PILOT: 'solo-prueba-local', MOP_AI_CALLS: '1' };
 const frame = {
@@ -122,4 +127,69 @@ test('El aviso privado de configuración identifica campos sin mostrar valores n
     'MOP-13 · Piloto IA desactivado. Revisa MOP_AI_MODEL, MOP_AI_CALLS',
     'MOP-13 · Piloto IA desactivado. Revisa OPENAI_API_KEY, MOP_AI_PILOT',
   ]);
+});
+
+test('Invitación privada limitada al dominio y compartida entre procesos, sin gastar al comprobarla', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'mop-invite-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const pass = randomBytes(32).toString('base64url');
+  const digest = createHash('sha256').update(pass).digest('hex');
+  const grant = { origin: 'https://test.example', passSHA256: digest, attempts: 1 };
+  let used = 0;
+  const logs = [];
+  const provider = async (_url, init) => {
+    used++;
+    assert.ok(!init.body.includes(pass));
+    return answer(1);
+  };
+  const make = async (options = {}, folder = dir) => {
+    const server = createServer(createAdviser(
+      { OPENAI_API_KEY: 'test-key', ...options }, provider, message => logs.push(message),
+      invitation(grant, folder),
+    )).listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    t.after(() => server.close());
+    // HTTP local con cabeceras explícitas para simular el proxy de producción.
+    return (args, origin = grant.origin, host = 'test.example') => new Promise((resolve, reject) => {
+      const req = httpRequest({
+        hostname: '127.0.0.1', port: server.address().port, path: '/mp/adviser', method: 'POST',
+        headers: { Host: host, Origin: origin, 'Content-Type': 'application/json' },
+      }, res => {
+        let body = '';
+        res.on('data', chunk => body += chunk);
+        res.on('end', () => resolve([res.statusCode, JSON.parse(body)]));
+      });
+      req.on('error', reject);
+      req.end(JSON.stringify(args));
+    });
+  };
+  const send = await make();
+  const second = await make();
+  assert.deepEqual(await send({ pass, check: true }), [200, { model: 'gpt-6-luna', limit: 1 }]);
+  assert.deepEqual(await send({ pass: digest, frame }), [401, {}]);
+  assert.deepEqual(await send({ pass, frame }, 'https://otro.example'), [401, {}]);
+  assert.deepEqual(await send({ pass, frame }, grant.origin, 'otro.example'), [401, {}]);
+  assert.deepEqual(await send({ pass, frame: {} }), [400, {}]);
+  const absent = await make({ OPENAI_API_KEY: '' });
+  assert.deepEqual(await absent({ check: true }), [503, {}]);
+  assert.deepEqual(await absent({ check: true, pass }), [503, { missing: ['OPENAI_API_KEY'] }]);
+  const disabled = await make({ MOP_AI_CALLS: '0' });
+  assert.equal((await disabled({ pass, frame }))[0], 503);
+  const override = await make(env);
+  assert.deepEqual(await override({ pass, frame }), [401, {}]);
+  assert.equal((await override({ pass: env.MOP_AI_PILOT, check: true }))[0], 200);
+  assert.equal(used, 0);
+  assert.deepEqual(readdirSync(dir), []);
+  const results = await Promise.all([send({ pass, frame }), second({ pass, frame })]);
+  assert.deepEqual(results.map(r => r[0]).sort(), [200, 429]);
+  assert.equal(used, 1);
+  const restart = await make();
+  assert.deepEqual(await restart({ pass, frame }), [429, {}]);
+  const closed = await make({}, join(dir, '.mop-quota', digest.slice(0, 16), '1'));
+  assert.equal((await closed({ pass, frame }))[0], 503);
+  assert.equal(used, 1);
+  assert.ok(!logs.join(' ').includes(pass));
+  assert.equal(invitation({ ...grant, attempts: 0 }, dir), null);
+  assert.equal(invitation({ ...grant, passSHA256: 'bad' }, dir), null);
+  assert.equal(invitation(null, dir), null);
 });

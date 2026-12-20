@@ -100,15 +100,18 @@ function requestBody(model, frame) {
     },
   };
 }
-function createAdviser(env = process.env, request = fetch, report = () => {}) {
+function createAdviser(env = process.env, request = fetch, report = () => {}, invitation = null) {
   const model = env.MOP_AI_MODEL || 'gpt-6-luna';
   const secret = env.MOP_AI_PILOT || '';
-  const limit = Number(env.MOP_AI_CALLS);
+  // La configuración del operador tiene prioridad. Un valor inválido nunca
+  // permite recurrir al pase del despliegue.
+  const invite = env.MOP_AI_PILOT === undefined ? invitation : null;
+  const limit = Number(env.MOP_AI_CALLS ?? invite?.limit);
   // Solo nombres de variables en el registro privado del servidor. Nunca claves ni pases.
   const invalid = [];
   if (!env.OPENAI_API_KEY?.trim()) invalid.push('OPENAI_API_KEY');
-  if (secret.trim().length < 16 || secret.length > 96 ||
-      secret.trim().startsWith('sk-') || secret.trim() === env.OPENAI_API_KEY?.trim()) {
+  if (!invite && (secret.trim().length < 16 || secret.length > 96 ||
+      secret.trim().startsWith('sk-') || secret.trim() === env.OPENAI_API_KEY?.trim())) {
     invalid.push('MOP_AI_PILOT');
   }
   if (!['gpt-6-luna', 'gpt-6.1-terra'].includes(model)) invalid.push('MOP_AI_MODEL');
@@ -128,7 +131,7 @@ function createAdviser(env = process.env, request = fetch, report = () => {}) {
       });
       res.end(JSON.stringify(data));
     };
-    if (!enabled) return reply(503);
+    if (!enabled && !invite) return reply(503);
     if (
       req.method !== 'POST' ||
       !(req.headers['content-type'] || '').match(/^application\/json(?:;|$)/i) ||
@@ -149,14 +152,26 @@ function createAdviser(env = process.env, request = fetch, report = () => {}) {
     } catch {
       return reply(400);
     }
-    if (
-      typeof args?.pass !== 'string' ||
-      Buffer.byteLength(args.pass) !== Buffer.byteLength(secret) ||
-      !timingSafeEqual(Buffer.from(args.pass), Buffer.from(secret))
-    )
-      return reply(401);
+    const authorized = invite
+      ? invite.accepts(req, args?.pass)
+      : typeof args?.pass === 'string' &&
+        Buffer.byteLength(args.pass) === Buffer.byteLength(secret) &&
+        timingSafeEqual(Buffer.from(args.pass), Buffer.from(secret));
+    if (!authorized) return reply(enabled ? 401 : 503);
+    if (!enabled) return reply(503, { missing: invalid });
+    if (args.check === true && exact(args, ['pass', 'check'])) {
+      return reply(200, { model, limit: invite ? Math.min(invite.limit, limit) : limit });
+    }
     if (!valid(args.frame)) return reply(400);
     if (busy || left <= 0 || Date.now() < next) return reply(429);
+    if (invite) {
+      try {
+        if (!invite.reserve(limit)) return reply(429);
+      } catch {
+        report('MOP-13 · No se pudo reservar el cupo privado. Consulta cancelada.');
+        return reply(503, { error: 'quota_storage' });
+      }
+    }
     left--;
     busy = true;
     next = Date.now() + 5000;
@@ -168,7 +183,11 @@ function createAdviser(env = process.env, request = fetch, report = () => {}) {
         redirect: 'error',
         signal: AbortSignal.timeout(1900),
       });
-      if (!r.ok) return reply(502);
+      if (!r.ok) {
+        report('MOP-13 · El proveedor de IA devolvió HTTP ' + r.status);
+        res.setHeader('X-MOP-Adviser', 'provider-' + r.status);
+        return reply(502);
+      }
       const data = await r.json();
       const parts = data.output?.filter((x) => x.type === 'message').flatMap((x) => x.content);
       if (data.status !== 'completed' || parts?.length !== 1 || parts[0]?.type !== 'output_text')
@@ -181,7 +200,8 @@ function createAdviser(env = process.env, request = fetch, report = () => {}) {
       )
         return reply(502);
       return reply(200, { choice: vote.choice, tone: vote.tone });
-    } catch {
+    } catch (error) {
+      res.setHeader('X-MOP-Adviser', error?.name === 'TimeoutError' ? 'timeout' : 'unavailable');
       return reply(502);
     } finally {
       busy = false;

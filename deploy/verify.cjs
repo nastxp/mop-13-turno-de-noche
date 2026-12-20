@@ -27,7 +27,7 @@ function gameReady(root) {
 // el proceso Node sin exponer el entorno ni depender de las fechas del alojamiento.
 function buildId() {
   const hash = createHash('sha256');
-  for (const file of ['package.json', 'server.js', 'verify.cjs', 'adviser.cjs', 'release.json']) {
+  for (const file of ['package.json', 'server.js', 'verify.cjs', 'adviser.cjs', 'invitation.cjs', 'pilot.json', 'release.json']) {
     hash.update(file).update('\0').update(readFileSync(join(__dirname, file), 'utf8').replace(/\r\n/g, '\n'));
   }
   return hash.digest('hex').slice(0, 16);
@@ -53,6 +53,10 @@ function verify() {
 if (require.main === module) {
   try {
     require('./adviser.cjs');
+    const config = require('./pilot.json');
+    if (config !== null && !require('./invitation.cjs').invitation(config, __dirname)) {
+      throw Error('Configuración de invitación incorrecta');
+    }
     const count = verify();
     if (process.argv.includes('--hostinger')) {
       const express = require('express');

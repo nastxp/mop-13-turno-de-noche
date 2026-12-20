@@ -40,11 +40,13 @@ La prueba funciona en la web y la beta portátil con servidor Node disponible. L
 
 ### Configuración del operador
 
+La instalación de Hostinger dispone de una invitación privada declarada en `deploy/pilot.json` para su origen HTTPS. Usa un pase aleatorio entregado fuera del repositorio y un máximo de 25 intentos por despliegue, compartidos entre procesos que usan el mismo almacenamiento. La [guía del servidor](../deploy/README.md#acceso-privado-del-sitio) explica cómo revocar o sustituir este pase. La clave del proveedor siempre permanece en el entorno del servidor.
+
 | Variable de entorno de Node | Uso |
 |---|---|
 | `OPENAI_API_KEY` | Clave de un proyecto dedicado. Solo en el servidor |
-| `MOP_AI_PILOT` | Pase privado aleatorio de 16 a 96 caracteres, distinto de la clave. Distribuir solo entre probadores |
-| `MOP_AI_CALLS` | Cupo sin reposición de 1 a 500 intentos por proceso hasta reiniciarlo |
+| `MOP_AI_PILOT` | Sustituye la invitación con un pase privado aleatorio de 16 a 96 caracteres, distinto de la clave. Distribuir solo entre probadores |
+| `MOP_AI_CALLS` | 0 desactiva el servicio. Con pase del entorno se requieren de 1 a 500 intentos por proceso. Con invitación puede reducir su límite |
 | `MOP_AI_MODEL` | [gpt-6-luna](https://developers.openai.com/api/docs/models/gpt-6-luna) por defecto en el piloto o [gpt-6.1-terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra) |
 
 Sin todas las condiciones obligatorias, la ruta devuelve 503 y la simulación sigue en local. No uses variables VITE, archivos de la web o mensajes del juego para distribuir claves. Configura límites de gasto en la cuenta del proveedor y una cuota compartida persistente antes de plantear un servicio público. Los reintentos, los reinicios y las réplicas pueden generar cargos adicionales. Un pase compartido solo sirve para un grupo privado de confianza.

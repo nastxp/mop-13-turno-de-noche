@@ -39,7 +39,14 @@ Desde la misma revisión de Git, ejecuta `npm run check:online` para comprobar e
 
 El juego y las salas siguen funcionando si `/mp/adviser` está desactivado. En ese caso la ruta responde 503 y el proceso de Node escribe **Piloto IA desactivado** en el registro privado de inicio. El mensaje indica las variables que hay que revisar, sin mostrar valores.
 
-Para una prueba privada configura en el proceso Node `OPENAI_API_KEY`, un pase aleatorio independiente `MOP_AI_PILOT` de 16 a 96 caracteres y un cupo `MOP_AI_CALLS` de 1 a 500 por proceso. El cupo se restablece al reiniciar. Este servidor permite `MOP_AI_MODEL` con `gpt-6-luna` o `gpt-6.1-terra`. Entrega solo el pase a los probadores. Nunca incluyas credenciales en el repositorio, el ZIP o variables de Vite. Hay consumo facturable si el servidor consulta la API.
+### Acceso privado del sitio
+
+La invitación de `pilot.json` está limitada al dominio indicado, con `OPENAI_API_KEY` en el entorno. El fichero solo contiene el origen, la huella SHA-256 de un pase aleatorio de 256 bits y un máximo de 25 intentos por despliegue. El pase se entrega en privado. La web y el repositorio no lo incluyen. Al agotarse el cupo se conserva la simulación local. Cada reserva se registra en un archivo vacío de `.mop-quota/`, fuera del directorio estático. Compartir la carpeta entre procesos conserva el límite al reiniciar. Cada nuevo despliegue puede renovar el cupo. Las llamadas a OpenAI pueden generar cargos.
+
+- Para jugar, abre Historia, despliega **Piloto privado de IA** y pega el pase en **Pase de prueba** antes de fichar. Dejarlo en blanco mantiene las decisiones locales.
+- Para desactivar el servicio, fija `MOP_AI_CALLS=0` y reinicia el proceso. Para revocar la invitación en el código, sustituye el contenido de `pilot.json` por `null`, guarda el cambio y publica la nueva versión. Revócala antes de reutilizar esta distribución para otros proyectos.
+- Para cambiar de pase, define en el servidor `MOP_AI_PILOT` con un valor privado aleatorio de 16 a 96 caracteres distinto de la clave y `MOP_AI_CALLS` con un límite de 1 a 500 por proceso. El pase del entorno sustituye por completo a la invitación. Si eliminas la variable de pase, se vuelve a aplicar la política de `pilot.json` mientras esté activa.
+- El modelo predeterminado es `gpt-6-luna`. Para elegir otro modelo admitido configura `MOP_AI_MODEL` como `gpt-6.1-terra`. Conserva la clave de OpenAI en el entorno privado de Node. Nunca la introduzcas en el juego, en un archivo de despliegue o en una variable de Vite.
 
 ## Opción B · VPS de Hostinger (Ubuntu)
 

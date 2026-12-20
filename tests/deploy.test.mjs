@@ -10,7 +10,7 @@ import { join } from 'node:path';
 test('Hostinger desde deploy aislado, enlaces de sala y detección de recursos ausentes', { timeout: 30000 }, async (t) => {
   const cwd = mkdtempSync(join(tmpdir(), 'mop13-deploy-'));
   t.after(() => rmSync(cwd, { force: true, recursive: true }));
-  for (const name of ['server.js', 'adviser.cjs', 'verify.cjs', 'release.json', 'package.json', 'package-lock.json', 'dist', 'slides']) {
+  for (const name of ['server.js', 'adviser.cjs', 'invitation.cjs', 'pilot.json', 'verify.cjs', 'release.json', 'package.json', 'package-lock.json', 'dist', 'slides']) {
     cpSync(join('deploy', name), join(cwd, name), { recursive: true });
   }
   const verify = () => spawnSync(process.execPath, ['verify.cjs'], { cwd, encoding: 'utf8' });
@@ -39,7 +39,7 @@ test('Hostinger desde deploy aislado, enlaces de sala y detección de recursos a
   assert.equal((await get('/healthz')).status, 200);
   assert.equal((await get('/slides/')).status, 200);
   assert.equal((await get('/slides/composition/')).status, 200);
-  for (const file of ['/server.js', '/release.json', '/package.json', '/slides/package.json']) {
+  for (const file of ['/server.js', '/release.json', '/package.json', '/pilot.json', '/invitation.cjs', '/slides/package.json']) {
     assert.equal((await get(file)).status, 404);
   }
   const js = join(cwd, 'dist', entry);
@@ -64,7 +64,7 @@ for (const standalone of [false, true]) {
     const cwd = mkdtempSync(join(tmpdir(), 'mop13-hpanel-'));
     const app = join(cwd, 'hbuilds', 'current', 'nodejs');
     const target = standalone ? app : join(app, 'deploy');
-    for (const file of ['server.js', 'package.json', 'adviser.cjs', 'verify.cjs', 'release.json', 'dist', 'slides']) {
+    for (const file of ['server.js', 'package.json', 'adviser.cjs', 'invitation.cjs', 'pilot.json', 'verify.cjs', 'release.json', 'dist', 'slides']) {
       cpSync(join('deploy', file), join(target, file), { recursive: true });
     }
     if (!standalone) {
