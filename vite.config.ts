@@ -4,6 +4,16 @@ import { fileURLToPath } from 'node:url';
 // `vite build --mode artifact` genera un único módulo sin Phaser (que se carga desde cdnjs)
 export default defineConfig(({ mode }) => ({
   base: './',
+  // LiteSpeed puede servir index.html directamente. Solo Vite debe cargar el TypeScript.
+  plugins: [{
+    name: 'mop-client-entry',
+    transformIndexHtml: {
+      order: 'pre',
+      handler(html) {
+        return html.replace(/<script id="mop-static">[^<]*<\/script>/, '<script type="module" src="/src/main.ts"></script>');
+      },
+    },
+  }],
   resolve: mode === 'artifact'
     ? { alias: { phaser: fileURLToPath(new URL('./src/phaser-global.ts', import.meta.url)) } }
     : {},

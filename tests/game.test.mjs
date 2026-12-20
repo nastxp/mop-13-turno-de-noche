@@ -1,6 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { chromium } from 'playwright';
@@ -1571,3 +1572,19 @@ test(
     assert.ok((await p.innerText('.pact')).includes(friend));
   },
 );
+
+test('La portada estática de Hostinger abre la compilación y conserva invitaciones', async (t) => {
+  const p = await browser.newPage();
+  t.after(() => p.close());
+  const errors = [];
+  p.on('pageerror', e => errors.push(e.message));
+  const html = readFileSync('index.html', 'utf8');
+  assert.doesNotMatch(html, /src="\/src\/main\.ts"/);
+  await p.route(origin + '/?sala=ABCDE', r => r.fulfill({ contentType: 'text/html', body: html }));
+  await p.goto(origin + '/?sala=ABCDE#puente', { waitUntil: 'commit' });
+  await p.waitForURL(origin + '/deploy/dist/?sala=ABCDE#puente');
+  await p.locator('#boot').waitFor({ state: 'detached' });
+  await p.locator('[data-act=join]').waitFor();
+  assert.equal(await p.inputValue('[data-k=code]'), 'ABCDE');
+  assert.deepEqual(errors, []);
+});

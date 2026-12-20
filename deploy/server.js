@@ -458,6 +458,10 @@ const server = http.createServer((req, res) => {
     res.writeHead(302, { Location: '/' + query, 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
     return res.end();
   }
+  // LiteSpeed puede servir la portada estática y delegar las peticiones siguientes en Node.
+  if (pathname.startsWith('/deploy/dist/')) {
+    return serveStatic(req, res, ROOT, url.slice('/deploy/dist'.length));
+  }
   if (pathname === '/slides') {
     res.writeHead(301, { Location: '/slides/' + query, ...SECURITY_HEADERS });
     return res.end();
