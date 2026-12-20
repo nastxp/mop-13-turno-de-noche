@@ -427,8 +427,13 @@ async function handlePoll(req, res) {
 
 // ───────────────────────────── servidor ─────────────────────────────
 
+const adviser = require('./adviser.cjs').createAdviser();
 const server = http.createServer((req, res) => {
   const url = req.url || '/';
+  if (url === '/mp/adviser') {
+    adviser(req,res).catch(()=>{ if(!res.headersSent) res.writeHead(503); res.end(); });
+    return;
+  }
   if (/\/mp\/(open|send|recv|close)(\?|$)/.test(url)) {
     handlePoll(req, res).catch(() => { try { res.writeHead(500); res.end(); } catch { /* */ } });
     return;

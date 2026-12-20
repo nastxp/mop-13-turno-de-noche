@@ -76,6 +76,7 @@ async function start() {
   });
   Menu.setApplicationMenu(null);
   protocol.handle('mop', async (request) => {
+    if (runtime.appId !== null && request.url === host + '/mp/adviser') return new Response(null, { status: 403 });
     if (request.url.startsWith(host + '/mp/')) return relay(request);
     const file = paths.get(request.url);
     if (request.method !== 'GET' || !file) return new Response('No disponible', { status: 404 });

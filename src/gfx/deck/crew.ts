@@ -381,7 +381,7 @@ export function buildCast(
     }
     if (!down && w.pairs.active('turbo', w.t) && p.using && (p.tool === 'fregona' || p.tool === 'superfregona')) {
       const head = p.mopHead();
-      const reach = cleaningReach(p.tool === 'superfregona' ? 40 : 19, true);
+      const reach = w.watch.extend(cleaningReach(p.tool === 'superfregona' ? 40 : 19, true));
       k.origin(head.x / 16, 0.1 + pose.float, head.y / 16);
       k.part('ring', 'light', 0x6eedff, 0, 0, 0, 2 * reach / 16, 2 * reach / 16, 0.033, quarter);
       k.part('plane', 'glow', 0x1699ee, 0, 0, 0, 1.55, 1.55, 1, -quarter);

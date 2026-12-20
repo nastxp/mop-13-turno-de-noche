@@ -1,6 +1,10 @@
 # MOP-13 · Preparación de Steam para Windows x64
 
-La beta portátil 0.5.0 se abre extrayendo la carpeta completa y ejecutando `MOP-13.exe`. Se puede jugar en solitario sin red. La edición de Steam tiene su propio perfil, salas privadas y enlaces nativos. Los comandos del proyecto construyen y revisan archivos locales. Ninguno inicia sesión, cobra, envía contenido a Valve ni cambia una rama pública.
+La beta portátil 0.6.0 se abre extrayendo la carpeta completa y ejecutando `MOP-13.exe`. Se puede jugar en solitario sin red. La edición de Steam tiene su propio perfil, salas privadas y enlaces nativos. Los comandos del proyecto construyen y revisan archivos locales. Ninguno inicia sesión, cobra, envía contenido a Valve ni cambia una rama pública.
+
+### Beta 6 · Turno vivo
+
+Escribe `ECO13` y abre Historia para probar los dos rastreos de la caja negra. Elige Filtro o Turbina al fichar. La tripulación y las criaturas toman decisiones locales. Así se puede jugar sin red. La edición Steam deshabilita el piloto remoto tanto en el menú como en la pasarela de escritorio. En la beta portátil, cualquier prueba remota requiere un servidor operativo y un pase específico. Lee el manual de Turno vivo en `docs/TURNO-VIVO.md` del proyecto.
 
 ## Qué hacer ahora
 

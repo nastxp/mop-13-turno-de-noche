@@ -1,0 +1,189 @@
+'use strict';
+const { timingSafeEqual } = require('node:crypto');
+const rooms = [
+  'puente',
+  'comedor',
+  'banos',
+  'laboratorio',
+  'ingenieria',
+  'dormitorios',
+  'enfermeria',
+  'hidroponico',
+  'pasillo',
+];
+const crew = [
+  'capitan',
+  'cientifica',
+  'ingeniero',
+  'cocinero',
+  'turista',
+  'medica',
+  'robot',
+  'seguridad',
+  'diplomatico',
+  'paranoico',
+  'contrabandista',
+];
+const actors = {
+  curar: ['medica'],
+  guiar: ['capitan', 'cientifica', 'robot'],
+  descargar: ['ingeniero', 'robot'],
+  relevar: crew,
+  avisar: crew,
+  flanquear: ['invasor', 'glorp', 'rogue'],
+  esquivar: ['rata', 'babosa'],
+};
+const integer = (n, max) => Number.isInteger(n) && n >= 0 && n <= max;
+const exact = (obj, keys) =>
+  obj &&
+  typeof obj === 'object' &&
+  !Array.isArray(obj) &&
+  Object.keys(obj).length === keys.length &&
+  keys.every((k) => Object.hasOwn(obj, k));
+function valid(f) {
+  return (
+    exact(f, [
+      'pressure',
+      'health',
+      'hull',
+      'threat',
+      'pests',
+      'gravity',
+      'vacuum',
+      'spray',
+      'pairs',
+      'actions',
+    ]) &&
+    ['calma', 'pulso', 'respiro'].includes(f.pressure) &&
+    typeof f.gravity === 'boolean' &&
+    ['health', 'hull', 'threat', 'pests', 'vacuum', 'spray'].every((k) => integer(f[k], 100)) &&
+    integer(f.pairs, 4) &&
+    Array.isArray(f.actions) &&
+    f.actions.length >= 2 &&
+    f.actions.length <= 6 &&
+    f.actions.every(
+      (a) =>
+        exact(a, ['action', 'role', 'room', 'bond', 'distance']) &&
+        typeof a.action === 'string' &&
+        Object.hasOwn(actors, a.action) &&
+        actors[a.action].includes(a.role) &&
+        rooms.includes(a.room) &&
+        integer(a.bond, 100) &&
+        integer(a.distance, 12),
+    )
+  );
+}
+function requestBody(model, frame) {
+  return {
+    model,
+    store: false,
+    reasoning: { effort: 'none' },
+    max_output_tokens: 80,
+    instructions:
+      'Elige el siguiente gesto de la tripulación o maniobra de una criatura de MOP-13. El índice choice empieza en cero. Prioriza curar y proteger cuando hay peligro o toca respiro. Con calma y salud alta, intercala flanqueos y evasión de las ratas si han visto uso repetido de aspiradora (vacuum) o espray (spray). Desempata por cercanía y confianza (bond). Usa tono amable en apuros y seco para humor si hay calma.',
+    input: JSON.stringify(frame),
+    text: {
+      format: {
+        type: 'json_schema',
+        name: 'turno',
+        strict: true,
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['choice', 'tone'],
+          properties: {
+            choice: { type: 'integer', enum: frame.actions.map((_, i) => i) },
+            tone: { type: 'string', enum: ['seco', 'amable'] },
+          },
+        },
+      },
+    },
+  };
+}
+function createAdviser(env = process.env, request = fetch) {
+  const model = env.MOP_AI_MODEL || 'gpt-6-luna';
+  const secret = env.MOP_AI_PILOT || '';
+  const limit = Number(env.MOP_AI_CALLS);
+  const enabled =
+    env.OPENAI_API_KEY &&
+    secret.length >= 16 &&
+    secret.length <= 96 &&
+    !secret.startsWith('sk-') &&
+    secret !== env.OPENAI_API_KEY &&
+    ['gpt-6-luna', 'gpt-6.1-terra'].includes(model) &&
+    integer(limit, 500) &&
+    limit > 0;
+  let left = limit,
+    next = 0,
+    busy = false;
+  return async function adviser(req, res) {
+    const reply = (status, data = {}) => {
+      if (res.destroyed || res.writableEnded) return;
+      res.writeHead(status, {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      res.end(JSON.stringify(data));
+    };
+    if (!enabled) return reply(503);
+    if (
+      req.method !== 'POST' ||
+      !(req.headers['content-type'] || '').match(/^application\/json(?:;|$)/i) ||
+      req.headers['sec-fetch-site'] === 'cross-site'
+    )
+      return reply(403);
+    if (Number(req.headers['content-length']) > 4096) return reply(413);
+    let args;
+    try {
+      let size = 0;
+      const parts = [];
+      for await (const chunk of req) {
+        size += chunk.length;
+        if (size > 4096) return reply(413);
+        parts.push(chunk);
+      }
+      args = JSON.parse(Buffer.concat(parts).toString('utf8'));
+    } catch {
+      return reply(400);
+    }
+    if (
+      typeof args?.pass !== 'string' ||
+      Buffer.byteLength(args.pass) !== Buffer.byteLength(secret) ||
+      !timingSafeEqual(Buffer.from(args.pass), Buffer.from(secret))
+    )
+      return reply(401);
+    if (!valid(args.frame)) return reply(400);
+    if (busy || left <= 0 || Date.now() < next) return reply(429);
+    left--;
+    busy = true;
+    next = Date.now() + 5000;
+    try {
+      const r = await request('https://api.openai.com/v1/responses', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + env.OPENAI_API_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify(requestBody(model, args.frame)),
+        redirect: 'error',
+        signal: AbortSignal.timeout(1900),
+      });
+      if (!r.ok) return reply(502);
+      const data = await r.json();
+      const parts = data.output?.filter((x) => x.type === 'message').flatMap((x) => x.content);
+      if (data.status !== 'completed' || parts?.length !== 1 || parts[0]?.type !== 'output_text')
+        return reply(502);
+      const vote = JSON.parse(parts[0].text);
+      if (
+        !exact(vote, ['choice', 'tone']) ||
+        !integer(vote.choice, args.frame.actions.length - 1) ||
+        !['seco', 'amable'].includes(vote.tone)
+      )
+        return reply(502);
+      return reply(200, { choice: vote.choice, tone: vote.tone });
+    } catch {
+      return reply(502);
+    } finally {
+      busy = false;
+    }
+  };
+}
+module.exports = { createAdviser };

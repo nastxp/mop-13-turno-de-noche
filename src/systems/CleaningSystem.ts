@@ -170,7 +170,7 @@ export class CleaningSystem {
     const turbo = w.pairs.active('turbo', w.t);
     const sat = superMop || turbo ? 0 : ts.charge / ts.cap;
     const eff = (sat > 0.85 ? 0.5 : 1) * (1 + 0.25 * (w.upg.fregona_absorbente ?? 0)) * (superMop ? 2 : 1) * cleaningSpeed(turbo);
-    const reach = cleaningReach(superMop ? 40 : 19, turbo);
+    const reach = w.watch.extend(cleaningReach(superMop ? 40 : 19, turbo));
     let cleaned = false;
     const targets = new Map<Dirt, number>();
     for (const d of w.dirt.near(head.x, head.y, reach)) targets.set(d, 1);
@@ -179,7 +179,7 @@ export class CleaningSystem {
       if (!this.canReach(p, d)) continue;
       const def = RESIDUES[d.type];
       const mult = def.solid && !def.liquid ? 0.75 : 1;
-      this.cleanDirt(d, ((3 * eff * mult * k) / Math.sqrt(def.effort)) * dt, (r) => { if (!superMop && !turbo) ts.charge = Math.min(ts.cap, ts.charge + r * def.mopSat * 6.5); });
+      this.cleanDirt(d, ((3 * eff * mult * k) / Math.sqrt(def.effort)) * dt, (r) => { if (!superMop && !turbo) ts.charge = Math.min(ts.cap, ts.charge + w.watch.fill(r * def.mopSat * 6.5)); });
       cleaned = true;
     }
     if (superMop) { ts.charge = Math.max(0, ts.charge - 2.2 * dt); if (ts.charge <= 0) { ts.broken = true; p.say('La Superfregona se ha quedado sin energía. Qué pena.', true); } }
@@ -275,7 +275,7 @@ export class CleaningSystem {
     // También sirve en Sin agua. El depósito, los líquidos y la captura siguen sus reglas.
     const turbo = w.pairs.active('turbo', w.t);
     const speed = cleaningSpeed(turbo);
-    for (const d of w.dirt.near(nx, ny, cleaningReach(40, turbo))) {
+    for (const d of w.dirt.near(nx, ny, w.watch.extend(cleaningReach(40, turbo)))) {
       const ang = Math.atan2(d.y - ny, d.x - nx);
       let da = Math.abs(ang - aimAng);
       if (da > Math.PI) da = Math.PI * 2 - da;
@@ -293,10 +293,10 @@ export class CleaningSystem {
       }
       if (def.solid) {
         const rate = 5.5 * speed / Math.max(0.5, def.effort * 0.6);
-        this.cleanDirt(d, rate * dt, (r) => { ts.charge = Math.min(ts.cap, ts.charge + r * 5); });
+        this.cleanDirt(d, rate * dt, (r) => { ts.charge = Math.min(ts.cap, ts.charge + w.watch.fill(r * 5)); });
         if (w.dirt.list.includes(d)) { const n = norm(nx - d.x, ny - d.y); d.x += n.x * 30 * dt; d.y += n.y * 30 * dt; d.sprite.setPosition(Math.round(d.x), Math.round(d.y)); }
       } else if (def.liquid) {
-        this.cleanDirt(d, (armored ? 1.4 : 0.6) * speed * dt, (r) => { ts.charge = Math.min(ts.cap, ts.charge + r * 12); });
+        this.cleanDirt(d, (armored ? 1.4 : 0.6) * speed * dt, (r) => { ts.charge = Math.min(ts.cap, ts.charge + w.watch.fill(r * 12)); });
         if (!armored) {
           ts.dur = Math.max(0, ts.dur - 22 * dt);
           if (Math.random() < dt * 6) w.fx.sparks(nx, ny, 3);

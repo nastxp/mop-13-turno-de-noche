@@ -10,6 +10,12 @@ Registra fecha, Build ID, rama, versión de Windows, CPU, GPU, controlador, memo
 - [ ] La beta portátil excluye componentes nativos de Steam, perfiles personales, claves y archivos de desarrollo.
 - [ ] Revisa cada recurso visual a tamaño real y las cápsulas en tamaño reducido.
 
+## Turno vivo
+
+- [ ] En Windows, terminar un turno con ECO13 y dos rastreos. Cerrar, abrir y comprobar la cinta y Doble núcleo en la misma nave.
+- [ ] Con dos cuentas de Steam, comprobar la réplica del pacto y el radar de invitado sin pagos duplicados. Confirmar que no aparece el campo de piloto y que se deniega la ruta de asesoría.
+- [ ] Revisar de nuevo la [encuesta de contenido](https://partner.steamgames.com/doc/gettingstarted/contentsurvey) y el inventario de arte antes de enviar la versión final. Si se amplía el piloto a Steam, reevaluar contenido, protecciones, información al jugador y costes.
+
 ## Pendiente en Windows y Steamworks
 
 | Prueba | Resultado esperado |

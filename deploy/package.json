@@ -1,6 +1,6 @@
 {
   "name": "mop-13-turno-de-noche",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "MOP-13 · Turno de noche en el espacio. Juego web en Cubierta 3D y primera persona servido con Node.js sin dependencias.",
   "main": "server.js",

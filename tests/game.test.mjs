@@ -322,6 +322,9 @@ test('Sala local con anfitrión WebSocket e invitado táctil por sondeo HTTP', a
   });
   await guest.waitForFunction(() => __mop.scene().pairs.completed === 1);
   assert.equal(await guest.evaluate(() => __mop.scene().pairs.snapshot().grip), expiry);
+  await a.evaluate(() => __mop.scene().watch.clean('comedor'));
+  await guest.waitForFunction(() => __mop.scene().watch.data.pairs === 1);
+  assert.deepEqual(await guest.evaluate(() => __mop.scene().watch.data.build), await a.evaluate(() => __mop.scene().watch.data.build));
   await a.evaluate(() => {
     const w = __mop.scene();
     w.stats.residuesRemoved = 6;
@@ -692,6 +695,7 @@ test('Guardia diaria, oferta de riesgo, pago y récord guardado', { timeout: 120
   const p = await page(t, { save: { settings: { reduceFx: true } } });
   await p.setViewportSize({ width: 700, height: 444 });
   await start(p, 'daily');
+  assert.equal(await p.evaluate(() => __mop.scene().watch.enabled), false);
   const clean = (count) =>
     p.evaluate((n) => {
       const w = __mop.scene();
@@ -1312,3 +1316,258 @@ test('Puertas gemelas · carteles sobre la línea, elección real, mapa táctil 
   await p.waitForFunction(() => window.__mop?.ui?.modal === 'menu');
   assert.deepEqual(await p.evaluate(() => __mop.saves.data.routes.aurora), { solo:80, team:99 });
 });
+
+test('Turno vivo · pacto, dos ecos, guardado y Doble núcleo en teléfono', { timeout: 110000 }, async (t) => {
+  const p = await page(t, {
+    touch: true,
+    save: { version: 2, settings: { view: 'deck', reduceFx: true, ship: 'aurora' } },
+  });
+  await p.setViewportSize({ width: 320, height: 568 });
+  let calls = 0;
+  p.on('request', (req) => {
+    if (req.url().endsWith('/mp/adviser')) calls++;
+  });
+  await p.fill('[data-k=seed]', 'ECO13');
+  await click(p, 'story');
+  assert.equal(await p.locator('[data-rig]').count(), 2);
+  assert.ok(await p.locator('.brief').evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+  await p.tap('[data-rig=filtro]');
+  assert.equal(await p.getAttribute('[data-rig=filtro]', 'aria-pressed'), 'true');
+  await click(p, 'go');
+  await p.waitForFunction(() => window.__mop.scene().started);
+  await p.tap('[data-t=map]');
+  assert.match(await p.innerText('[data-watch]'), /Eco 1\/2/i);
+  assert.equal(await p.locator('.echo-target').count(), 1);
+  await click(p, 'close');
+  const result = await p.evaluate(() => {
+    const w = __mop.scene(),
+      v = w.watch,
+      hero = w.player;
+    const pos = (r) => w.map.tileCenter(r.floorTiles[0].tx, r.floorTiles[0].ty);
+    const first = v.data.signal;
+    Object.assign(hero, pos(w.map.room(first)));
+    w.scan();
+    const second = v.data.signal;
+    Object.assign(hero, pos(w.map.room(second)));
+    w.scan();
+    v.scan(hero);
+    const early = v.data.part;
+    w.t += 10;
+    w.scanLeft = 0;
+    w.scan();
+    const clean = (slot, reason = 'player', type = 'cafe') => {
+      const { x, y } = pos(w.map.rooms.find((r) => r.slot === slot));
+      w.dirt.remove(w.dirt.add(type, x, y, 0.6, { merge: false }), reason);
+    };
+    const initial = w.favors;
+    clean(6, 'player', 'agua');
+    clean(4, 'other');
+    clean(0);
+    clean(0);
+    const count = v.data.rooms;
+    clean(1);
+    clean(2);
+    clean(3);
+    const delta = w.favors - initial;
+    v.select('turbina');
+    const before = { ...v.snapshot(), count, delta, early, different: second !== first, fill: v.fill(10) };
+    w.t = 480;
+    w.endShift('time');
+    return before;
+  });
+  assert.equal(result.early, 1);
+  assert.equal(result.different, true);
+  assert.equal(result.part, 2);
+  assert.equal(result.signal, null);
+  assert.equal(result.count, 1);
+  assert.equal(result.build, 'filtro');
+  assert.equal(result.delta, 1);
+  assert.equal(result.fill, 8);
+  assert.equal(result.done, true);
+  await p.locator('.eval').waitFor();
+  await p.reload();
+  await p.locator('#boot').waitFor({ state: 'detached' });
+  await click(p, 'story');
+  await p.locator('[data-rig=doble]').waitFor();
+  assert.match(await p.innerText('[data-rig=filtro]'), /Filtro II/i);
+  assert.equal(await p.evaluate(() => __mop.saves.data.workbench.aurora.tapes), 1);
+  assert.equal(await p.evaluate(() => __mop.saves.data.workbench.fragua.tapes), 0);
+  assert.equal(calls, 0);
+});
+test('Turno vivo · la médica debe llegar y la rata esquiva sin saltos de posición', async (t) => {
+  const p = await page(t);
+  await p.fill('[data-k=seed]', 'ECO13');
+  await start(p);
+  const x = await p.evaluate(() => {
+    const w = __mop.scene(),
+      hero = w.player,
+      v = w.watch;
+    for (const c of [...w.crew, ...w.creatures]) c.hidden = true;
+    const ally = w.crew.find((c) => c.prof === 'medica') ?? w.crew[0];
+    Object.assign(ally, { x: 664, y: 216, prof: 'medica', hidden: false, state: 'idle', fear: 0 });
+    Object.assign(hero, { x: 616, y: 216, hp: 25 });
+    w.t = 60;
+    v.update();
+    const prior = [ally.state, hero.hp, v.data.pace];
+    ally.x = 627;
+    w.t = 61.1;
+    v.update();
+    const after = [hero.hp, v.data.support];
+    ally.hidden = true;
+    Object.assign(hero, { hp: 100, using: true, tool: 'aspiradora', aim: { x: 1, y: 0 } });
+    const rat = w.spawnCreature('rata', 668, 216, 1, 'qa', true);
+    Object.assign(rat, { state: 'wander', hidden: false, stunT: 0, thinkT: 0 });
+    w.ship.gravity = false;
+    w.t = 68;
+    v.update();
+    w.t = 69.1;
+    v.update();
+    const blocked = rat.thinkT;
+    w.ship.gravity = true;
+    w.t = 70.2;
+    v.update();
+    return { prior, after, blocked, step: rat.thinkT, x: rat.x, y: rat.y, news: v.data.news };
+  });
+  assert.deepEqual(x.prior, ['walk', 25, 'respiro']);
+  assert.deepEqual(x.after, [37, 1]);
+  assert.equal(x.blocked, 0);
+  assert.equal(x.step, 0.85, x.news);
+  assert.deepEqual([x.x, x.y], [668, 216]);
+});
+
+test(
+  'Turno vivo · el piloto solo propone, se descarta una orden si cambia la escena',
+  { timeout: 110000 },
+  async (t) => {
+    const p = await page(t);
+    const frames = [];
+    await p.route('**/mp/adviser', async (route) => {
+      const { frame } = route.request().postDataJSON();
+      frames.push(frame);
+      const choice = frame.actions.findIndex((a) => a.action === 'relevar');
+      await route.fulfill({ json: { choice, tone: 'amable' } });
+    });
+    await p.fill('[data-k=seed]', 'ECO13');
+    await click(p, 'story');
+    await p.locator('.pilot summary').click();
+    await p.fill('[data-pass]', 'sk-esto-es-solo-una-prueba');
+    await click(p, 'go');
+    assert.equal(await p.inputValue('[data-pass]'), '');
+    await p.fill('[data-pass]', 'prueba-solo-local');
+    await click(p, 'go');
+    await p.waitForFunction(() => window.__mop.scene().started);
+    const out = await p.evaluate(async () => {
+      const w = __mop.scene(),
+        v = w.watch,
+        hero = w.player;
+      w.game.loop.sleep();
+      try {
+        for (const obj of [...w.crew, ...w.creatures]) obj.hidden = true;
+        const [eng, cook] = w.crew.filter((c) => !c.isGuest && c.prof !== 'inspector');
+        Object.assign(eng, { x: 664, y: 216, prof: 'ingeniero', state: 'idle', hidden: false, fear: 0 });
+        Object.assign(cook, { x: 570, y: 216, prof: 'cocinero', state: 'idle', hidden: false, fear: 0 });
+        const choose = async (now) => {
+          Object.assign(hero, { x: 616, y: 216, hp: 100, stamina: 25 });
+          hero.tools.fregona.charge = hero.tools.fregona.cap;
+          w.t = now;
+          v.update();
+          for (let i = 0; i < 65 && v.pending; i++) await new Promise((r) => setTimeout(r, 40));
+        };
+        await choose(62);
+        cook.hidden = true;
+        w.t += 1.2;
+        v.update();
+        const stale = [v.snapshot().online, eng.state, cook.state];
+        eng.x = 627;
+        w.t += 1.2;
+        v.update();
+        const unload = hero.tools.fregona.charge / hero.tools.fregona.cap;
+        cook.hidden = false;
+        eng.state = 'idle';
+        await choose(110);
+        w.t += 1.2;
+        v.update();
+        const fresh = [v.snapshot().online, eng.state, cook.state];
+        cook.x = 612;
+        w.t += 1.2;
+        v.update();
+        return {
+          stale,
+          fresh,
+          unload,
+          energy: hero.stamina,
+          help: v.data.support,
+          leak: JSON.stringify(__mop.saves.data).includes('prueba-solo-local'),
+        };
+      } finally {
+        w.game.loop.wake();
+      }
+    });
+    assert.equal(frames.length, 2);
+    assert.deepEqual(
+      frames[0].actions.map((a) => a.action),
+      ['descargar', 'relevar'],
+    );
+    assert.deepEqual(out.stale, [false, 'walk', 'idle']);
+    assert.equal(out.unload, 0.55);
+    assert.deepEqual(out.fresh, [true, 'idle', 'walk']);
+    assert.equal(out.help, 2);
+    assert.equal(out.energy, 53);
+    assert.equal(out.leak, false);
+  },
+);
+
+test(
+  'Turno vivo · radar táctil en POV, contactos, Zen y registro sin duplicar la cinta',
+  { timeout: 140000 },
+  async (t) => {
+    const p = await page(t, {
+      touch: true,
+      save: { version: 2, settings: { view: 'pov', viewSet: true, reduceFx: true, ship: 'nexo' } },
+    });
+    await p.setViewportSize({ width: 320, height: 568 });
+    await p.fill('[data-k=seed]', 'ECO13');
+    await start(p, 'zen');
+    for (let n = 0; n < 2; n++) {
+      await p.evaluate(() => {
+        const w = __mop.scene(),
+          room = w.map.room(w.watch.data.signal),
+          tile = room.floorTiles[2];
+        Object.assign(w.player, w.map.tileCenter(tile.tx, tile.ty));
+        w.t += 10;
+        w.scanLeft = 0;
+        w.ui.updateHud(w.hudState());
+      });
+      const radar = p.locator('button.scan.has-echo');
+      assert.match(await radar.innerText(), /ECO/);
+      assert.ok(await radar.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+      await radar.tap();
+      await p.waitForFunction((count) => __mop.scene().watch.data.part === count, n + 1);
+    }
+    assert.equal(await p.evaluate(() => __mop.scene().view), 'pov');
+    await p.evaluate(() => __mop.scene().endShift('quit'));
+    await p.locator('.eval').waitFor();
+    assert.equal(await p.evaluate(() => __mop.saves.data.workbench.nexo.tapes), 1);
+    await p.reload();
+    await p.locator('#boot').waitFor({ state: 'detached' });
+    await start(p);
+    const friend = await p.evaluate(() => {
+      const w = __mop.scene(),
+        med = w.crew.find((c) => c.prof === 'medica'),
+        capt = w.crew.find((c) => c.prof === 'capitan');
+      med.state = 'knocked';
+      med.rescue(false);
+      capt.state = 'knocked';
+      capt.rescue(true);
+      w.t = 480;
+      w.endShift('time');
+      return med.name;
+    });
+    await p.locator('.eval').waitFor();
+    await p.reload();
+    await p.locator('#boot').waitFor({ state: 'detached' });
+    assert.deepEqual(await p.evaluate(() => __mop.saves.data.contacts), [friend]);
+    await click(p, 'story');
+    assert.ok((await p.innerText('.pact')).includes(friend));
+  },
+);

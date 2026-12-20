@@ -105,6 +105,12 @@ test('La pasarela acepta solo los verbos y rutas del cooperativo', async () => {
   ])
     assert.ok((await call(path, method, body)).ok);
   assert.equal(calls[2][1].body, '[]');
+  assert.equal((await call('adviser')).status,400);
+  assert.equal((await call('adviser'+query,'POST','{}')).status,400);
+  assert.equal((await call('adviser','POST','x'.repeat(4097))).status,413);
+  assert.ok((await call('adviser','POST','{}')).ok);
+  assert.equal(calls.at(-1)[0],'https://game.example/mp/adviser');
+  assert.equal(calls.at(-1)[1].headers['Content-Type'],'application/json');
   for (const [url, opts] of calls) {
     assert.ok(url.startsWith('https://game.example/mp/'));
     assert.equal(opts.redirect, 'error');

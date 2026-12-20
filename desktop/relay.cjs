@@ -10,14 +10,15 @@ function createRelay(base, requestServer = fetch) {
   const ws = new URL('/mp', origin);
   ws.protocol = origin.protocol === 'https:' ? 'wss:' : 'ws:';
   async function relay(request) {
-    const match = /^mop:\/\/game\/mp\/(open|ice|send|recv|close)(\?sid=[0-9a-f]{24})?$/.exec(request.url);
+    const match = /^mop:\/\/game\/mp\/(open|ice|send|recv|close|adviser)(\?sid=[0-9a-f]{24})?$/.exec(request.url);
     if (!match) return new Response(null, { status: 404 });
     const [, op, query] = match;
     const method = op === 'recv' || op === 'ice' ? 'GET' : 'POST';
     if (method !== request.method || Boolean(query) !== ['recv', 'send', 'close'].includes(op))
       return new Response(null, { status: 400 });
     try {
-      const body = op === 'send' ? await request.text() : undefined;
+      const body = op === 'send' || op === 'adviser' ? await request.text() : undefined;
+      if (op === 'adviser' && (!body || Buffer.byteLength(body)>4096)) return new Response(null, { status: 413 });
       if (body && Buffer.byteLength(body) > 4 * 1024 * 1024) return new Response(null, { status: 413 });
       const result = await requestServer(new URL('/mp/' + op + (query || ''), origin), {
         method,

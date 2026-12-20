@@ -10,6 +10,9 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true },
 });
 after(() => vite.close());
+const { readArchive, signalSlot, progress, archiveShift, unlocked, rhythm, readWatch, kit } =
+  await vite.ssrLoadModule('/src/core/watch.ts');
+const { Adviser } = await vite.ssrLoadModule('/src/core/adviser.ts');
 const { ShipMap } = await vite.ssrLoadModule('/src/world/ShipMap.ts');
 const { Navigation } = await vite.ssrLoadModule('/src/world/Navigation.ts');
 const { Rng } = await vite.ssrLoadModule('/src/core/Rng.ts');
@@ -381,4 +384,75 @@ test('Puertas gemelas · mejor ruta por nave y modalidad sin premiar abandonos n
   assert.equal(finish(100, false, false, {reason:'quit', mode:'zen'}).newRoute, true);
   assert.deepEqual(store.data.routes, { nexo: { solo:100, team:90 } });
   assert.equal(store.data.credits, 0);
+});
+
+test('Turno vivo · descarta archivos inválidos, limita niveles y permite dos vías de desbloqueo', () => {
+  const d = readArchive({ filtro: -1, doble: '1', tapes: 0.3, last: 'filtro' });
+  assert.deepEqual(d, { turbina: 0, filtro: 0, doble: 0, tapes: 0 });
+  assert.equal(unlocked(d), false);
+  const a = archiveShift(d, { build: 'turbina', done: true });
+  assert.equal(a.last, 'turbina');
+  assert.equal(unlocked(a), false);
+  assert.ok(unlocked(archiveShift(a, { build: 'filtro', done: true })));
+  assert.equal(archiveShift(d, { build: 'doble', done: true }).doble, 0);
+  assert.equal(archiveShift(readArchive({ turbina: 2 }), { build: 'turbina', done: true }).turbina, 2);
+  assert.deepEqual(kit('doble', 2), { radius: 11, saving: 18 });
+  assert.equal(progress('doble', 1, 4), 2);
+  assert.equal(progress('doble', 8, 0), 3);
+  assert.equal(progress('doble', 3, 1), 4);
+  const s = { build: 'filtro', pace: 'calma', part: 2, tape: 0, rooms: 1, pairs: 4, done: true };
+  assert.equal(readWatch({ ...s, build: '__proto__' }), undefined);
+  assert.equal(readWatch(s).done, false);
+  const b = archiveShift(d, readWatch(s));
+  assert.ok(unlocked(b));
+  assert.equal(archiveShift(b, readWatch(s)).tapes, 1);
+  assert.equal(signalSlot('ECO13', 'aurora', { ...b, tapes: 3 }), -1);
+  for (const ship of ['aurora', 'fragua', 'nexo']) {
+    assert.ok(signalSlot('eco13', ship, d) >= 0);
+    for (let i = 0; i < 100; i++) assert.ok(signalSlot(String(i), ship, a) >= 0);
+  }
+});
+test('Turno vivo · prioridad de respiro, margen inicial y calma en Zen', () => {
+  assert.equal(rhythm(44, 100, 100, 0, 9, false), 'calma');
+  assert.equal(rhythm(65, 100, 100, 0, 5, false), 'pulso');
+  assert.equal(rhythm(65, 100, 100, 0, 5, true), 'calma');
+  for (const sample of [
+    [30, 100, 0],
+    [100, 39, 0],
+    [85, 100, 3],
+  ])
+    assert.equal(rhythm(65, ...sample, 8, false), 'respiro');
+});
+test('Turno vivo · sin peticiones por defecto, cadencia, máximo de ocho y cierre tras errores', async (t) => {
+  const data = { actions: [{}, {}] },
+    pass = 'solo-prueba-local';
+  const mock = t.mock.method(globalThis, 'fetch', async () => Response.json({ choice: 1, tone: 'amable' }));
+  const a = new Adviser();
+  a.optIn('sk-xxxxxxxxxxxxxxxxxxxxx');
+  assert.equal(await a.choose(1, data), null);
+  assert.equal(mock.mock.callCount(), 0);
+  a.optIn(pass);
+  assert.equal(await a.choose(1, { actions: [{}] }), null);
+  for (let i = 0; i < 8; i++) {
+    assert.equal((await a.choose(i * 35, data)).choice, 1);
+    assert.equal(await a.choose(i * 35 + 1, data), null);
+  }
+  assert.equal(a.ready(500), false);
+  assert.equal(mock.mock.callCount(), 8);
+  const b = new Adviser();
+  b.optIn(pass);
+  mock.mock.mockImplementation(async () => Response.json({ choice: 23, tone: 'seco' }));
+  assert.equal(await b.choose(10, data), null);
+  assert.equal(await b.choose(45, data), null);
+  assert.equal(b.enabled, false);
+  const c = new Adviser();
+  c.optIn(pass);
+  mock.mock.mockImplementation(
+    async (_, init) =>
+      new Promise((resolve, reject) => init.signal.addEventListener('abort', () => reject(Error('closed')))),
+  );
+  const waiting = c.choose(10, data);
+  c.close();
+  assert.equal(await waiting, null);
+  assert.equal(c.enabled, false);
 });

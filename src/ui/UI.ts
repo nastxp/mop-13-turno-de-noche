@@ -1,3 +1,5 @@
+import { watchBrief, watchReport, watchStatus, archiveText, pilot } from './watch';
+import type { Build } from '../core/watch';
 import { twin, PAIRS, BOOST_SECONDS } from '../core/twinDoors';
 import { titleScreen } from './title';
 import { RepairPanel, repairShell } from './RepairPanel';
@@ -89,6 +91,8 @@ export class UI {
   private msgTimer = 0;
   private typing = 0;
   private lastRoom = '';
+  private heardEcho = -1;
+  private panelText = new WeakMap<HTMLElement, string>();
   private tasksCollapsed = false;
   private flashEl!: HTMLElement;
   private vignette!: HTMLElement;
@@ -259,6 +263,7 @@ export class UI {
     this.pinned = null;
     this.tasksCollapsed = this.alertsCollapsed = window.innerWidth < 680 || window.innerHeight < 530;
     this.lastRoom = '';
+    this.heardEcho = -1;
     window.clearTimeout(this.msgTimer);
     window.clearInterval(this.typing);
     this.msgBusy = false;
@@ -329,7 +334,20 @@ export class UI {
     this.$.night.textContent = s.modeLabel;
     this.$.time.textContent = s.timeStr;
     const remaining = this.scene?.scanLeft ?? 0;
-    this.$.scanHint.textContent = remaining > 0 ? (remaining > 5.5 ? 'RASTREO' : `${Math.ceil(remaining)} s`)
+    const scene = this.scene;
+    const watch = scene?.watch?.enabled ? scene.watch.data : undefined;
+    const target = !!(scene && watch?.signal && scene.started && !scene.over &&
+      scene.map.roomAtPx(scene.player.x, scene.player.y) === watch.signal);
+    if (target && watch && remaining <= 0 && this.heardEcho !== watch.part) {
+      this.heardEcho = watch.part;
+      audio.sfx('echoBeacon');
+    }
+    const radar = this.$.scan;
+    radar.classList.toggle('has-echo',target);
+    radar.setAttribute('aria-label', target ? 'Rastrear eco de la caja negra' : 'Escanear residuos');
+    this.$.scanHint.textContent = target
+      ? remaining > 0 ? `${Math.ceil(remaining)}s` : this.touch.enabled ? 'ECO' : 'G · ECO'
+      : remaining > 0 ? (remaining > 5.5 ? 'RASTREO' : `${Math.ceil(remaining)} s`)
       : this.touch.enabled ? 'RADAR' : 'G · RADAR';
     this.$.sub.textContent = s.subStr;
     (this.$.prog as HTMLElement).style.width = `${Math.round(s.progress * 100)}%`;
@@ -711,6 +729,7 @@ export class UI {
         ${routes[id]?.solo ? `<small>Ruta en solitario · ${fmtTime(routes[id]!.solo!)}</small>` : ''}
         ${routes[id]?.team ? `<small>Ruta en equipo · ${fmtTime(routes[id]!.team!)}</small>` : ''}
         <em>${id === settings.ship ? 'Nave elegida' : 'Elegir nave'}</em></button>`).join('')}</div>
+      ${archiveText(settings.ship,saves.data.workbench[settings.ship])}
       ${stamps.map(s => `<p><b>${s.title}</b> · ${s.goal}.</p>`).join('')}
       <div class="flight-log">${count === totalStamps ? 'Uniforme Eclipse desbloqueado' : `Uniforme Eclipse · Faltan ${totalStamps - count} de ${totalStamps} sellos`}</div>
       <div class="row-btns"><button class="primary" data-act="play">${count === totalStamps ? 'Abrir vestuario' : 'Volver al menú'}</button>
@@ -1186,6 +1205,10 @@ private clearPreview?: () => void;
       <p>Pulsa G, la derecha de la cruceta o el reloj para iluminar los residuos cercanos. El azul indica manchas, el ámbar con una barra indica sólidos y la cruz roja marca peligros eléctricos o corrosivos. Se recarga en nueve segundos.</p>
       <h3>RACHAS Y PRIMAS</h3>
       <p>Encadena cuatro residuos con un máximo de 12 segundos entre ellos. Espera 9 segundos para cobrar 12 CR o pulsa F, B en el mando o el aviso para triplicar la prima. Entrará una plaga y tendrás 45 segundos para retirar otros seis residuos. Solo arriesgas esa prima. Hay dos oportunidades por turno y las decide el anfitrión. Las huellas, la espuma, el hielo y el agua no cuentan. En Zen no hay primas.</p>
+      <h3>PACTOS Y CAJA NEGRA</h3>
+      <p>La Turbina alarga el alcance de la fregona y la aspiradora. El Filtro reduce la saturación y el llenado del depósito. Doble núcleo combina ambas ventajas. El módulo elegido ya funciona al fichar.</p>
+      <p>Completa el objetivo para ganar un favor y termina el turno para mejorar el módulo de esa nave hasta el nivel III. Cada sala diferente cuenta al retirar un residuo válido. Los mismos residuos sirven para las puertas.</p>
+      <p>El mapa indica los ecos de la caja negra. Activa el radar en las dos salas por orden para recuperar una grabación. Puedes releerla en el pasaporte al terminar. Completar un pacto garantiza la próxima señal si quedan grabaciones. Prueba la semilla ECO13. La guardia diaria mantiene el equipo fijo.</p>
       <h3>PUERTAS GEMELAS</h3>
       <p>Las dos salas que se miran desde el pasillo comparten un circuito. Retira dos residuos en cada una o recoge el último que quede. Se encienden dos luces por puerta. No cuentan las obras de arte, la espuma, el hielo ni las huellas y el agua que aparecen después de empezar.</p>
       <p>Elige dónde terminar. Arriba ganas Turbo para fregar y aspirar más rápido y con más alcance. La fregona deja de saturarse. El depósito de la aspiradora puede llenarse y los líquidos siguen siendo peligrosos. Abajo ganas Agarre para correr sin cansarte ni resbalar. Toda la cuadrilla recibe ${BOOST_SECONDS} segundos por pareja, una vez por turno. Consulta el mapa para elegir la ruta.</p>
@@ -1238,11 +1261,13 @@ private clearPreview?: () => void;
     this.open('brief', `<div class="card brief"><h2>${esc(title)}</h2>
       <div class="eyebrow">${fleet[this.scene!.shipStyle].name} &nbsp; / &nbsp; ${fleet[this.scene!.shipStyle].type}</div>
       <div class="flight-log"><b>Pasaporte · ${stampCount(saves.data.passport)}/${totalStamps}</b> ${nextGoal(saves.data.passport, this.scene!.shipStyle, this.scene!.cfg.mode === 'zen')}</div>
+      ${watchBrief(this.scene!)}
       <div class="memo"><div class="hdr"><span>MEMORÁNDUM INTERNO · CL-0R0</span><span>CONFIDENCIAL</span></div>
         <p>${esc(memo)}</p>
         <p><b>Tareas asignadas:</b></p>
         <ul>${tasks.map((t) => `<li>${esc(t.title)}</li>`).join('')}</ul>
       </div>
+      <details class="watch-guide"><summary>Controles, rachas y puertas gemelas</summary>
       ${this.scene?.deck ? `<p class="camera-tip">${this.scene.deck.pov
         ? this.touch.enabled ? 'POV · Palanca derecha para mirar y botón USAR para limpiar.' : 'POV · Clic para capturar el ratón. Gira con el ratón o con las flechas. Esc libera el cursor.'
         : 'Cubierta 3D · Rueda del ratón para acercar o alejar la cámara.'} Cambia la cámara con C o desde la pausa.</p>`
@@ -1262,8 +1287,30 @@ private clearPreview?: () => void;
       ${this.scene?.rules.has('zen') ? '' : '<p class="bonus-tip">Encadena 4 residuos en intervalos de 12 s. Cobra 12 CR o arriesga la prima ante una plaga y limpia 6 más en 45 s por 36 CR.</p>'}
       <p class="bonus-tip"><b>Puertas gemelas</b> · Limpia dos residuos o el último en cada sala enfrentada. Termina arriba para ganar Turbo o abajo para ganar Agarre. Consulta el mapa.</p>
       <p class="pad-keys">A Interactuar · RT Usar · LT Correr · LB / RB Herramientas · Y Cámara · Menú Pausa</p>
+      </details>${steam ? '' : pilot(this.scene!)}
       <div class="row-btns"><button class="primary" data-act="go">Fichar y empezar el turno</button></div></div>`);
-    this.on('[data-act="go"]', () => { this.close(); onStart(); });
+    const watch = this.scene!.watch;
+    this.on('[data-rig]',el=>{
+      watch.select(el.dataset.rig as Build);
+      for(const b of this.overlay.querySelectorAll<HTMLElement>('[data-rig]'))
+        b.setAttribute('aria-pressed',String(b.dataset.rig===watch.data.build));
+    });
+    this.overlay.querySelector<HTMLElement>('[data-act="go"]')?.focus({preventScroll:true});
+    this.on('[data-act="go"]', () => {
+      const field = this.overlay.querySelector<HTMLInputElement>('[data-pass]');
+      const pass = field?.value.trim() ?? '';
+      if (field && pass && (pass.length < 16 || pass.startsWith('sk-'))) {
+        field.value = '';
+        field.focus();
+        field.setCustomValidity('Usa un pase de prueba de al menos 16 caracteres o deja el campo vacío.');
+        field.reportValidity();
+        field.oninput = () => field.setCustomValidity('');
+        return;
+      }
+      watch.begin(pass);
+      if(field) field.value='';
+      this.close(); onStart();
+    });
   }
 
   showPause() {
@@ -1329,6 +1376,17 @@ private clearPreview?: () => void;
   private updateDoors(sc: GameScene) {
     const root = this.overlay.querySelector<HTMLElement>('[data-doors]');
     if (!root) return;
+    const panel = root.querySelector<HTMLElement>('[data-watch]');
+    const state = sc.watch.snapshot();
+    if(panel && state) {
+      const ai = sc.watch.adviser;
+      const label = state.online ? 'IA asistida' : ai.enabled ? 'IA en espera' : ai.used ? 'Modo local de respaldo' : 'IA local';
+      const markup = watchStatus(state,sc.shipStyle,label);
+      if (this.panelText.get(panel) !== markup) {
+        this.panelText.set(panel, markup);
+        panel.innerHTML = markup;
+      }
+    }
     const here = sc.map.roomAtPx(sc.player.x, sc.player.y);
     const pairs = sc.pairs;
     const count = `${pairs.completed}/${PAIRS}`;
@@ -1342,11 +1400,12 @@ private clearPreview?: () => void;
       const slot = room.slot;
       const linked = pairs.linked(slot);
       const stage = linked ? 'linked' : pairs.level(slot) === 2 ? 'ready' : pairs.level(twin(slot)) === 2 ? 'target' : 'idle';
-      const state = linked ? 'Unidas' : stage === 'ready' ? 'Lista' : `${pairs.level(slot)}/2`;
-      const line = `${Math.floor(sc.dirt.roomClean(room.id))} % · ${state}`;
+      const doorLabel = linked ? 'Unidas' : stage === 'ready' ? 'Lista' : `${pairs.level(slot)}/2`;
+      const line = `${Math.floor(sc.dirt.roomClean(room.id))} % · ${doorLabel}`;
       const output = cell.querySelector('small')!;
       if (output.textContent !== line) output.textContent = line;
       if (cell.dataset.stage !== stage) cell.dataset.stage = stage;
+      cell.classList.toggle('echo-target',state?.signal===room.id);
       cell.classList.toggle('here', room.id === here);
     }
   }
@@ -1363,8 +1422,9 @@ private clearPreview?: () => void;
         <div class="door-head">Puertas gemelas <b></b> <span data-passage></span></div>
         <div class="door-grid">${sc.map.rooms.filter(r => r.slot >= 0).sort((a,b) => a.slot - b.slot).map(r =>
           `<div data-door="${r.id}" title="${esc(r.name)}"><i style="background:${r.accent}"></i><span>${esc(r.def!.short)}</span><small></small></div>`).join('')}</div>
-        <p>Retira dos residuos o el último en las dos salas de una columna. La segunda puerta activa ${BOOST_SECONDS} s para todo el equipo.</p>
-        <p><strong>Arriba · Turbo</strong> Friega y aspira con más rapidez y alcance. <strong>Abajo · Agarre</strong> Corre sin cansarte ni resbalar.</p>
+        ${sc.watch.enabled?'<div class="watch-note" data-watch></div>':''}
+        <details class="door-guide"><summary>Cómo activar Turbo y Agarre</summary><p>Retira dos residuos o el último en las dos salas de una columna. La segunda puerta activa ${BOOST_SECONDS} s para todo el equipo.</p>
+        <p><strong>Arriba · Turbo</strong> Friega y aspira con más rapidez y alcance. <strong>Abajo · Agarre</strong> Corre sin cansarte ni resbalar.</p></details>
       </section>
       <div class="row-btns"><button class="primary" data-act="close">Cerrar [M]</button></div></div>`);
     const c = this.overlay.querySelector<HTMLCanvasElement>('[data-k="big"]')!;
@@ -1398,6 +1458,7 @@ private clearPreview?: () => void;
       <div class="flight-log" data-k="results">
         <b>${r.total > 0 ? '+' : ''}${r.total} CR · +${r.xp} XP</b>
         ${record ? `<strong>${r.dailyScore} pts · ${record}</strong>` : ''}
+        ${watchReport(r,this.scene?.shipStyle??d.settings.ship,d.workbench[this.scene?.shipStyle??d.settings.ship])}
         ${r.doors ? `<strong>Puertas gemelas · ${r.doors.pairs}/${PAIRS}${r.doors.seconds ? ' · ' + fmtTime(r.doors.seconds) : ''}</strong>` : ''}
         ${r.personal?.routeBest ? `<span>${r.personal.newRoute ? 'Nueva mejor ruta' : 'Mejor ruta'} ${r.doors?.team ? 'en equipo' : 'en solitario'} · ${fmtTime(r.personal.routeBest)}</span>` : ''}
         ${r.challenge ? `<span>${r.challenge.done ? 'Desafío superado' : 'Desafío pendiente'} · ${esc(r.challenge.title)}</span>` : ''}

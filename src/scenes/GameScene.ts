@@ -1,3 +1,4 @@
+import { Watch } from '../systems/Watch';
 import { TwinDoors, countsForChain, countsForDoor, twin, prize, boostName, BOOST_SECONDS, PAIRS } from '../core/twinDoors';
 import { looseStep } from '../core/gravity';
 import Phaser from 'phaser';
@@ -69,6 +70,7 @@ export class GameScene extends Phaser.Scene {
   missions!: MissionManager;
   stats!: ShiftStats;
   bonus = new ShiftBonus();
+  watch!: Watch;
   pairs = new TwinDoors();
   private dailyAlarm = false;
   scanLeft = 0;
@@ -292,6 +294,7 @@ export class GameScene extends Phaser.Scene {
     this.setupBus();
     if (this.rules.has('gravedad_cero')) this.ship.gravity = false;
 
+    this.watch = new Watch(this);
     ui.attach(this);
     this.game.events.on(Phaser.Core.Events.POST_RENDER, this.onPostRender, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.cleanup());
@@ -639,6 +642,9 @@ export class GameScene extends Phaser.Scene {
     bus.on('npc:vomit', (c: Crew) => {
       if (this.rng.chance(0.5)) this.announce('vomit', { pct: Math.round(this.ship.morale) }, { room: c.room() ?? 'pasillo' });
     });
+    bus.on('npc:rescued', (c:Crew, byCrew:boolean) => {
+      if (!byCrew && this.started && !this.over && this.netRole !== 'client') this.watch.meet(c);
+    });
     bus.on('dirt:removed', (d: Dirt, reason: string) => {
       if (reason === 'player' && this.netRole !== 'client' && !this.attract && !this.over && this.started) {
         if (!this.rules.has('zen') && countsForChain(d)) this.bonus.clean(this.t, (this.cfg.duration ?? Infinity) - this.t);
@@ -657,6 +663,7 @@ export class GameScene extends Phaser.Scene {
               audio.sfx(earned === 'grip' ? 'gripOn' : 'turboOn');
             }
           }
+          this.watch.clean(d.room);
         }
       }
       if (d.art && this.artFrame) { this.artFrame.destroy(); this.artFrame = null; }
@@ -1022,10 +1029,10 @@ export class GameScene extends Phaser.Scene {
     if (willing < 0.3 && this.rng.chance(0.6)) { c.sayKey('refuse', true); c.setEmote('anger', 1.2); return; }
     this.favors--;
     this.stats.favorsUsed++;
-    saves.data.memory.helped[c.prof] = (saves.data.memory.helped[c.prof] ?? 0) + 1;
+    let accepted = true;
     audio.sfx('ok');
     const p = by;
-    const refund = (msg: string) => { c.say(msg, true); this.favors++; this.stats.favorsUsed--; };
+    const refund = (msg: string) => { accepted = false; c.say(msg, true); this.favors++; this.stats.favorsUsed--; };
     switch (c.prof) {
       case 'ingeniero': case 'robot': {
         if (c.prof === 'robot' && this.rng.chance(0.5)) {
@@ -1132,6 +1139,7 @@ export class GameScene extends Phaser.Scene {
       }
       default: refund('No puedo ayudarte, estoy muy ocupado no haciendo nada.');
     }
+    if (accepted) saves.data.memory.helped[c.prof] = (saves.data.memory.helped[c.prof] ?? 0) + 1;
   }
 
   private actorsInDoor(d: Door): boolean {
@@ -1262,6 +1270,8 @@ export class GameScene extends Phaser.Scene {
     this.scanX = this.player.x / TILE;
     this.scanZ = this.player.y / TILE;
     audio.sfx('scan');
+    if (this.netRole === 'client') this.netAction({a:'radar'});
+    else this.watch.scan(this.player);
   }
 
   acceptRush() {
@@ -1349,6 +1359,7 @@ export class GameScene extends Phaser.Scene {
     this.ship.update(dt);
     if (this.rules.has('oscuridad')) this.ship.power = Math.min(this.ship.power, 30);
     if (this.rules.has('gravedad_cero')) this.ship.gravity = false;
+    this.watch.update();
     this.director.update(dt);
     if (!this.attract) {
       this.missions.update(dt);
@@ -1528,6 +1539,7 @@ export class GameScene extends Phaser.Scene {
       stamps: earnStamps(s.residuesRemoved, s.tasksDone, this.bonus.best),
       bonus: this.bonus.status(this.t),
       pairs: this.pairs.snapshot(),
+      watch: this.watch.snapshot(),
       modeLabel: this.modeLabel(),
       timeStr: shiftTime(this.t, dur),
       subStr: dur ? `quedan ${fmtTime(dur - this.t)}` : `llevas ${fmtTime(this.t)}`,
@@ -1600,6 +1612,11 @@ export class GameScene extends Phaser.Scene {
     audio.stopLoops();
     audio.stopMusic();
     const report = buildReport(this, reason);
+    if (!report.empty && this.watch.enabled) {
+      report.watch = this.watch.snapshot();
+      if (won) saves.data.contacts = [...new Set([...saves.data.contacts, ...this.watch.friends])].slice(-12);
+    }
+    this.watch.close();
     this.hostSync?.endShift({ ...report });
     const ups = saves.settle(report, this.shipStyle, this.cfg.daily, false, this.cfg.challenge);
     if (!report.empty) {
@@ -1626,6 +1643,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private cleanup() {
+    this.watch?.close();
     this.deck?.destroy();
     this.deck = null;
     ui.labels.projectHeight = null;

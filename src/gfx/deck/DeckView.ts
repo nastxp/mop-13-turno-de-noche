@@ -383,7 +383,8 @@ export class DeckView {
     const span = this.pov ? 17 : Math.min(24, Math.ceil(this.distance * cam.aspect * 0.58) + 3);
     const k = this.parts;
     k.begin(cam, this.visibleRooms(room));
-    buildDeck(k, w.shipStyle, w.map, x, z, span, power, t, this.pov, w.pairs);
+    const echo = w.watch?.enabled && w.started && !w.over ? w.watch.data.signal : null;
+    buildDeck(k, w.shipStyle, w.map, x, z, span, power, t, this.pov, w.pairs, echo, fx);
     buildCast(k, w, this.pov ? cam.position.x : x, this.pov ? cam.position.z : z, span, this.pov, this.yaw, pose);
     k.finish();
     this.sun.castShadow = fx;
