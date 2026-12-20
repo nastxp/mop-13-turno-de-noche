@@ -4,24 +4,30 @@
 
 ## Opción A · Hostinger conectado a GitHub
 
-La carpeta `deploy/` se puede publicar sola. Incluye la versión compilada de MOP-13, las salas cooperativas de hasta cuatro jugadores, el piloto opcional y la presentación. El servidor Node.js funciona sin dependencias externas.
+La carpeta `deploy/` se puede publicar sola. Incluye la versión compilada de MOP-13, las salas cooperativas de hasta cuatro jugadores, el piloto opcional y la presentación. Su único paquete npm directo es Express. Vite y el código fuente del cliente quedan fuera de esta instalación.
 
 | Ajuste en hPanel | Valor |
 |---|---|
 | Preajuste y ejecución | Express · Node.js 22.x |
-| Rama y directorio raíz | `main` · `./` |
+| Rama y directorio raíz | `main` · `deploy` |
 | Gestor de paquetes | npm |
-| Comando de compilación | `npm run hostinger` |
+| Comando de compilación | `npm run build` |
 | Archivo de entrada | `server.js` |
 
-Desde la raíz, `server.js` carga `deploy/server.js`. El comando `npm run hostinger` comprueba ambas entradas y ejecuta `deploy/verify.cjs` sin depender de Vite. Si se publica solo el contenido de `deploy/` mediante ZIP o como subcarpeta, usa `npm run build` en esa carpeta y `server.js` de entrada. Si falta un archivo o difiere de `release.json`, la compilación falla. Hostinger proporciona `PORT`. También se puede arrancar con `npm start`.
+Selecciona el proyecto de servidor Express en hPanel y deja activo el despliegue automático de Git. La entrada es relativa al directorio seleccionado. `dist/` contiene únicamente el juego para el navegador. El proceso de Node necesita el paquete completo.
+
+La compilación valida las sumas de comprobación de `release.json` y carga `server.js` en un puerto local temporal. La prueba verifica Express, la portada, `/healthz`, el rechazo de una petición de IA sin pase y la apertura y el cierre de una sesión. Los datos del piloto son ficticios durante esta prueba. Si algo falla, el proceso devuelve un error. En caso de éxito se imprime **Express OK**. La prueba local en el entorno de compilación termina antes del arranque del servidor publicado.
+
+Para reproducirlo en una copia limpia de esta carpeta usa `npm ci --omit=dev`, `npm run build` y `npm start`. Una copia portátil sin instalar paquetes conserva el servidor HTTP básico para uso local. En Hostinger se comprueba que Express esté disponible.
+
+Con directorio raíz `./`, `npm run build` recompila el cliente y también comprueba Express. La opción `npm run hostinger` usa el cliente compilado y evita instalar las herramientas de desarrollo. Ambos modos usan la entrada `server.js`.
 
 Para generar otra versión ejecuta `npm ci` y `npm run deploy:prepare` en la **raíz del repositorio**. Publica los cambios de `deploy/dist/`, `deploy/slides/` y `deploy/release.json` junto con los fuentes. Para subir un ZIP incluye el contenido completo de `deploy/` sin credenciales ni dependencias locales. Selecciona la carpeta que contiene `server.js` como raíz del ZIP.
 
 ### Comprobación tras publicar
 
 - Si el registro indica `Cannot find module` para `hbuilds/current/nodejs/server.js`, comprueba si el archivo existe en esa ruta de la implementación activa. Un 503 HTML con esa excepción ocurre antes de que arranque el juego en Node. Comprueba en hPanel la rama, la raíz, el archivo de entrada y que la aplicación tenga ejecución de servidor.
-- Si `nodejs/` solo contiene `tmp/` y registros, pero la aplicación se ha publicado en `public_html/`, pide a Hostinger que revise la distribución de los archivos de la aplicación Node. Como recuperación temporal, si falta el servidor y no hay otros archivos de aplicación, extrae el contenido de un ZIP verificado de `deploy/` directamente en `hbuilds/current/nodejs/`. Conserva los registros y `tmp/`. Reinicia el proceso desde el panel. Una nueva implementación reemplaza la carpeta activa y puede perder esta reparación. No incluyas variables de entorno en los archivos.
+- Si el registro confirma **Express OK** y el dominio da un 503 HTML con `Cannot find module`, revisa en la implementación activa que Hostinger haya colocado la entrada en `hbuilds/current/nodejs/server.js`. Si solo hay registros y `tmp/`, comunica a soporte el identificador de la implementación, la rama, la raíz y el error. El contenido de la versión activa se sustituye en cada despliegue.
 - Abre la portada y empieza una partida. Los enlaces antiguos a `/dist/` conservan el código de sala.
 - `/healthz` responde `ok · salas 0` cuando el juego está disponible y no hay salas abiertas. Si la respuesta contiene `Faltan archivos del juego`, Node arrancó pero no pudo leer los recursos de inicio.
 - Comprueba que `/mp/ice` devuelve JSON y crea una sala desde dos dispositivos. Si WebSocket falla, el juego admite sondeo HTTP.
@@ -43,6 +49,8 @@ sudo apt-get install -y nodejs unzip
 # 2) Sube y descomprime el paquete
 mkdir -p /var/www/mop13 && cd /var/www/mop13
 unzip ~/mop13-hostinger.zip
+npm ci --omit=dev
+npm run build
 
 # 3) Arranca con PM2 (se reinicia solo y sobrevive a reinicios del VPS)
 sudo npm install -g pm2

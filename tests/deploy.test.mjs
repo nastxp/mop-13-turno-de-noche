@@ -109,3 +109,18 @@ for (const standalone of [false, true]) {
     assert.equal((await get('/deploy/server.js')).status, 404);
   });
 }
+
+test('La compilación valida la entrada Express real y falla con una ruta ausente', () => {
+  const run = (entry) => spawnSync(process.execPath, ['deploy/smoke.cjs', entry], {
+    timeout: 25000,
+    encoding: 'utf8',
+    env: { ...process.env, HOST: '192.0.2.9', PORT: '65536', OPENAI_API_KEY: 'never-log-this' },
+  });
+  for (const entry of ['server.js', 'deploy/server.js']) {
+    const result = run(entry);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Express OK/);
+    assert.doesNotMatch(result.stdout + result.stderr, /never-log-this/);
+  }
+  assert.notEqual(run('entrada-ausente.cjs').status, 0);
+});

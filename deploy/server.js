@@ -1,6 +1,6 @@
 /**
  * MOP-13 · Turno de noche en el espacio
- * Servidor sin dependencias para Node.js 18+ (pensado para Hostinger).
+ * Servidor Express para Hostinger y modo autónomo para copias locales sin npm.
  *
  *  - Sirve la carpeta ./dist (el juego ya compilado) con brotli/gzip y caché.
  *  - Multijugador cooperativo: salas con código de 5 caracteres.
@@ -21,7 +21,7 @@ const crypto = require('crypto');
 
 // Si LiteSpeed carga el módulo mediante require(), los argumentos pertenecen a lsnode.
 const direct = require.main === module;
-const PORT = Number(process.env.PORT) || (direct && Number(process.argv[3])) || 3000;
+const PORT = process.env.PORT === '0' ? 0 : Number(process.env.PORT) || (direct && Number(process.argv[3])) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ROOT = path.resolve(__dirname, (direct && process.argv[2]) || 'dist');
 const SLIDES_ROOT = path.join(__dirname, 'slides');
@@ -381,7 +381,7 @@ class PollConn extends Conn {
 setInterval(() => {
   const now = Date.now();
   for (const p of polls.values()) if (!p.waiting && now - p.seen > 40000) p.close();
-}, 10000);
+}, 10000).unref();
 
 function readBody(req, limit) {
   return new Promise((resolve, reject) => {
@@ -427,7 +427,13 @@ async function handlePoll(req, res) {
 // ───────────────────────────── servidor ─────────────────────────────
 
 const adviser = require('./adviser.cjs').createAdviser(process.env, fetch, console.warn);
-const server = http.createServer((req, res) => {
+function health(req, res) {
+  const ready = gameReady(ROOT);
+  res.writeHead(ready ? 200 : 503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(ready ? `ok · salas ${rooms.size}` : 'Faltan archivos del juego');
+}
+
+function serveGame(req, res) {
   const url = req.url || '/';
   if (url === '/mp/adviser') {
     adviser(req,res).catch(()=>{ if(!res.headersSent) res.writeHead(503); res.end(); });
@@ -448,11 +454,7 @@ const server = http.createServer((req, res) => {
   }
   const pathname = url.split('?')[0];
   const query = url.slice(pathname.length);
-  if (pathname === '/healthz') {
-    const ready = gameReady(ROOT);
-    res.writeHead(ready ? 200 : 503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
-    return res.end(ready ? `ok · salas ${rooms.size}` : 'Faltan archivos del juego');
-  }
+  if (pathname === '/healthz') return health(req, res);
   // Los recursos de Vite son relativos. Normaliza los enlaces antiguos sin perder ?sala=.
   if (['/dist', '/dist/', '/dist/index.html'].includes(pathname)) {
     res.writeHead(302, { Location: '/' + query, 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
@@ -476,15 +478,40 @@ const server = http.createServer((req, res) => {
     return serveStatic(req, res, SLIDES_ROOT, sub);
   }
   serveStatic(req, res);
-});
+}
 
+// Una copia portátil puede arrancar sin node_modules. La compilación de Hostinger
+// exige Express y comprueba la ruta con una petición real en la interfaz local.
+function createApp() {
+  try {
+    require.resolve('express');
+  } catch (error) {
+    if (error.code !== 'MODULE_NOT_FOUND') throw error;
+    return serveGame;
+  }
+  const express = require('express');
+  const app = express();
+  app.disable('x-powered-by');
+  app.disable('etag');
+  app.get('/healthz', (req, res) => {
+    res.set('X-MOP-Runtime', 'express');
+    health(req, res);
+  });
+  // Las salas y el piloto leen cuerpos acotados del flujo original.
+  app.use(serveGame);
+  return app;
+}
+
+const server = http.createServer(createApp());
 server.on('upgrade', upgrade);
 server.keepAliveTimeout = 65000;
 
 server.listen(PORT, HOST, () => {
-  console.log(`MOP-13 listo en http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT} (sirviendo ${ROOT}; multijugador en /mp)`);
+  console.log(`MOP-13 listo en http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${server.address()?.port ?? PORT} (sirviendo ${ROOT}; multijugador en /mp)`);
 });
 
 const stop = () => server.close(() => process.exit(0));
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);
+
+module.exports = server;

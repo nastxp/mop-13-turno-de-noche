@@ -202,7 +202,7 @@ En móvil puedes activar los controles táctiles desde *Opciones*. En POV, la pa
 | Interfaz | HTML + CSS | Menús y HUD en `src/ui/` con fuentes locales *Chakra Petch* y *Barlow* |
 | Tiempo real | **WebSocket (RFC 6455) propio** + sondeo HTTP largo | Salas del multijugador, sin librerías |
 | Voz | **WebRTC** | Audio directo entre navegadores; STUN público y TURN opcional |
-| Servidor | **Node.js ≥ 18 sin dependencias** | Solo módulos nativos: `http`, `fs`, `path`, `zlib`, `crypto` |
+| Servidor | **Express 5 en Node.js** | Web, estado y salas en el mismo puerto de Node. WebSocket y sondeo HTTP comparten las salas. |
 | Persistencia | `localStorage` | Partida guardada, nombre de jugador y ajustes de voz |
 | Despliegue | **Hostinger** (aplicación Node.js) | También preparado para VPS con PM2 + Nginx |
 | Presentación | **HyperFrames 0.9.86** + GSAP | Slides hechas con HTML, navegables en el navegador |
@@ -341,7 +341,8 @@ mop-13-turno-de-noche/
 ├── vite.config.ts · tsconfig.json · package.json
 ├── deploy/                ← lo que se sube al servidor
 │   ├── server.js          ← servidor Node.js: estáticos, salas (/mp), /healthz, /mp/ice y /slides/
-│   ├── package.json       ← "npm start" · sin dependencias
+│   ├── package.json       ← aplicación Express independiente de Vite
+│   ├── smoke.cjs          ← prueba local de arranque durante la compilación
 │   ├── dist/ y slides/    ← recursos publicados
 │   ├── verify.cjs         ← comprueba los recursos con release.json
 │   ├── adviser.cjs        ← piloto opcional del servidor
@@ -367,7 +368,7 @@ La portada está alojada en **Hostinger**. Las salas y la IA opcional requieren 
 
 ### Opción A · Hostinger conectado a este repositorio de GitHub
 
-En hPanel selecciona la raíz completa del repositorio. El archivo `server.js` de la raíz arranca el mismo servidor incluido en `deploy/`. El juego compilado y la presentación se distribuyen en esa carpeta.
+La carpeta `deploy/` de `main` es una aplicación Express completa. Incluye su propio `server.js`, las dependencias de producción declaradas en npm, el cliente compilado y la presentación. Hostinger puede instalarla sin herramientas de desarrollo.
 
 | Campo | Valor |
 |---|---|
@@ -375,22 +376,24 @@ En hPanel selecciona la raíz completa del repositorio. El archivo `server.js` d
 | Rama | `main` |
 | Versión de Node | 22.x |
 | Tiempo de ejecución | Node.js |
-| Directorio raíz | `./` (repositorio completo) |
+| Directorio raíz | `deploy` |
 | Gestor de paquetes | npm |
-| Comando de compilación | `npm run hostinger` |
+| Comando de compilación | `npm run build` |
 | Archivo de entrada | `server.js` |
 
-El comando `npm run hostinger` verifica las dos entradas del servidor y los archivos de `deploy/release.json` sin volver a compilar el juego. También se puede elegir `npm run build` si se instalan las dependencias de desarrollo. Hostinger asigna el puerto mediante `PORT`. Comprueba la portada, `/healthz`, `/mp/ice` y `/slides/` al publicar. El estado de la IA es independiente del juego.
+Con la integración Git de hPanel y el despliegue automático activo, cada cambio de `main` inicia la publicación. El servidor escucha en el puerto asignado por la plataforma. El registro de compilación debe incluir **Express OK**. Después comprueba `/healthz` en el dominio para confirmar que el alojamiento ha arrancado la misma aplicación.
+
+También se puede usar `./` como raíz del repositorio. En ese caso `npm run build` recompila con Vite y ejecuta la misma verificación. Si solo se instalan dependencias de producción, usa `npm run hostinger` con los recursos de `deploy/` ya compilados.
 
 **Al cambiar el juego o la presentación**, ejecuta desde la raíz del repositorio `npm ci` y `npm run build`. Incluye los cambios de `deploy/dist/`, `deploy/slides/` y `deploy/release.json` en el mismo commit que los fuentes. La compilación raíz regenera esas carpetas. Los cambios hechos directamente en ellas se sobrescriben.
 
-En una instalación que copia solo `deploy/`, la entrada sigue siendo `server.js` y el comando es `npm run build`. Si LiteSpeed no encuentra `nodejs/server.js`, consulta la [comprobación de la implementación](deploy/README.md#comprobación-tras-publicar). Una portada que carga desde `/deploy/dist/` solo confirma que los archivos del juego están disponibles.
+Si LiteSpeed no encuentra `nodejs/server.js`, consulta la [comprobación de la implementación](deploy/README.md#comprobación-tras-publicar). Una portada que carga desde `/deploy/dist/` solo confirma que los archivos del juego están disponibles.
 
 ### Opción B · Subir un zip
 
 1. Ejecuta `npm run deploy:prepare` desde la raíz del repositorio.
-2. Comprime el contenido de `deploy/`, incluidos ambos archivos `.cjs` y `release.json`, sin credenciales ni dependencias locales.
-3. En el directorio que contiene `server.js`, utiliza `npm run build` y arranca con `npm start`.
+2. Comprime los archivos versionados con `git archive --format=zip -o mop13-hostinger.zip HEAD:deploy`. Incluye los últimos cambios en el commit antes de generar el ZIP.
+3. En el directorio que contiene `server.js`, ejecuta `npm ci --omit=dev`, `npm run build` y `npm start`. hPanel instala las dependencias y arranca la aplicación automáticamente.
 
 La guía paso a paso (hPanel, VPS con PM2 + Nginx, cabeceras para WebSocket y TURN para el chat de voz) está en
 [deploy/README.md](deploy/README.md).
