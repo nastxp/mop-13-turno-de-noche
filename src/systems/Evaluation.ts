@@ -1,3 +1,4 @@
+import type { WatchState } from '../core/watch';
 import { ABSURD_BONUSES, ABSURD_PENALTIES, GRADE_LINES } from '../data/lines';
 import { RESIDUES } from '../data/residues';
 import { ROOM_NAMES } from '../data/rooms';
@@ -25,6 +26,7 @@ export interface Report {
   empty?: boolean;
   challenge?: { title: string; done: boolean };
   stamps?: number;
+  watch?: WatchState;
   doors?: { pairs: number; seconds?: number; team: boolean };
   // El récord y los sellos anteriores pertenecen al perfil de cada participante.
   personal?: { fresh: number; previous?: number; routeBest?: number; newRoute?: boolean };
@@ -39,6 +41,8 @@ const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
 
 export function hasActivity(w: GameScene) {
   const s = w.stats;
+  // Un hallazgo es trabajo válido si se ficha la salida de un turno sin reloj.
+  if (!w.cfg.duration && w.watch?.enabled && w.watch.data.part === 2) return true;
   return s.residuesRemoved + s.binsEmptied + s.crewRescued + s.creaturesCaptured +
     s.creaturesRepelled + s.fireCellsOut + s.panelsRepaired + s.breachesSealed + s.bodiesRecovered +
     s.curedByPlayer + s.bossesDefeated + s.secretsFound + s.tasksDone > 0;

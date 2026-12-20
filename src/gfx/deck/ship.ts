@@ -108,6 +108,8 @@ export function buildDeck(
   t: number,
   pov: boolean,
   pairs: TwinDoors,
+  echo: RoomId | null,
+  motion: boolean,
 ) {
   const hull = fleet[ship];
   const near = (x: number, z: number) => Math.abs(x - px) < span && Math.abs(z - pz) < (pov ? span : 11);
@@ -274,6 +276,27 @@ export function buildDeck(
       // comparte su superficie. La profundidad sigue ocultándolo tras los personajes.
       const room = map.room(d.a);
       const label = (pov ? room.name : room.def!.short).toUpperCase();
+      // Receptor de la caja negra en el montante. Deja libre toda la placa.
+      if (echo === room.id) {
+        const mx = width / 2 + 0.39;
+        const beat = motion ? 0.5 + 0.5 * Math.sin(3.2 * t) : 0.72;
+        const green = 0x7affd3;
+        if (pov) {
+          k.part('bevel', 'alloy', dark, mx, 2.26, 0, 0.62, 0.46, 1.12);
+          for (const face of [-1, 1]) for (let i = -2; i <= 2; i++) {
+            const h = 0.08 + (2 - Math.abs(i)) * (0.06 + beat * 0.055);
+            k.part('box', 'light', green, mx + i * 0.10, 2.26, face * 0.57, 0.052, h, 0.035);
+          }
+        } else {
+          const y = front ? 0.16 : height + 0.026;
+          const edge = front ? -0.56 : 0.48;
+          k.part('bevel', 'alloy', dark, mx, y, edge, 0.56, 0.10, 0.57);
+          for (let i = -2; i <= 2; i++) {
+            const len = 0.10 + (2 - Math.abs(i)) * (0.09 + beat * 0.072);
+            k.part('box', 'light', green, mx + i * 0.095, y + 0.062, edge, 0.052, 0.025, len);
+          }
+        }
+      }
       const level = pairs.level(room.slot);
       const lit = pairs.linked(room.slot) ? 0x78ffba : prize(room.slot) === 'turbo' ? 0x62eaff : amber;
       const back = pairs.level(twin(room.slot)) === 2 ? lit : dark;

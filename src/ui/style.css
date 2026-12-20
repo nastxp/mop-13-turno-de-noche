@@ -708,6 +708,12 @@ button { font-weight: 700; font-size: 13px; letter-spacing: .06em; border-width:
 }
 .clock .scan small { color:#8ee4ed; font-size:10px; white-space:nowrap; letter-spacing:.04em; }
 .clock .scan:hover small { color:#ffd587; }
+.clock button.scan.has-echo { background:#13463e; color:#baffec; box-shadow:0 0 0 1px #78f7c7; }
+.clock .scan.has-echo small { display:inline; color:#95ffcf; }
+@media (max-width:820px), (max-height:560px) {
+  .clock button.scan.has-echo { gap:3px; font-size:13px; min-height:22px; }
+  .clock .scan.has-echo small {font-size:9px; letter-spacing:0;}
+}
 @media (max-width:820px), (max-height:560px) {
   .clock .scan small { display:none; }
   .clock button.scan { font-size:16px; }
@@ -849,4 +855,51 @@ button { font-weight: 700; font-size: 13px; letter-spacing: .06em; border-width:
   #hud:has(.toast) .hud-msg:not(.sev3), #hud:has(.toast) .banner { display:none; }
   #hud .toast { font-size:14px; line-height:1.2; padding:5px 8px; }
   #hud .hud-tl .status.boost { font-size:12px; }
+}
+/* Hoja de servicio y módulos del turno. */
+.brief .pact { margin: 14px 0; }
+.pact-label { display:flex; align-items:baseline; gap:4px 12px; flex-wrap:wrap; justify-content:space-between; }
+.pact-label :is(b,strong) { font:700 15px var(--px); text-transform:uppercase; letter-spacing:.06em; color:#ffca65; }
+.pact-label span,.pact-footer,.pilot small { color:#b6cfd1; font:500 15px/1.26 var(--body); }
+.rigs { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(158px,42%),1fr)); gap:8px; margin:7px 0 9px; }
+.rigs button { min-width:0; display:grid; gap:4px; text-align:left; background:#0b1c25; color:#d5e6e9; border:1px solid #42616a; padding:11px 13px; letter-spacing:0; font:500 16px/1.2 var(--body); position:relative; text-transform:none; white-space:normal; }
+.rigs button b { font:700 17px/1.25 var(--px); padding-right:22px; color:#edf9ff; }
+.rigs button span { color:#86e1ef; }
+.rigs button small { font-size:14px; padding-top:5px; border-top:1px solid #62899755; }
+.rigs svg { position:absolute; width:24px; height:24px; top:9px; right:10px; stroke:currentColor; stroke-width:2; fill:none; }
+.rigs button[aria-pressed=true] { border-color:#ffbf40; background:linear-gradient(112deg,#3b3020,#141f21); box-shadow:inset 3px 0 #ffc551; }
+.rigs button[aria-pressed=true] :is(svg,b) {color:#ffd47e;}
+.door-guide summary { color:#b3e8ee;cursor:pointer;font:600 15px var(--body);padding:7px 0; }
+@media (hover:hover) { .rigs button:hover {border-color:#95dcea;} }
+@media (max-width:380px) {
+  .card.bigmap h2 { margin-bottom:5px; }
+  .bigmap .doors { margin-top:5px; padding-top:5px; }
+  .bigmap .doors .watch-note { padding:5px 7px; margin:4px 0 0; }
+  .bigmap .door-guide summary {font-size:13px;}
+  .bigmap .row-btns {margin-top:0;}
+}
+.rigs button:focus-visible { outline:2px solid #95dcea; outline-offset:1px; }
+.brief .row-btns {position:sticky;bottom:-12px;background:#0c171c;justify-content:flex-end; padding:10px 0; z-index:2; }
+.watch-guide,.tape-book,.pilot { margin-top:7px; color:#bfdee6; font:500 16px/1.25 var(--body); }
+:is(.watch-guide,.tape-book,.pilot) summary {cursor:pointer; padding:6px 0;}
+.pilot summary {font-size:14px;color:#92adb2;}
+.pilot small {display:block; margin-top:5px;}
+.pilot input {width:min(185px,100%);font-size:16px;}
+.echo {color:#a6f6dd;font-weight:700;}
+.echo svg {width:27px;height:16px;stroke:currentColor;stroke-width:2;fill:none;vertical-align:middle;margin-right:4px;}
+.door-grid .echo-target {background:#123d40;border:1px dashed #85f7c7;}
+.door-grid .echo-target::after {content:"";position:absolute;right:4px;top:3px;width:7px;height:7px;background:#92ffd6;border-radius:50%;box-shadow:0 0 7px #49ffe7;}
+.watch-note {font:500 15px/1.3 var(--body);color:#bfced5;padding:7px 10px;background:#11262d;border-left:3px solid #50bfd0;margin:6px 0;}
+.watch-note .pact-label strong {font-size:13px;}
+.watch-note .pact-label span {font-size:13px;text-transform:uppercase;color:#92cad9;}
+@media (max-width:560px){
+  .rigs {gap:6px;}
+  .rigs button {padding:8px;font-size:14px;}
+  .rigs button b {font-size:15px;}
+  .rigs button small,.pact-label span,.pact-footer,.watch-note {font-size:13px;}
+  .rigs svg {width:19px;height:19px;top:7px;right:5px;}
+  .rigs button:nth-child(3) {grid-column:1/-1;}
+  .brief .row-btns button {width:100%;}
+  .brief .memo .hdr {gap:6px;font-size:10px;}
+  .door-grid .echo-target::after {width:5px;height:5px;right:2px;}
 }

@@ -5,11 +5,18 @@
 Este paquete contiene el juego **ya compilado** (`dist/`), la presentación del TFM (`slides/`) y un servidor Node.js **sin dependencias** (`server.js`).
 No hace falta `npm install` ni ningún paso de compilación en el servidor.
 
+La beta 6 incluye `adviser.cjs` junto a `server.js`. Conserva ambos archivos. Para jugar en local y usar las salas basta con la configuración habitual. La ruta `/mp/adviser` permanece cerrada con respuesta 503 si el piloto no está configurado. No afecta al resto del servidor.
+
+Para una prueba privada configura en el proceso Node `OPENAI_API_KEY`, un pase aleatorio independiente `MOP_AI_PILOT` de 16 a 96 caracteres y un cupo `MOP_AI_CALLS` de 1 a 500 por proceso. El cupo se restablece al reiniciar. Puedes elegir `MOP_AI_MODEL` entre `gpt-6-luna` y `gpt-6.1-terra`. Entrega solo el pase a los probadores. Nunca incluyas credenciales en el ZIP ni en variables de Vite. Hay consumo facturable si el servidor consulta la API.
+
+Si funciona la portada pero fallan `/healthz` y `/mp/ice`, revisa el tipo de aplicación, el directorio, el arranque y el registro de Node. En el repositorio usa `npm run deploy:prepare` y `npm start`. En el ZIP ya compilado arranca `server.js` desde la raíz sin reconstruir el juego. Valida una sala desde dos dispositivos antes de anunciar el cooperativo.
+
 El mismo servidor hace de **repetidor del multijugador cooperativo** (hasta 4 conserjes por sala, con un código de 5 letras).
 
 ```
 mop13-hostinger/
 ├── server.js      ← servidor estático (brotli/gzip, caché, /healthz) + salas multijugador en /mp
+├── adviser.cjs    ← decisiones opcionales. Se incluye aunque el piloto esté apagado
 ├── package.json   ← "npm start" arranca el servidor · Node 18 o superior
 ├── dist/          ← el juego (HTML + JS + CSS)
 ├── slides/        ← la presentación del TFM (HyperFrames), servida en /slides/

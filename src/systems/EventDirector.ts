@@ -53,6 +53,9 @@ export class EventDirector {
     let target = (base + wave) * this.intensity;
     if (w.minPlayerHp() < 35) target = Math.min(target, 1);
     if (w.ship.integrity < 30) target = Math.min(target, 1.2);
+    const pace = w.watch?.data.pace;
+    if (pace === 'respiro') target = Math.min(.85,target*.65);
+    if (pace === 'pulso') target += Math.min(.35, target*.17);
     return Math.max(0.3, target);
   }
 
@@ -64,6 +67,7 @@ export class EventDirector {
     if ((this.cooldowns.get(e.id) ?? 0) > w.t) return false;
     if (e.once && this.fired.has(e.id)) return false;
     if (SEV_COST[e.sev] > budget + 0.3) return false;
+    if (e.sev >= 2 && w.watch?.data.pace === 'respiro') return false;
     if (e.sev >= 2 && w.minPlayerHp() < 35) return false;
     if (e.sev === 3 && (severeActive >= 1 || w.t - this.lastSevere < 30)) return false;
     if (e.sev >= 2 && w.t - this.lastSevere < 12) return false;

@@ -4,6 +4,8 @@
 
 **Trabajo Fin de Máster · Máster de Desarrollo con IA**
 
+**Beta 6 · [Turno vivo](docs/TURNO-VIVO.md)**. Prueba la semilla `ECO13` en Historia. Elige un módulo al fichar, sigue la señal de la caja negra y descubre qué tripulantes recuerdan que les salvaste. El radar se activa tocando el reloj o con G. Las decisiones locales funcionan sin conectar una API.
+
 MOP-13 es un simulador de conserje espacial con humor, dos cámaras 3D, y multijugador cooperativo online. Eres el
 conserje del turno de noche de la nave **USC Desastre**: friegas, recoges, desatascas, capturas fauna alienígena y
 sobrevives a incendios, brechas y jefes mientras la tripulación lo ensucia todo. Se juega en el navegador, sin
@@ -353,7 +355,7 @@ mop-13-turno-de-noche/
 
 ## 7. Despliegue
 
-El juego está desplegado en **Hostinger** como aplicación Node.js:
+La portada está alojada en **Hostinger**. Las salas y la presentación requieren que se ejecute el servidor Node.js. Comprueba cada ruta tras publicar.
 
 - **URL:** https://khaki-elk-914724.hostingersite.com
 - **Estado del servidor:** https://khaki-elk-914724.hostingersite.com/healthz

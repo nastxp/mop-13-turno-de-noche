@@ -121,6 +121,16 @@ export class Creature extends Actor {
     return HD * Math.max(0.75, Math.min(1.6, this.size));
   }
 
+  sidestepping(tx:number,ty:number) {
+    if (this.stunned || this.windupT>0 || this.lungeT>0 || this.w.ship.zeroG || !this.goTo(tx,ty)) return false;
+    this.eatTarget = null;
+    this.hideProp = null;
+    this.state = 'wander';
+    this.thinkT = 0.85;
+    this.setEmote('alert',0.65);
+    return true;
+  }
+
   private goTo(tx: number, ty: number): boolean {
     const s = this.tile();
     const p = this.w.nav.findPath(s.tx, s.ty, tx, ty, { maxNodes: 1800 });

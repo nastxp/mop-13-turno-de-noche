@@ -216,6 +216,7 @@ export class HostSync {
   private onAct(p: Player, d: any) {
     const w = this.w;
     switch (d.a) {
+      case 'radar': w.watch.scan(p); break;
       case 'repair': w.interactions.get(p)?.work(d.ticket, d.revision, d.index); break;
       case 'slip': if (!w.pairs.active('grip', w.t)) p.slipConsequences(); break;
       case 'place': {
@@ -611,6 +612,7 @@ export class ClientSync {
     const w = this.w;
     this.hud = h;
     w.pairs.sync(h.pairs, w.t);
+    w.watch.sync(h.watch);
     this.alerts = h.al ?? [];
     this.tasks = h.tk ?? [];
     w.setCooldowns(h.cd?.[0] ?? 0, h.cd?.[1] ?? 0);

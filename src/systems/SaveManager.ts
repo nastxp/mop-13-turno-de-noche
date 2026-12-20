@@ -1,10 +1,11 @@
+import { readArchive, archiveShift, readWatch, type Archive } from '../core/watch';
 import { PAIRS } from '../core/twinDoors';
 import { CHALLENGES } from '../data/missions';
 import { readMask, stampCount, totalStamps, type Passport } from '../core/passport';
 import type { Report } from './Evaluation';
 import { shipIds, shipStyle, cameraView, type ShipStyle } from '../data/fleet';
 import { UPGRADES, SPECIALIZATIONS, type SpecId, type UpgradeId } from '../data/upgrades';
-import { UNIFORM_COLORS, type HatStyle } from '../data/crew';
+import { ARCHETYPES, UNIFORM_COLORS, type HatStyle } from '../data/crew';
 
 export interface SaveData {
   version: 2;
@@ -15,6 +16,8 @@ export interface SaveData {
   shifts: number;
   bestInfinite: number;
   passport: Passport;
+  workbench: Partial<Record<ShipStyle, Archive>>;
+  contacts: string[];
   routes: Partial<Record<ShipStyle, { solo?: number; team?: number }>>;
   daily?: { day: string; score: number };
   upgrades: Partial<Record<UpgradeId, number>>;
@@ -36,7 +39,7 @@ const KEY = 'mop13-save-v1';
 const fresh = (): SaveData => ({
   version: 2, credits: 0, xp: 0, level: 1, night: 1, shifts: 0, bestInfinite: 0, upgrades: {}, achievements: [],
   settings: { master: 0.8, music: 0.45, sfx: 0.8, reduceFx: false, uiScale: 1, autoPause: true, touch: 'auto', ship: 'aurora', view: 'deck', viewSet: false },
-  passport: {}, routes: {}, lastSeed: '', history: [], spec: null, look: { uniform: 'amarillo', hat: 'cap' },
+  passport: {}, workbench: {}, contacts: [], routes: {}, lastSeed: '', history: [], spec: null, look: { uniform: 'amarillo', hat: 'cap' },
   secrets: { notes: [], socks: 0, prophecies: 0, conspiracy: [], eternalCleans: 0, lockers: 0 },
   memory: { roomClean: {}, foam: [], disinfect: [], helped: {} },
   bosses: [], missionsDone: [],
@@ -61,6 +64,9 @@ function normalize(d: SaveData, defaults: SaveData) {
   if (!d.daily || !/^\d{4}-\d{2}-\d{2}$/.test(d.daily.day) || !Number.isSafeInteger(d.daily.score) || d.daily.score < 0) delete d.daily;
   if (!Number.isFinite(d.bestInfinite) || d.bestInfinite < 0) d.bestInfinite = 0;
   d.passport = Object.fromEntries(shipIds.map(id => [id, readMask(d.passport?.[id])]));
+  const names = new Set(Object.values(ARCHETYPES).flatMap(c=>c.names));
+  d.contacts = Array.isArray(d.contacts) ? [...new Set(d.contacts.filter(n=>names.has(n)))].slice(-12) : [];
+  d.workbench = Object.fromEntries(shipIds.map(id=>[id,readArchive(d.workbench?.[id])]));
   const routes = d.routes;
   d.routes = {};
   for (const id of shipIds) {
@@ -158,6 +164,10 @@ class SaveManager {
     if (report.empty) return 0;
     const route = report.doors;
     const finished = report.reason === 'time' || (report.reason === 'quit' && (report.mode === 'zen' || report.mode === 'infinito'));
+    report.watch = readWatch(report.watch);
+    if(finished && report.watch && report.mode!=='diaria') {
+      d.workbench[ship] = archiveShift(readArchive(d.workbench[ship]), report.watch);
+    }
     if (finished && route?.pairs === PAIRS && validRoute(route.seconds)) {
       const kind = guest || route.team ? 'team' : 'solo';
       const times = d.routes[ship] ??= {};
