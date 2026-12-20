@@ -1,0 +1,2 @@
+deploy/dist/** -text linguist-generated=true
+deploy/slides/** -text linguist-generated=true

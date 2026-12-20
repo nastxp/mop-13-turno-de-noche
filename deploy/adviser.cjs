@@ -100,19 +100,21 @@ function requestBody(model, frame) {
     },
   };
 }
-function createAdviser(env = process.env, request = fetch) {
+function createAdviser(env = process.env, request = fetch, report = () => {}) {
   const model = env.MOP_AI_MODEL || 'gpt-6-luna';
   const secret = env.MOP_AI_PILOT || '';
   const limit = Number(env.MOP_AI_CALLS);
-  const enabled =
-    env.OPENAI_API_KEY &&
-    secret.length >= 16 &&
-    secret.length <= 96 &&
-    !secret.startsWith('sk-') &&
-    secret !== env.OPENAI_API_KEY &&
-    ['gpt-6-luna', 'gpt-6.1-terra'].includes(model) &&
-    integer(limit, 500) &&
-    limit > 0;
+  // Solo nombres de variables en el registro privado del servidor. Nunca claves ni pases.
+  const invalid = [];
+  if (!env.OPENAI_API_KEY?.trim()) invalid.push('OPENAI_API_KEY');
+  if (secret.trim().length < 16 || secret.length > 96 ||
+      secret.trim().startsWith('sk-') || secret.trim() === env.OPENAI_API_KEY?.trim()) {
+    invalid.push('MOP_AI_PILOT');
+  }
+  if (!['gpt-6-luna', 'gpt-6.1-terra'].includes(model)) invalid.push('MOP_AI_MODEL');
+  if (!integer(limit, 500) || limit < 1) invalid.push('MOP_AI_CALLS');
+  const enabled = invalid.length === 0;
+  if (!enabled) report('MOP-13 · Piloto IA desactivado. Revisa ' + invalid.join(', '));
   let left = limit,
     next = 0,
     busy = false;

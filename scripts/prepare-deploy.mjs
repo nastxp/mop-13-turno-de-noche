@@ -2,7 +2,8 @@
 //   dist/   → deploy/dist/    (el juego compilado con `npm run build`)
 //   slides/ → deploy/slides/  (la presentación del TFM, sin ficheros de trabajo)
 // Uso: npm run deploy:prepare
-import { cpSync, existsSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -27,4 +28,24 @@ for (const [from, to, filter] of [
   console.log(`✓ ${from}/ → deploy/${to}/`);
 }
 
-console.log('\nListo. Sube la carpeta deploy/ al servidor y arráncalo con `npm start`.');
+// Conserva las licencias junto a los recursos redistribuidos.
+const licenses = join(deploy, 'dist', 'licenses');
+mkdirSync(licenses, { recursive: true });
+for (const dep of ['phaser', 'three', '@fontsource/barlow', '@fontsource/chakra-petch']) {
+  const name = dep === 'phaser' ? 'LICENSE.md' : 'LICENSE';
+  cpSync(join(root, 'node_modules', dep, name), join(licenses, basename(dep) + '.txt'));
+}
+
+// El despliegue aislado no necesita ni src/ ni las dependencias de desarrollo.
+const files = {};
+function record(dir) {
+  const entries = readdirSync(join(deploy, dir), { withFileTypes: true });
+  for (const entry of entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
+    const file = dir + '/' + entry.name;
+    if (entry.isDirectory()) record(file);
+    else files[file] = createHash('sha256').update(readFileSync(join(deploy, file))).digest('hex');
+  }
+}
+record('dist');
+record('slides');
+writeFileSync(join(deploy, 'release.json'), JSON.stringify(files, null, 2) + '\n');

@@ -2,44 +2,34 @@
 
 > Volver al [README principal](../README.md).
 
-Este paquete contiene el juego **ya compilado** (`dist/`), la presentación del TFM (`slides/`) y un servidor Node.js **sin dependencias** (`server.js`).
-No hace falta `npm install` ni ningún paso de compilación en el servidor.
+## Opción A · Hostinger conectado a GitHub
 
-La beta 6 incluye `adviser.cjs` junto a `server.js`. Conserva ambos archivos. Para jugar en local y usar las salas basta con la configuración habitual. La ruta `/mp/adviser` permanece cerrada con respuesta 503 si el piloto no está configurado. No afecta al resto del servidor.
+La carpeta `deploy/` se puede publicar sola. Incluye la versión compilada de MOP-13, las salas cooperativas de hasta cuatro jugadores, el piloto opcional y la presentación. El servidor Node.js funciona sin dependencias externas.
 
-Para una prueba privada configura en el proceso Node `OPENAI_API_KEY`, un pase aleatorio independiente `MOP_AI_PILOT` de 16 a 96 caracteres y un cupo `MOP_AI_CALLS` de 1 a 500 por proceso. El cupo se restablece al reiniciar. Puedes elegir `MOP_AI_MODEL` entre `gpt-6-luna` y `gpt-6.1-terra`. Entrega solo el pase a los probadores. Nunca incluyas credenciales en el ZIP ni en variables de Vite. Hay consumo facturable si el servidor consulta la API.
+| Ajuste en hPanel | Valor |
+|---|---|
+| Preajuste y ejecución | Express · Node.js 22.x |
+| Rama y directorio raíz | `main` · `deploy` |
+| Gestor de paquetes | npm |
+| Comando de compilación | `npm run build` |
+| Archivo de entrada | `server.js` |
 
-Si funciona la portada pero fallan `/healthz` y `/mp/ice`, revisa el tipo de aplicación, el directorio, el arranque y el registro de Node. En el repositorio usa `npm run deploy:prepare` y `npm start`. En el ZIP ya compilado arranca `server.js` desde la raíz sin reconstruir el juego. Valida una sala desde dos dispositivos antes de anunciar el cooperativo.
+El comando en esta carpeta comprueba la sintaxis de `server.js` y ejecuta `verify.cjs`. Si falta un archivo o difiere de `release.json`, la compilación falla. Hostinger proporciona `PORT`. También se puede arrancar con `npm start`.
 
-El mismo servidor hace de **repetidor del multijugador cooperativo** (hasta 4 conserjes por sala, con un código de 5 letras).
+Para generar otra versión ejecuta `npm ci` y `npm run deploy:prepare` en la **raíz del repositorio**. Publica los cambios de `deploy/dist/`, `deploy/slides/` y `deploy/release.json` junto con los fuentes. Para subir un ZIP incluye el contenido completo de `deploy/` sin credenciales ni dependencias locales. Selecciona la carpeta que contiene `server.js` como raíz del ZIP.
 
-```
-mop13-hostinger/
-├── server.js      ← servidor estático (brotli/gzip, caché, /healthz) + salas multijugador en /mp
-├── adviser.cjs    ← decisiones opcionales. Se incluye aunque el piloto esté apagado
-├── package.json   ← "npm start" arranca el servidor · Node 18 o superior
-├── dist/          ← el juego (HTML + JS + CSS)
-├── slides/        ← la presentación del TFM (HyperFrames), servida en /slides/
-└── README.md
-```
+### Comprobación tras publicar
 
-## Opción A · Hosting web con Node.js (hPanel)
+- Abre la portada y empieza una partida. Los enlaces antiguos a `/dist/` conservan el código de sala.
+- `/healthz` responde `ok · salas 0` cuando el juego está disponible y no hay salas abiertas. Un 503 en esta ruta indica que faltan archivos de arranque o son ilegibles.
+- Comprueba que `/mp/ice` devuelve JSON y crea una sala desde dos dispositivos. Si WebSocket falla, el juego admite sondeo HTTP.
+- Abre `/slides/` para comprobar la presentación.
 
-1. En **hPanel** entra en **Sitios web → Añadir sitio web → Aplicación Node.js** (o, en un sitio existente, en el apartado de aplicaciones Node.js).
-2. Elige **subir archivos** y sube `mop13-hostinger.zip` tal cual.
-3. Configura la aplicación:
-   - **Versión de Node.js:** 18, 20 o 22.
-   - **Archivo de entrada (entry file):** `server.js`
-   - **Comando de compilación (build):** déjalo vacío. Si es obligatorio, usa `npm run build` (solo muestra un mensaje).
-   - **Comando de inicio (start):** `npm start`
-   - **Directorio raíz:** la carpeta donde quedan `server.js` y `dist/` tras descomprimir.
-4. Pulsa **Desplegar**. Hostinger asigna el puerto con la variable `PORT`; el servidor ya la usa.
-5. Abre tu dominio y comprueba que `https://tu-dominio/healthz` responde `ok · salas 0`
-   y que la presentación se abre en `https://tu-dominio/slides/`.
-6. Prueba el multijugador (ver más abajo). El juego usa **WebSocket** en `/mp`; si el alojamiento no lo deja pasar,
-   cambia solo a **sondeo HTTP** (`/mp/open`, `/mp/send`, `/mp/recv`), así que funciona igualmente, con algo más de retardo.
+### Piloto opcional de IA
 
-> Si el panel muestra los nombres de los campos en inglés: *Entry file* = `server.js`, *Start command* = `npm start`, *Build command* = vacío.
+El juego y las salas siguen funcionando si `/mp/adviser` está desactivado. En ese caso la ruta responde 503 y el proceso de Node escribe **Piloto IA desactivado** en el registro privado de inicio. El mensaje indica las variables que hay que revisar, sin mostrar valores.
+
+Para una prueba privada configura en el proceso Node `OPENAI_API_KEY`, un pase aleatorio independiente `MOP_AI_PILOT` de 16 a 96 caracteres y un cupo `MOP_AI_CALLS` de 1 a 500 por proceso. El cupo se restablece al reiniciar. Este servidor permite `MOP_AI_MODEL` con `gpt-6-luna` o `gpt-6.1-terra`. Entrega solo el pase a los probadores. Nunca incluyas credenciales en el repositorio, el ZIP o variables de Vite. Hay consumo facturable si el servidor consulta la API.
 
 ## Opción B · VPS de Hostinger (Ubuntu)
 
@@ -133,8 +123,8 @@ npm start
 
 ## Notas
 
-- El juego carga las fuentes *Press Start 2P* y *VT323* desde Google Fonts. Sin conexión usa una fuente monoespaciada.
+- El juego incluye Barlow y Chakra Petch en sus recursos locales.
 - Las partidas se guardan en el navegador del jugador (`localStorage`); el servidor no guarda nada.
-- Para actualizar el juego, sustituye la carpeta `dist/` y reinicia la aplicación desde hPanel (o `pm2 restart mop13`).
+- Actualiza la carpeta de publicación completa, verifica los archivos con `npm run build` y reinicia el proceso.
 - Reiniciar la aplicación cierra las salas abiertas: los jugadores tendrán que crear una nueva.
 - La versión publicada como página estática (artifact) no tiene servidor, así que en ella el multijugador aparece desactivado.

@@ -110,3 +110,16 @@ test('Terra, rechazo de instrucciones no válidas e indisponibilidad del proveed
     assert.equal(res.status, i === 5 ? 200 : 502);
   }
 });
+test('El aviso privado de configuración identifica campos sin mostrar valores ni consultar la API', () => {
+  const warnings = [];
+  const report = line => warnings.push(line);
+  const offline = () => assert.fail('No debe consultar al proveedor al arrancar');
+  createAdviser(env, offline, report);
+  assert.deepEqual(warnings, []);
+  createAdviser({ ...env, MOP_AI_MODEL: 'modelo-prueba-privada', MOP_AI_CALLS: '0' }, offline, report);
+  createAdviser({ ...env, OPENAI_API_KEY: '  ', MOP_AI_PILOT: '   ' }, offline, report);
+  assert.deepEqual(warnings, [
+    'MOP-13 · Piloto IA desactivado. Revisa MOP_AI_MODEL, MOP_AI_CALLS',
+    'MOP-13 · Piloto IA desactivado. Revisa OPENAI_API_KEY, MOP_AI_PILOT',
+  ]);
+});

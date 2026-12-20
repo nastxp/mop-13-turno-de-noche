@@ -276,7 +276,7 @@ Para probar el **multijugador** en desarrollo hace falta también el servidor, p
 En otra terminal:
 
 ```bash
-npm run deploy:prepare   # compila y prepara deploy/ (solo la primera vez)
+npm run deploy:prepare   # prepara deploy/ con los últimos cambios
 npm start                # servidor en http://localhost:3000
 ```
 
@@ -284,7 +284,7 @@ Otros comandos:
 
 ```bash
 npm run typecheck    # comprobación de tipos
-npm run build        # compila en dist/
+npm run build        # compila en dist/ y actualiza la publicación en deploy/
 npm run preview      # sirve dist/ en http://localhost:4173
 ```
 
@@ -341,6 +341,9 @@ mop-13-turno-de-noche/
 ├── deploy/                ← lo que se sube al servidor
 │   ├── server.js          ← servidor Node.js: estáticos, salas (/mp), /healthz, /mp/ice y /slides/
 │   ├── package.json       ← "npm start" · sin dependencias
+│   ├── dist/ y slides/    ← recursos publicados
+│   ├── verify.cjs         ← comprueba los recursos con release.json
+│   ├── adviser.cjs        ← piloto opcional del servidor
 │   └── README.md          ← guía de despliegue (Hostinger y VPS)
 ├── scripts/
 │   └── prepare-deploy.mjs ← copia dist/ y slides/ dentro de deploy/
@@ -363,28 +366,30 @@ La portada está alojada en **Hostinger**. Las salas y la presentación requiere
 
 ### Opción A · Hostinger conectado a este repositorio de GitHub
 
-Hostinger clona la rama `main`, compila y arranca el servidor Node.js. **No uses el preajuste «Vite»**: publica
-`dist/` como web estática y el servidor no se ejecuta (sin multijugador ni `/slides/`, y `/healthz` devuelve 503).
+La aplicación Node.js se puede desplegar directamente desde la carpeta `deploy/` de GitHub. Esta carpeta contiene los recursos del juego y la presentación. El servidor gestiona también las salas, el estado del servicio y el piloto opcional.
 
 | Campo | Valor |
 |---|---|
-| Preajuste del framework | Uno que ejecute un servidor Node.js (*Express.js* u *Otro*), no *Vite* |
+| Preajuste del framework | Express |
 | Rama | `main` |
 | Versión de Node | 22.x |
-| Directorio raíz | `./` |
-| Comando de compilación | `npm run deploy:prepare` |
-| Archivo de entrada | `deploy/server.js` |
-| Comando de inicio | `npm start` |
+| Tiempo de ejecución | Node.js |
+| Directorio raíz | `deploy` |
+| Gestor de paquetes | npm |
+| Comando de compilación | `npm run build` |
+| Archivo de entrada | `server.js` |
 
-`npm run deploy:prepare` compila el juego y copia `dist/` y `slides/` dentro de `deploy/`; `npm start` arranca
-`deploy/server.js`. Hostinger asigna el puerto con la variable `PORT`.
+En `deploy/`, el comando de compilación comprueba el servidor y los archivos de `release.json`. Hostinger asigna el puerto mediante `PORT`. Comprueba la portada, `/healthz`, `/mp/ice` y `/slides/` al publicar. El estado de la IA es independiente del juego.
+
+**Al cambiar el juego o la presentación**, ejecuta desde la raíz del repositorio `npm ci` y `npm run build`. Incluye los cambios de `deploy/dist/`, `deploy/slides/` y `deploy/release.json` en el mismo commit que los fuentes. La compilación raíz regenera esas carpetas. Los cambios hechos directamente en ellas se sobrescriben.
+
+Si despliegas desde la raíz completa del repositorio (`./`), usa `npm run deploy:prepare` y el archivo de entrada `deploy/server.js`. En esa modalidad se necesitan las dependencias de desarrollo.
 
 ### Opción B · Subir un zip
 
-1. `npm run deploy:prepare`: compila el juego y deja en `deploy/` todo lo necesario (`server.js`, `package.json`,
-   `dist/` y `slides/`).
-2. Comprime el contenido de la carpeta `deploy/` en un zip y súbelo a Hostinger.
-3. Configura la aplicación: archivo de entrada `server.js`, comando de inicio `npm start` y comando de build vacío.
+1. Ejecuta `npm run deploy:prepare` desde la raíz del repositorio.
+2. Comprime el contenido de `deploy/`, incluidos ambos archivos `.cjs` y `release.json`, sin credenciales ni dependencias locales.
+3. En el directorio que contiene `server.js`, utiliza `npm run build` y arranca con `npm start`.
 
 La guía paso a paso (hPanel, VPS con PM2 + Nginx, cabeceras para WebSocket y TURN para el chat de voz) está en
 [deploy/README.md](deploy/README.md).

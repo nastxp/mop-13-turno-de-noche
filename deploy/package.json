@@ -6,7 +6,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "build": "echo \"El juego ya viene compilado en ./dist\""
+    "build": "node --check server.js && node verify.cjs"
   },
   "engines": {
     "node": ">=18"

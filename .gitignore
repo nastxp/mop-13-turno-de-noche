@@ -1,11 +1,9 @@
 # dependencias
 node_modules/
 
-# compilados (se generan con npm run build)
-dist/
-dist-artifact/
-deploy/dist/
-deploy/slides/
+# Solo se ignoran las salidas locales. Hostinger recibe deploy/ de forma autónoma.
+/dist/
+/dist-artifact/
 
 # paquetes generados
 *.zip

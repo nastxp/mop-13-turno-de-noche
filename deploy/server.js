@@ -21,12 +21,10 @@ const crypto = require('crypto');
 
 const PORT = Number(process.env.PORT) || Number(process.argv[3]) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
-// Desde el repositorio Vite escribe en la raíz. El ZIP autónomo trae dist junto al servidor.
-const sourceBuild = path.resolve(__dirname, '../dist');
-const fromRepo = fs.existsSync(path.resolve(__dirname, '../src/main.ts')) &&
-  fs.existsSync(path.join(sourceBuild, 'index.html'));
-const ROOT = path.resolve(__dirname, process.argv[2] || (fromRepo ? sourceBuild : 'dist'));
-const SLIDES_ROOT = path.resolve(__dirname, 'slides');
+// Las dos formas de publicación (GitHub y ZIP) tienen los mismos directorios públicos.
+const ROOT = path.resolve(__dirname, process.argv[2] || 'dist');
+const SLIDES_ROOT = path.join(__dirname, 'slides');
+const { gameReady } = require('./verify.cjs');
 const MAX_PLAYERS = 4;
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const MAX_MSG = 4 * 1024 * 1024;
@@ -427,7 +425,7 @@ async function handlePoll(req, res) {
 
 // ───────────────────────────── servidor ─────────────────────────────
 
-const adviser = require('./adviser.cjs').createAdviser();
+const adviser = require('./adviser.cjs').createAdviser(process.env, fetch, console.warn);
 const server = http.createServer((req, res) => {
   const url = req.url || '/';
   if (url === '/mp/adviser') {
@@ -447,12 +445,20 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     return res.end(JSON.stringify({ iceServers: iceServers() }));
   }
-  if (url.split('?')[0] === '/healthz') {
-    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
-    return res.end(`ok · salas ${rooms.size}`);
+  const pathname = url.split('?')[0];
+  const query = url.slice(pathname.length);
+  if (pathname === '/healthz') {
+    const ready = gameReady(ROOT);
+    res.writeHead(ready ? 200 : 503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end(ready ? `ok · salas ${rooms.size}` : 'Faltan archivos del juego');
   }
-  if (url === '/slides') {
-    res.writeHead(301, { Location: '/slides/', ...SECURITY_HEADERS });
+  // Los recursos de Vite son relativos. Normaliza los enlaces antiguos sin perder ?sala=.
+  if (['/dist', '/dist/', '/dist/index.html'].includes(pathname)) {
+    res.writeHead(302, { Location: '/' + query, 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
+    return res.end();
+  }
+  if (pathname === '/slides') {
+    res.writeHead(301, { Location: '/slides/' + query, ...SECURITY_HEADERS });
     return res.end();
   }
   if (url.startsWith('/slides/')) {
