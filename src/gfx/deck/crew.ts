@@ -1,144 +1,108 @@
 import { cleaningReach } from '../../core/twinDoors';
 import { liftOf } from '../../core/gravity';
-import { cues, sleepingPlace, slipPose } from '../../core/posture';
-import { falling, rest, steadyHands } from './postures';
+import { cues, sleepingPlace } from '../../core/posture';
+import { crewLook, crewmate, falling, flailing, heroLook, janitor, rest } from './people';
 import { HD } from '../sprites';
 import { creatureSize, drawCreature } from './fauna';
-import { suit, glove, uniformTint } from './suit';
 import type { Pose } from './motion';
 import type { GameScene } from '../../scenes/GameScene';
-import type { Player } from '../../entities/Player';
 import { ARCHETYPES, type ProfessionId } from '../../data/crew';
 import { CHAR_FRAMES } from '../characters';
 import { RESIDUES } from '../../data/residues';
 import { saves } from '../../systems/SaveManager';
-import { Parts, rubber, steel, trim, dark, amber, cyan, red, quarter } from './parts';
+import { Mote } from './effects';
+import { Parts, trim, dark, amber, cyan, red, quarter } from './parts';
 
 const hex = (s: string) => parseInt(s.slice(1), 16);
 
-export function equipment(
-  k: Parts,
-  p: Pick<Player, 'tool' | 'toolState' | 'carrying' | 'using'>,
-  t: number,
-  pov: boolean,
-  color: number,
-  pose: Pose,
-) {
-  const mop = p.tool === 'fregona' || p.tool === 'superfregona';
-  const sw = Math.sin(pose.swing) * pose.use;
-  const sway = Math.sin(pose.stride) * pose.weight;
-  const h = (pov ? 0.866 : 0.87) + pose.lift + Math.sin(t * 2.35) * 0.005;
-  const reach = (pov ? 0.56 : 0.33) + sway * 0.016;
-  const upper = h + 0.086,
-    lower = h - 0.145;
-  const start = { x: -0.27 + sw * 0.106 + sway * 0.026, y: 1.146 + pose.lift, z: reach - 0.072 };
-  const end = { x: 0.136 + sw * 0.38 + sway * 0.022, y: 0.096, z: (pov ? 1.06 : 0.71) + Math.abs(sw) * 0.16 };
-  const gripAt = (height: number) => {
-    const f = (height - start.y) / (end.y - start.y);
-    return { x: start.x + (end.x - start.x) * f, z: start.z + (end.z - start.z) * f };
-  };
-  // Las dos manos siguen la misma barra mientras barre y al cambiar de cámara.
-  for (const s of [-1, 1]) {
-    const y = s < 0 ? upper : lower;
-    const { x, z } = mop && !p.carrying ? gripAt(y) : { x: s * 0.18, z: reach + 0.12 };
-    const remaining = p.toolState.charge / Math.max(1, p.toolState.cap);
-    glove(k, color, s, x, y, z, pov, p.tool === 'fregona' ? 1 - remaining : remaining);
-  }
-  if (p.carrying) {
-    k.part('sphere', 'suit', p.carrying === 'bag' ? dark : 0x938981, 0, 0.79, reach + 0.14, 0.58, 0.7, 0.43);
-    k.part('box', 'stripe', 0xffffff, 0, 0.8, reach + 0.34, 0.42, 0.089, 0.03);
-  } else if (mop) {
-    const { x, z } = end;
-    if (pose.float < 0.035) k.shade(x, z, 0.81, 0.55);
-    const lo = gripAt(0.58),
-      hi = gripAt(1.057);
-    k.rod(trim, 0.043, start.x, start.y, start.z, x, 0.096, z);
-    k.rod(rubber, 0.054, hi.x, 1.057, hi.z, lo.x, 0.58, lo.z, 'suit');
-    const ferrule = gripAt(0.29);
-    k.rod(dark, 0.056, x, 0.096, z, ferrule.x, 0.29, ferrule.z, 'gasket');
-    for (let i = 0; i < 4; i++) {
-      const y = 0.42 + i * 0.028;
-      const a = gripAt(y),
-        b = gripAt(y + 0.015);
-      k.rod(i % 2 ? rubber : amber, 0.048, a.x, y, a.z, b.x, y + 0.015, b.z, 'paint');
+/** Partículas de la simulación. El mapa es plano: lo que suben o bajan en él se convierte en altura. */
+const sparks: Record<string, { kind: (typeof Mote)[keyof typeof Mote]; size: number; add: number; base: number; stretch?: number }> = {
+  fx_star: { kind: Mote.Star, size: 0.3, add: 1, base: 0.35 },
+  fx_drop: { kind: Mote.Bubble, size: 0.075, add: 0, base: 0.12 },
+  fx_spark: { kind: Mote.Streak, size: 0.035, add: 1, base: 0.55, stretch: 3.4 },
+  fx_smoke: { kind: Mote.Smoke, size: 0.62, add: 0, base: 0.55 },
+  fx_px: { kind: Mote.Chip, size: 0.05, add: 0, base: 0.4 },
+  fx_foam: { kind: Mote.Bubble, size: 0.16, add: 0, base: 0.3 },
+  fx_zap: { kind: Mote.Star, size: 0.95, add: 1, base: 0.5 },
+  fx_flash: { kind: Mote.Star, size: 0.9, add: 1, base: 0.85 },
+};
+interface Spark {
+  x: number;
+  y: number;
+  scaleX: number;
+  alpha: number;
+  tint: number;
+  life: number;
+  lifeCurrent: number;
+}
+const births = new WeakMap<object, { y: number; left: number }>();
+
+function particles(k: Parts, emitter: Phaser.GameObjects.Particles.ParticleEmitter, near: (x: number, z: number) => boolean) {
+  const style = sparks[emitter.texture.key];
+  if (!style) return;
+  // El modo 1 de Phaser es la mezcla aditiva: solo la usa la bola de fuego de las explosiones.
+  const fire = Number(emitter.blendMode) === 1 && style.kind === Mote.Smoke;
+  for (const p of (emitter as unknown as { alive: Spark[] }).alive) {
+    let born = births.get(p);
+    if (!born || p.lifeCurrent > born.left) births.set(p, (born = { y: p.y, left: p.lifeCurrent }));
+    born.left = p.lifeCurrent;
+    const x = p.x / 16,
+      z = born.y / 16;
+    if (!near(x, z)) continue;
+    const s = style.size * (p.scaleX / HD) * (style.kind === Mote.Smoke ? HD * 2.2 : 1);
+    const y = Math.max(0.03, style.base + (born.y - p.y) / 16);
+    const age = 1 - p.lifeCurrent / p.life;
+    if (fire) {
+      // Bola de fuego: blanca al nacer, naranja al crecer y humo oscuro al apagarse.
+      const tone = age < 0.22 ? 0xffe9a8 : age < 0.5 ? 0xff9a2e : age < 0.75 ? 0xd2441a : 0x3a2a26;
+      const size = 0.3 + age * 0.75;
+      k.motes.add(Mote.Smoke, x, y, z, size, size, tone, 0.8 * (1 - age * 0.8), 0.35 * (1 - age));
+      continue;
     }
-    for (let i = 0; i < 10; i++) {
-      const v = 0.75 + 0.014 * i,
-        a = gripAt(v),
-        b = gripAt(v + 0.007);
-      k.rod(steel, 0.055, a.x, v, a.z, b.x, v + 0.007, b.z);
-    }
-    k.rod(amber, 0.06, start.x, start.y, start.z, hi.x, 1.057, hi.z, 'paint');
-    k.part('sphere', 'suit', rubber, start.x, start.y, start.z, 0.064, 0.06, 0.064);
-    k.part('drum', 'alloy', steel, x, 0.115, z, 0.125, 0.14, 0.125);
-    k.part('bevel', 'paint', p.tool === 'superfregona' ? cyan : amber, x, 0.085, z, 0.384, 0.069, 0.154);
-    k.part('box', 'alloy', steel, x, 0.056, z, 0.399, 0.025, 0.166);
-    for (const s of [-1, 1]) k.part('drum', 'alloy', rubber, x + s * 0.146, 0.122, z, 0.038, 0.012, 0.038);
-    for (let i = -8; i <= 8; i++) {
-      const col = p.toolState.charge > p.toolState.cap * 0.7 ? 0x746347 : i % 3 === 0 ? 0x94a2a3 : 0xdee2dc;
-      const xx = x + i * 0.021;
-      k.rod(col, 0.036, xx, 0.069, z, xx + i * 0.008 - sw * 0.06, 0.022, z + 0.15 + 0.04 * Math.sin(i), 'suit');
-      k.rod(col, 0.033, xx, 0.069, z, xx + i * 0.005 - sw * 0.044, 0.024, z - 0.14 + 0.03 * Math.cos(i * 2), 'suit');
-    }
-  } else if (p.tool === 'trampa' || p.tool === 'robot') {
-    // Los dos dispositivos desplegables se transportan plegados entre las manos.
-    const robot = p.tool === 'robot';
-    const z = reach + 0.13;
-    k.part('drum', 'suit', rubber, 0, h - 0.063, z, 0.47, 0.084, 0.47);
-    k.part('drum', 'paint', robot ? trim : amber, 0, h, z, 0.455, 0.094, 0.455);
-    k.part('drum', 'alloy', dark, 0, h + 0.065, z, 0.362, 0.044, 0.362);
-    k.part('ring', 'light', robot ? cyan : red, 0, h + 0.091, z, 0.26, 0.26, 0.355, -quarter);
-    if (robot) k.part('sphere', 'glass', steel, 0, h + 0.08, z, 0.2, 0.15, 0.2);
-    else for (let i = -2; i <= 2; i++) k.part('box', 'alloy', trim, i * 0.036, h + 0.09, z, 0.011, 0.02, 0.156);
-  } else {
-    const col =
-      p.tool === 'crio' ? 0x71d7ff : p.tool === 'espuma' ? red : p.tool === 'aspiradora' ? 0xf29131 : 0x47d899;
-    k.part('bevel', 'paint', col, 0, h, reach + 0.13, 0.391, 0.29, 0.45);
-    k.part('bevel', 'alloy', dark, 0, h + 0.062, reach + 0.17, 0.336, 0.231, 0.321);
-    k.part('plane', 'screen', 0xffffff, 0, h + 0.184, reach + 0.14, 0.235, 0.21, 1, -quarter);
-    k.rod(steel, 0.133, 0, h, reach + 0.27, 0, h - 0.19, reach + 0.66);
-    k.rod(col, 0.173, 0, h - 0.15, reach + 0.59, 0, h - 0.19, reach + 0.67, 'paint');
-    if (p.tool === 'aspiradora') {
-      k.part('bevel', 'suit', rubber, 0, h - 0.19, reach + 0.68, 0.448, 0.113, 0.17, 0.23);
-      k.part('box', 'alloy', trim, 0, h - 0.134, reach + 0.674, 0.4, 0.016, 0.12, 0.23);
-    } else {
-      for (const side of [-1, 1]) {
-        const x = side * 0.193;
-        k.rod(col, 0.108, x, h + 0.067, reach + 0.012, x, h + 0.067, reach + 0.325, 'paint');
-        k.rod(trim, 0.111, x, h + 0.067, reach + 0.075, x, h + 0.067, reach + 0.102);
-      }
-    }
-    const charge = p.toolState.charge / Math.max(1, p.toolState.cap);
-    for (let i = 0; i < 5; i++)
-      k.part(
-        'box',
-        'light',
-        i < charge * 5 ? col : dark,
-        (i - 2) * 0.038,
-        h + 0.185,
-        reach + 0.012,
-        0.028,
-        0.008,
-        0.02,
-      );
-    if (p.using)
-      for (let j = 0; j < 20; j++) {
-        const u = (t * 2 + j / 20) % 1,
-          f = p.tool === 'aspiradora' ? 1 - u : u;
-        k.part(
-          'sphere',
-          'light',
-          col,
-          Math.sin(j * 16) * 0.26 * f,
-          0.64 * (1 - f),
-          reach + 0.67 + f,
-          0.046,
-          0.048,
-          0.046,
-        );
-      }
+    k.motes.add(
+      style.kind,
+      x,
+      y,
+      z,
+      s,
+      s * (style.stretch ?? 1),
+      p.tint & 0xffffff,
+      p.alpha * (style.kind === Mote.Smoke ? 0.75 : 1),
+      style.add,
+      style.kind === Mote.Streak || style.kind === Mote.Chip ? x * 9 + age * 5 : 0,
+    );
   }
 }
+
+function flames(k: Parts, x: number, z: number, t: number, id: number) {
+  for (let i = 0; i < 6; i++) {
+    const a = i * 2.4 + id,
+      r = i ? 0.27 : 0;
+    const h = (i ? 0.72 : 1.25) + 0.14 * Math.sin(t * 5 + i * 2 + id);
+    k.motes.add(Mote.Flame, x + Math.sin(a) * r, 0.01, z + Math.cos(a) * r * 0.8, i ? 0.62 : 0.95, h, 0xffffff, 0.86, 0.25);
+  }
+  for (let i = 0; i < 7; i++) {
+    const u = (t * 0.55 + i / 7 + id * 0.13) % 1;
+    k.motes.add(Mote.Streak, x + 0.3 * Math.sin(i * 7 + u * 4), 0.3 + u * 1.5, z + 0.2 * Math.cos(i * 5), 0.026, 0.07, 0xffb650, 1 - u, 1, Math.sin(i + u * 6));
+  }
+  for (let i = 0; i < 3; i++) {
+    const u = (t * 0.33 + i / 3 + id * 0.21) % 1;
+    k.motes.add(Mote.Smoke, x + 0.16 * Math.sin(i * 4 + u * 3), 0.95 + u * 1.15, z, 0.5 + u * 0.9, 0.55 + u, 0x23262a, 0.5 * Math.sin(Math.PI * u));
+  }
+  k.part('plane', 'glow', 0x9c3006, x, 0.024, z, 2.8, 2.8, 1, -quarter);
+  k.halo(0x5c1c04, x, 0.6, z + 0.05, 2, 2.3);
+}
+
+/** Objetos sueltos: modelo, color de sus luces y altura de apoyo. */
+const loose: Record<string, [string, number, number]> = {
+  fx_trap: ['trampa', red, 0],
+  fx_bag: ['bolsa', amber, 0],
+  fx_bodybag: ['bolsa_cuerpo', amber, 0],
+  fx_icecoat: ['bloque_hielo', 0xbdf1ff, 0.02],
+  fx_foamcoat: ['espuma_bulto', 0xffffff, 0],
+  fx_sock: ['calcetin', amber, 0],
+  fx_cup: ['taza', amber, 0.86],
+};
 
 export function buildCast(
   k: Parts,
@@ -168,45 +132,14 @@ export function buildCast(
     const residue = RESIDUES[d.type];
     const s = Math.min(1.05, 0.24 + 0.53 * Math.sqrt(d.amount));
     const col = hex(residue.colors[0]);
-    k.origin(dx, 0, dz, d.id, s);
+    k.origin(dx, 0, dz, d.id * 2.4, s);
     k.shade(0, 0, 1.42, 1.08);
-    if (w.ship.zeroG) k.origin(dx, 0.32 + 0.12 * Math.sin(t * 2 + d.id), dz, d.id, s);
-    if (!residue.solid && !w.ship.zeroG) {
-      k.part('splash', 'wet', col, 0, 0.026, 0, 0.891, 0.026, 0.713);
-      for (let j = 0; j < 7; j++) {
-        const a = d.id * 37 + j * 2.35,
-          r = 0.413 + 0.154 * Math.abs(Math.sin(j * 4));
-        const size = 0.04 + 0.094 * Math.abs(Math.sin(j * 3.8));
-        k.part(
-          'sphere',
-          'wet',
-          j % 3 === 0 ? hex(residue.colors[1]) : col,
-          Math.sin(a) * r,
-          0.026,
-          Math.cos(a) * r,
-          size,
-          0.025,
-          size * 0.73,
-        );
-      }
-    } else
-      for (let j = 0; j < 7; j++) {
-        const radius = 0.07 + j * 0.055,
-          a = d.id * 77 + j * 2.35;
-        const r = 0.64 - j * 0.079;
-        k.part(
-          residue.solid ? 'bevel' : 'sphere',
-          residue.solid ? 'paint' : 'wet',
-          j % 3 === 1 ? hex(residue.colors[1]) : col,
-          Math.sin(a) * radius,
-          0.03,
-          Math.cos(a) * radius,
-          r,
-          residue.solid ? 0.12 : 0.044,
-          r * 0.75,
-          0,
-          a,
-        );
+    if (w.ship.zeroG) k.origin(dx, 0.32 + 0.12 * Math.sin(t * 2 + d.id), dz, d.id * 2.4, s, 0.3 * Math.sin(t + d.id));
+    k.model('r_' + d.type, trim, d.electrified ? cyan : hex(residue.colors[1] ?? residue.colors[0]), 0, 0.004, 0);
+    if (d.electrified)
+      for (let i = 0; i < 3; i++) {
+        const a = Math.floor(t * 9 + i * 3) * 2.4 + i;
+        k.motes.add(Mote.Star, dx + 0.3 * s * Math.sin(a), 0.12, dz + 0.3 * s * Math.cos(a), 0.34, 0.34, 0x9fe8ff, 0.9, 1, a);
       }
     if (scanning && !d.art && (dx - w.scanX) ** 2 + (dz - w.scanZ) ** 2 <= radius ** 2) {
       const hue = d.electrified || residue.corrosive ? red : residue.solid ? amber : cyan;
@@ -218,7 +151,7 @@ export function buildCast(
         for (const side of [-1, 1]) k.part('box', 'light', red, 0, 0.24, 0, 0.54, 0.055, 0.069, 0, side * 0.8);
       }
     }
-    if (d.electrified || residue.glow) k.halo(d.electrified ? cyan : col, 0, 0.082, 0, 1.31, 1.08);
+    if (d.electrified || residue.glow) k.part('plane', 'glow', d.electrified ? cyan : col, 0, 0.13, 0, 1.6, 1.4, 1, -quarter);
   }
   k.origin();
   const secret = w.secrets.prophetToilet;
@@ -227,30 +160,34 @@ export function buildCast(
     const x = fire.tx + 0.5,
       z = fire.ty + 0.5;
     if (!near(x, z)) continue;
-    for (let j = 0; j < 7; j++) {
-      const f = (t * 1.6 + j / 7) % 1;
-      k.part(
-        'sphere',
-        'light',
-        j % 2 ? 0xff8222 : 0xffdd71,
-        x + 0.21 * Math.sin(j * 5),
-        0.12 + f * 0.7,
-        z + 0.19 * Math.cos(j * 2.3),
-        0.24 * (1 - f),
-        0.62 * (1 - f),
-        0.23 * (1 - f),
-      );
-    }
-    k.halo(0xff5200, x, 0.47, z + 0.12, 2.1, 2.4);
+    flames(k, x, z, t, fire.tx * 7 + fire.ty);
   }
-  for (const b of w.emerg.breaches)
-    if (!b.sealed) {
-      k.part('ring', 'light', red, b.x / 16, 0.66, b.y / 16 + 0.58, 0.83, 1, 0.95);
-      k.halo(red, b.x / 16, 0.75, b.y / 16 + 0.6, 1.6, 1.6);
+  for (const b of w.emerg.breaches) {
+    const bx = b.x / 16,
+      bz = b.y / 16 + 0.62;
+    if (!near(bx, bz)) continue;
+    k.origin();
+    if (b.sealed) {
+      k.model('parche', trim, cyan, bx, 0.75, bz);
+      continue;
     }
+    k.model('brecha', dark, red, bx, 0.75, bz);
+    k.halo(red, bx, 0.8, bz + 0.12, 1.6, 1.6);
+    // El aire de la sala se escapa hacia el agujero.
+    for (let i = 0; i < 18; i++) {
+      const u = (t * 1.4 + i / 18) % 1,
+        a = i * 2.4,
+        r = 1.5 * (1 - u);
+      k.motes.add(Mote.Streak, bx + Math.cos(a) * r, 0.75 + Math.sin(a) * r * 0.55, bz + 0.05 + (1 - u) * 0.9, 0.02, 0.22 * (1 - u) + 0.05, 0xcfeaff, 0.6 * Math.sin(Math.PI * u), 0.6, a + quarter);
+    }
+  }
   const puddles = new Set<number>();
   // Tanto el anfitrión como los invitados reciben los mismos identificadores de actor y fotogramas.
   for (const obj of w.children.list) {
+    if (obj.type === 'ParticleEmitter') {
+      particles(k, obj as Phaser.GameObjects.Particles.ParticleEmitter, near);
+      continue;
+    }
     const go = obj as Phaser.GameObjects.Sprite;
     if (!go.visible || !go.texture) continue;
     const key = go.texture.key,
@@ -268,65 +205,60 @@ export function buildCast(
       const cue = cues.get(go);
       const bed = sleepingPlace(go, w.map.props);
       if (bed) {
-        rest(k, bed, hex(arch.look.top), arch.look.hat, arch.id);
+        if (k.inView(x, 0.6, z, 1.5)) rest(k, go, bed, crewLook(arch.id));
         continue;
       }
       const sliding = cue?.[0] === 'slip';
       const down = !sliding && (index === 9 || Math.abs(go.angle) >= 45);
       if (!k.inView(x, 0.75 + height, z, 1.34)) continue;
-      const yaw = row === 0 ? 0 : row === 1 ? Math.PI : go.flipX ? -quarter : quarter;
-      const pose = k.animation.pose(go, x, z, sliding ? cue[2] / 1000 : yaw, 19, false, down ? quarter : 0, height);
+      const side = row === 0 ? 0 : row === 1 ? Math.PI : go.flipX ? -quarter : quarter;
+      const yaw = sliding ? cue[2] / 1000 : k.animation.heading(go, x, z, side);
+      const pose = k.animation.pose(go, x, z, yaw, 19, false, down ? quarter : 0, height);
       if (sliding) {
-        falling(k, pose, hex(arch.look.top), arch.look.hat, arch.id, cue[1] / 1000, pose.yaw);
+        falling(k, go, pose, crewLook(arch.id), cue[1] / 1000, 0.94, null);
         continue;
       }
       const h = pose.float;
       const tilt = saves.data.settings.reduceFx || down ? 0 : h * Math.sin(t * 1.12 + x + z * 0.61);
       k.shade(pose.x, pose.z, 1.13 - h * 0.51, 0.86 - h * 0.34);
-      k.origin(pose.x, h + 0.22 * Math.sin(pose.roll), pose.z, pose.yaw, 0.94, pose.roll + tilt * 0.53, -h * 0.48);
-      suit(k, pose, hex(arch.look.top), arch.look.hat, arch.id);
-      k.origin();
+      crewmate(k, go, arch.id, pose, index, tilt);
     } else if (creatureSize[key]) {
       const cue = cues.get(go);
       const animal = cue?.[0] === 'hunt';
       const size = creatureSize[key] * (animal ? Math.min(2, go.scaleX / HD) * go.alpha : 1);
       if (size < 0.01 || !k.inView(x, 0.42 + height, z, size * 1.35)) continue;
-      const yaw = animal ? cue[1] / 1000 : go.flipX ? -quarter : quarter;
+      const yaw = animal ? cue[1] / 1000 : k.animation.heading(go, x, z, go.flipX ? -quarter : quarter);
       const pose = k.animation.pose(go, x, z, yaw, 23, false, 0, height);
-      drawCreature(k, key, pose, size, animal ? cue[2] : 0, w.shipStyle);
       k.origin();
-    } else if (
-      key === 'fx_trap' ||
-      key === 'fx_bodybag' ||
-      key === 'fx_bag' ||
-      key === 'fx_icecoat' ||
-      key === 'fx_foamcoat'
-    ) {
-      k.part(
-        'bevel',
-        'paint',
-        key === 'fx_trap' ? amber : key.includes('coat') ? 0xb7e8ef : dark,
-        x,
-        0.185 + height,
-        z,
-        0.54,
-        0.35,
-        key === 'fx_bodybag' ? 1.16 : 0.56,
-      );
-    } else if (key === 'fx_sock') {
-      k.part('bevel', 'suit', 0xff6655, x, 0.07 + height, z, 0.13, 0.09, 0.37);
-      k.part('bevel', 'suit', trim, x + 0.048, 0.069 + height, z + 0.17, 0.24, 0.086, 0.14);
-      k.halo(amber, x, 0.12 + height, z, 0.54, 0.51);
+      drawCreature(k, go, key, pose, size, animal ? cue[2] : 0, w.shipStyle);
+    } else if (loose[key]) {
+      const [name, light, y] = loose[key];
+      if (!k.inView(x, 0.4 + height, z, 1.2)) continue;
+      const coat = key.endsWith('coat');
+      k.origin(x, y + height, z, coat ? 0 : x * 3 + z, 1, height * 0.4 * Math.sin(t + x));
+      k.model(name, dark, light, 0, 0, 0);
+      if (key === 'fx_sock') k.halo(amber, 0, 0.12, 0, 0.54, 0.51);
+      if (key === 'fx_trap') k.part('plane', 'glow', red, 0, 0.1, 0, 0.7, 0.7, 1, -quarter);
+      if (coat) k.motes.add(Mote.Smoke, x, 0.35 + height, z, 1.2, 0.7, 0xe2f6ff, 0.22);
+      k.origin();
     } else if (key === 'fx_wet') {
       const key = Math.round(x * 5) + Math.round(z * 5) * 512;
       if (puddles.has(key)) continue;
       puddles.add(key);
       const size = Math.sqrt(go.alpha);
       k.part('splash', 'water', 0x7197a1, x, 0.019, z, size * 0.88, 0.013, size * 0.69, 0, x + z);
-    } else if (key === 'fx_foam' || key === 'fx_mist' || key === 'fx_spark' || key === 'fx_zap' || key === 'fx_bolt') {
-      k.halo(key === 'fx_spark' ? amber : cyan, x, 0.42, z, 0.351, 0.42);
-    } else if (key === 'emote' || key === 'fx_ghost') {
-      k.part('sphere', 'light', amber, x, 1.61, z + 1, 0.092, 0.096, 0.092);
+    } else if (key === 'emote') {
+      // El bocadillo sale de la cabeza y se balancea un poco para llamar la atención.
+      const bob = 0.03 * Math.sin(t * 4 + x);
+      k.motes.add(Mote.Emote, x + 0.12, 1.83 + height + bob, z + 1.04, 0.46, 0.46, 0xffffff, 1, 0, 0.05 * Math.sin(t * 3), Number(go.frame.name));
+    } else if (key === 'fx_ghost') {
+      const y = 0.9 + Math.max(0, 1.2 - go.alpha) * 0.9;
+      for (let i = 0; i < 4; i++)
+        k.motes.add(Mote.Smoke, x + 0.05 * Math.sin(t * 3 + i), y + 0.32 - i * 0.2, z + 0.6, 0.42 - i * 0.03, 0.42, 0xd8f4ff, go.alpha * 0.7, 0.35);
+      for (const side of [-1, 1]) k.motes.add(Mote.Glow, x + side * 0.07, y + 0.36, z + 0.7, 0.1, 0.14, 0x05222e, go.alpha);
+    } else if (sparks[key] && go.alpha > 0.02) {
+      const { kind, size, add, base } = sparks[key];
+      k.motes.add(kind, x, base + height, z, size, size, go.tintTopLeft & 0xffffff, go.alpha, add);
     }
   }
   for (const p of w.players) {
@@ -334,11 +266,10 @@ export function buildCast(
     const local = p === w.player,
       fps = local && pov;
     const uniform = local ? saves.data.look.uniform : p.sprite.texture.key.split('_')[3];
-    const col = uniformTint(uniform);
     const bed = sleepingPlace(p.sprite, w.map.props);
-    const hat = local ? saves.data.look.hat : p.texKey.split('_')[4];
+    const look = heroLook(uniform, local ? saves.data.look.hat : p.texKey.split('_')[4]);
     if (bed) {
-      if (!fps) rest(k, bed, col, hat);
+      if (!fps) rest(k, p, bed, look);
       continue;
     }
     const sliding = p.isDown && !p.dead;
@@ -356,22 +287,20 @@ export function buildCast(
           p.dead ? quarter : 0,
           p.floatOff / 16,
         );
+    const mops = p.tool === 'fregona' || p.tool === 'superfregona' ? p.tool : null;
     if (sliding) {
-      if (fps) {
-        if (!saves.data.settings.reduceFx)
-          steadyHands(k, eyeX, eyeZ, heading, slipPose(p.fallPhase).eye, p.fallPhase, col);
-      } else {
-        falling(k, pose, col, hat, undefined, p.fallPhase, pose.yaw, p.tool === 'fregona' || p.tool === 'superfregona');
-      }
+      if (!fps) falling(k, p, pose, look, p.fallPhase, 1, mops);
+      else if (!saves.data.settings.reduceFx) flailing(k, p, look, eyeX, eyeZ, heading, p.fallPhase);
       continue;
     }
     if (!fps) {
       if (pov && Math.hypot(pose.x - eyeX, pose.z - eyeZ) < 0.48) continue;
       k.shade(pose.x + 0.064, pose.z + 0.04, 1.42 - pose.float * 0.57, 1.15 - pose.float * 0.47);
-      k.origin(pose.x, pose.float + 0.24 * Math.sin(pose.roll), pose.z, pose.yaw, 1, pose.roll);
-      suit(k, pose, col, hat);
-    } else k.origin(eyeX, pose.float, eyeZ, yaw);
-    if (!down) equipment(k, p, t, fps, col, pose);
+      janitor(k, p, pose, look, p, false, pose.x, pose.z, down);
+    } else if (!down) {
+      pose.yaw = yaw;
+      janitor(k, p, pose, look, p, true, eyeX, eyeZ, false);
+    }
     if (!down && w.pairs.active('grip', w.t) && !w.ship.zeroG && !fps) {
       k.origin(pose.x, 0.073, pose.z, yaw);
       for (const side of [-1, 1]) {

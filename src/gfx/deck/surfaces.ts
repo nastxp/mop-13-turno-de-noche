@@ -1,5 +1,4 @@
 import * as T from 'three';
-import { hullMaterials } from './materials';
 
 /** Texturas locales. El generador gráfico nunca consume la semilla de la partida. */
 function painted(size: number, draw: (ctx: CanvasRenderingContext2D) => void, color = true) {
@@ -12,49 +11,17 @@ function painted(size: number, draw: (ctx: CanvasRenderingContext2D) => void, co
   return t;
 }
 
-/** Paneles de mantenimiento, avisos de seguridad y pantallas de diagnóstico. */
+/** Rótulos de sala, franjas de seguridad y el número de la cubierta. */
 function markings(label: string) {
   return painted(512, (g) => {
-    if (label === 'patch' || label === 'stencil') {
-      const patch = label === 'patch';
-      if (patch) {
-        g.fillStyle = '#142027';
-        g.fillRect(0, 0, 512, 512);
-        g.strokeStyle = '#ffd375';
-        g.lineWidth = 12;
-        g.strokeRect(16, 16, 480, 480);
-        g.font = 'bold 117px "Chakra Petch",sans-serif';
-        g.fillStyle = '#ffbf4a';
-        g.textAlign = 'center';
-        g.fillText('MOP', 256, 150);
-      }
-      g.fillStyle = patch ? '#f5f7df' : '#dad7c1';
-      g.font = patch ? 'bold 325px "Chakra Petch",sans-serif' : 'bold 446px "Chakra Petch",sans-serif';
+    if (label === 'stencil') {
+      g.fillStyle = '#dad7c1';
+      g.font = 'bold 446px "Chakra Petch",sans-serif';
       g.textAlign = 'center';
-      g.fillText('13', 256, patch ? 443 : 416, 422);
-      if (!patch) {
-        g.clearRect(352, 0, 14, 512);
-        g.clearRect(0, 230, 512, 8);
-        for (let i = 0; i < 2000; i++) g.clearRect((i * i * 13.172) % 512, (i * 353.638) % 512, (i % 7) + 1, 2);
-      }
-      return;
-    }
-    if (label === 'panel-code') {
-      g.fillStyle = '#192329';
-      g.fillRect(0, 0, 512, 512);
-      g.fillStyle = '#b9ccce';
-      g.font = 'bold 68px monospace';
-      g.fillText('USC / 13', 42, 118);
-      g.fillStyle = '#dfa128';
-      g.fillRect(37, 149, 438, 21);
-      g.fillStyle = '#93a4a8';
-      for (let j = 0; j < 7; j++) g.fillRect(37, 218 + j * 32, 272 + Math.sin(j * 19) * 122, 9);
-      g.fillStyle = '#c98525';
-      g.beginPath();
-      g.moveTo(420, 366);
-      g.lineTo(369, 459);
-      g.lineTo(471, 459);
-      g.fill();
+      g.fillText('13', 256, 416, 422);
+      g.clearRect(352, 0, 14, 512);
+      g.clearRect(0, 230, 512, 8);
+      for (let i = 0; i < 2000; i++) g.clearRect((i * i * 13.172) % 512, (i * 353.638) % 512, (i % 7) + 1, 2);
       return;
     }
     if (label === 'stripe') {
@@ -69,25 +36,6 @@ function markings(label: string) {
         g.lineTo(x + 64, 0);
         g.fill();
       }
-      return;
-    }
-    if (label === 'screen') {
-      g.fillStyle = '#03233a';
-      g.fillRect(0, 0, 512, 512);
-      g.fillStyle = '#77edf8';
-      g.font = 'bold 34px monospace';
-      g.fillText('USC   /   SYS 13', 24, 55);
-      g.fillRect(24, 78, 458, 3);
-      for (let i = 0; i < 15; i++) g.fillRect(28, 114 + i * 24, 54 + Math.abs(Math.sin(i * 42)) * 120, 7);
-      g.strokeStyle = '#59fada';
-      g.lineWidth = 9;
-      for (let r = 1; r < 5; r++) {
-        g.beginPath();
-        g.arc(353, 270, 24 * r, 1.8 * r, 1.8 * r + 5.1);
-        g.stroke();
-      }
-      g.fillStyle = '#ffc24a';
-      g.fillRect(235, 428, 240, 20);
       return;
     }
     g.fillStyle = '#0a171f';
@@ -136,20 +84,10 @@ export function hangar() {
 
 export function surfaces() {
   const halo = radial();
-  const hull = hullMaterials();
   const materials: Record<string, T.Material> = {
-    ...hull.materials,
-    chitin: new T.MeshStandardMaterial({
-      map: hull.materials.shell.map,
-      bumpMap: hull.materials.shell.bumpMap,
-      bumpScale: 0.011,
-      metalness: 0.22,
-      roughness: 0.305,
-      color: new T.Color().setScalar(1.7),
-    }),
-    gasket: new T.MeshStandardMaterial({ roughness: 0.79, metalness: 0.09 }),
-    visor: new T.MeshStandardMaterial({ metalness: 0.94, roughness: 0.107, envMapIntensity: 2.12 }),
-    glass: new T.MeshStandardMaterial({ metalness: 0.88, roughness: 0.13 }),
+    // Piezas auxiliares sin modelo propio: zócalos, rótulos, remates y señales.
+    alloy: new T.MeshStandardMaterial({ metalness: 0.62, roughness: 0.46 }),
+    paint: new T.MeshStandardMaterial({ metalness: 0.2, roughness: 0.58 }),
     water: new T.MeshStandardMaterial({
       roughness: 0.083,
       metalness: 0.61,
@@ -157,7 +95,6 @@ export function surfaces() {
       opacity: 0.43,
       depthWrite: false,
     }),
-    wet: new T.MeshStandardMaterial({ metalness: 0.32, roughness: 0.18 }),
     light: new T.MeshBasicMaterial({ toneMapped: false }),
     stencil: new T.MeshStandardMaterial({
       map: markings('stencil'),
@@ -177,7 +114,6 @@ export function surfaces() {
     }),
   };
   return {
-    refresh: hull.refresh,
     material(key: string) {
       return (materials[key] ??= new T.MeshBasicMaterial({ map: markings(key), toneMapped: false }));
     },

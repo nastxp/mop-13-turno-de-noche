@@ -10,6 +10,7 @@ import { icon } from './deckIcons';
 import { nextGoal, stampCount, stamps, totalStamps } from '../core/passport';
 import { fleet, shipStyle, cameraView, shipIds } from '../data/fleet';
 import { showroom, type Exhibit } from '../gfx/deck/Showroom';
+import { library } from '../gfx/deck/models';
 import { WorldLabels } from './Labels';
 import { Minimap } from './Minimap';
 import { bindGamepad } from './GamepadControls';
@@ -1276,9 +1277,28 @@ private clearPreview?: () => void;
         field.reportValidity();
         return;
       }
-      watch.begin(pass);
-      clearPilot?.();
-      this.close(); onStart();
+      const begin = () => {
+        watch.begin(pass);
+        clearPilot?.();
+        this.close(); onStart();
+      };
+      const ship = this.scene!.shipStyle;
+      if (library.isReady(ship)) return begin();
+      // Con una conexión lenta el turno espera a los modelos: el reloj no corre mientras tanto.
+      const button = this.overlay.querySelector<HTMLButtonElement>('[data-act="go"]')!;
+      const text = button.textContent;
+      const show = () => { button.textContent = `Cargando la nave · ${Math.round(library.progress(ship) * 100)} %`; };
+      button.disabled = true;
+      show();
+      const timer = setInterval(show, 150);
+      library.ready(ship).then(
+        () => { if (button.isConnected) begin(); },
+        () => {
+          button.disabled = false;
+          button.textContent = text;
+          this.toast('No se han podido descargar los modelos de la nave. Revisa la conexión y vuelve a intentarlo.', 'alarm');
+        },
+      ).finally(() => clearInterval(timer));
     });
   }
 

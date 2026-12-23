@@ -26,7 +26,7 @@ Las pruebas de frenada cubren 20, 30, 60, 90 y 144 Hz. También se comprueban la
 
 La [foto de grupo](img/equipo.webp) reúne a varios personajes en el pasillo para comparar sus modelos. Durante la partida se distribuyen por la nave.
 
-- El archivo `hull.webp` es un atlas original generado para el juego. `materials.ts` obtiene el relieve y la rugosidad de cada material a partir de su luminancia. El tejido del mono, los paneles de servicio y la cubierta usan acabados distintos. El atlas se sirve junto al juego y ocupa 494 kB.
+- Los modelos se crean en Blender con los guiones de `art/blender/`. `compactar.mjs` los comprime con meshopt y añade una versión ligera de cada uno sobre los mismos vértices. Una nave completa descarga unos 13 MB, se guarda en la caché del navegador y no vuelve a pedirse. `grano.webp` reúne el microrrelieve de tela, metal, goma, quitina y pintura.
 - `suit.ts` construye cada traje, las piezas del casco, las botas y las manos. El indicador de la muñeca cambia con la carga de la herramienta. `fauna.ts` distingue los robots aspiradores, la familia Glorp, las babosas, los roedores y las criaturas con patas articuladas.
 - `motion.ts` en `src/core/` integra la velocidad y la distancia a partir del tiempo transcurrido. El cambio de cámara conserva la posición del conserje. Sus zancadas y los pasos de audio utilizan la misma fase. `src/gfx/deck/motion.ts` amortigua los giros y los desplazamientos que llegan por red.
 - `DeckView.ts` mide el coste de los fotogramas. Si el promedio supera 26 ms reduce la escala de dibujo hasta un mínimo del 64 %. La recupera de forma gradual por debajo de 17,5 ms. Las pruebas con GPU por software permiten comprobar el funcionamiento, pero el rendimiento real requiere mediciones en cada dispositivo.

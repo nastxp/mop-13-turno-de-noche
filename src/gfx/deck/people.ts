@@ -1,0 +1,381 @@
+import * as T from 'three';
+import { cotLayout, slipPose } from '../../core/posture';
+import { playerLook, type HatStyle, type ProfessionId } from '../../data/crew';
+import type { Player } from '../../entities/Player';
+import type { Prop } from '../../world/ShipMap';
+import { blend } from '../../core/motion';
+import type { Pose } from './motion';
+import type { Rig } from './rig';
+import { Paint, type Palette } from './models';
+import { Mote } from './effects';
+import { linen } from './ship';
+import { Parts, quarter, amber, cyan, red } from './parts';
+
+const V = (x: number, y: number, z: number) => new T.Vector3(x, y, z);
+const UP = V(0, 1, 0);
+
+export function uniformTint(uniform: string) {
+  return uniform === 'amarillo' ? 0xf2ac22 : parseInt(playerLook(uniform).top.slice(1), 16);
+}
+
+/** Ropa, accesorios y colores de una persona. */
+export interface Look {
+  body: string[];
+  pack: string[];
+  glass: string[];
+  palette: Palette;
+}
+
+const pearl = 0xe9ebe6;
+/** Color de cada sombrero del vestuario. La cresta usa el tono del uniforme. */
+const hats: Partial<Record<HatStyle, number>> = {
+  captain: 0xf4f4ee,
+  chef: 0xffffff,
+  hardhat: 0xffb21e,
+  helmet: 0x4d6e46,
+  sunhat: 0xf0dc9c,
+  medic: 0xffffff,
+  beanie: 0xc4502f,
+  alien: 0x7ad88a,
+};
+const heroes = new Map<string, Look>();
+
+export function heroLook(uniform: string, hat: string) {
+  const key = uniform + '/' + hat;
+  let look = heroes.get(key);
+  if (!look) {
+    const color = uniformTint(uniform);
+    const topping = hats[hat as HatStyle];
+    look = {
+      body: ['cuerpo', 'dorsal', 'casco_mop', topping === undefined ? 'cresta' : 'gorro_' + hat],
+      pack: ['mochila'],
+      glass: [],
+      palette: {
+        [Paint.Uniform]: color,
+        [Paint.Accent]: pearl,
+        [Paint.Skin]: 0xe9b08a,
+        [Paint.Hair]: 0x4a2f20,
+        [Paint.Hat]: topping ?? color,
+        [Paint.Light]: 0x7df0ff,
+        [Paint.Helmet]: color,
+      },
+    };
+    heroes.set(key, look);
+  }
+  return look;
+}
+
+// Uniforme, acento, casco, piel, pelo, gorro y piezas de cara y cabeza.
+type Row = [number, number, number, number, number, number, string];
+const crew: Record<ProfessionId, Row> = {
+  capitan: [0x2f4a9a, 0xffd23f, 0xeef0ea, 0xe8b48c, 0x8d8a86, 0xffffff, 'cara barba pelo_corto gorro_captain'],
+  cientifica: [0xe6ecf2, 0x4ff0ff, 0xe6ecf2, 0xc98d63, 0x3a2418, 0x3a2418, 'cara pelo_mono gafas'],
+  ingeniero: [0xe8762c, 0xffd23f, 0xf0a030, 0xd9a077, 0x4a2f1c, 0xffc32e, 'cara pelo_corto bigote gorro_hardhat'],
+  cocinero: [0xf4f4f8, 0xff4d5a, 0xf4f4f8, 0xf2c49b, 0x2e2018, 0xffffff, 'cara bigote pelo_corto gorro_chef'],
+  turista: [0xff5d9e, 0x3ac6c6, 0xff86b6, 0xf5c7a8, 0xe8c35a, 0xf5e6a8, 'cara pelo_largo gafas gorro_sunhat'],
+  inspector: [0x6e7286, 0xd8dcea, 0x8b90a6, 0xe3b495, 0x2a2a35, 0x2a2a35, 'cara pelo_tupe gafas'],
+  medica: [0xe8f4f8, 0xff4d5a, 0xf4f8f8, 0xa8714c, 0x1c1418, 0xffffff, 'cara pelo_largo gorro_medic'],
+  seguridad: [0x4a6a44, 0x5c7a52, 0x55784c, 0xd49a70, 0x2a2016, 0x3e5a3a, 'cara pelo_corto gorro_helmet'],
+  diplomatico: [0x8a4ad8, 0xffd23f, 0x9a62e0, 0x7ad88a, 0x3a9a5a, 0x7ad88a, 'cara_alien gorro_alien'],
+  paranoico: [0x8a8a7a, 0xc8a020, 0x9a9a88, 0xe8c0a0, 0x8a7a6a, 0xc8a020, 'cara pelo_corto gafas gorro_beanie'],
+  contrabandista: [0x4a3e52, 0x8a5a2e, 0x5a5064, 0xb8865c, 0x14101c, 0x3a3a4a, 'cara barba pelo_corto gorro_beanie'],
+  robot: [0x7a86ad, 0x4ff0ff, 0x7a86ad, 0x9aa4c0, 0x56618a, 0x56618a, 'cabeza_robot'],
+};
+const crewLooks = new Map<ProfessionId, Look>();
+
+export function crewLook(role: ProfessionId) {
+  let look = crewLooks.get(role);
+  if (!look) {
+    const [uniform, accent, helmet, skin, hair, hat, parts] = crew[role];
+    const bare = role === 'robot';
+    look = {
+      body: ['cuerpo', 'pantalla', ...(bare ? [] : ['casco']), ...parts.split(' ')],
+      pack: ['mochila'],
+      glass: bare ? [] : ['casco_vidrio'],
+      palette: {
+        [Paint.Uniform]: uniform,
+        [Paint.Accent]: accent,
+        [Paint.Skin]: skin,
+        [Paint.Hair]: hair,
+        [Paint.Hat]: hat,
+        [Paint.Light]: 0x7df0ff,
+        [Paint.Helmet]: helmet,
+      },
+    };
+    crewLooks.set(role, look);
+  }
+  return look;
+}
+
+function dressed(k: Parts, id: object, look: Look, x: number, y: number, z: number, pack = true) {
+  const rig = k.rigs.get(id, 'traje');
+  rig?.wear(k.finishes, look.palette, pack ? [...look.body, ...look.pack] : look.body, look.glass, k.far(x, y + 0.8, z));
+  return rig;
+}
+
+/** Transiciones suaves entre andar, trabajar y salir corriendo con los brazos en alto. */
+class Mood {
+  work = 0;
+  panic = 0;
+  update(work: boolean, panic: boolean, dt: number) {
+    const f = dt ? blend(11, dt) : 1;
+    this.work += (Number(work) - this.work) * f;
+    this.panic += (Number(panic) - this.panic) * f;
+  }
+}
+const moods = new WeakMap<Pose, Mood>();
+
+const wrap = (u: number) => u - Math.floor(u);
+
+/** Postura de pie: respiración, zancada, trabajo, pánico, ingravidez y desmayo. */
+function stand(k: Parts, rig: Rig, pose: Pose, working: boolean, scared: boolean) {
+  let mood = moods.get(pose);
+  if (!mood) moods.set(pose, (mood = new Mood()));
+  mood.update(working, scared, k.animation.dt);
+  const t = k.animation.time;
+  const free = Math.min(1, pose.float * 2.8);
+  const limp = Math.min(1, Math.abs(pose.roll) / quarter);
+  const run = pose.weight * (1 - free);
+  // Marcha atrás y de lado: la cadera se orienta al paso y el torso sigue mirando al frente.
+  const speed = Math.hypot(pose.along, pose.across);
+  let way = speed > 0.05 ? Math.atan2(pose.across, pose.along) : 0;
+  const back = Math.abs(way) > 1.75;
+  if (back) way -= Math.sign(way) * Math.PI;
+  const hips = Math.max(-1.05, Math.min(1.05, way)) * run * Math.min(1, speed * 2);
+  const phase = wrap((back ? -1 : 1) * (pose.stride / (2 * Math.PI)));
+  const idle = wrap(t / 4 + rig.seed);
+  const calm = (1 - mood.work) * (1 - mood.panic),
+    up = 1 - limp;
+  rig.layer('reposo', idle, up * (1 - free) * (1 - run), up * (1 - free) * (1 - run) * calm);
+  rig.layer('correr', phase, up * run, up * run * calm);
+  rig.layer('flotar', wrap(t / 4.6 + rig.seed), up * free, up * free * calm);
+  rig.layer('trabajar', wrap(t / 2.4 + rig.seed), 0, up * mood.work * (1 - mood.panic));
+  rig.layer('panico', wrap(t / 0.8 + rig.seed), 0, up * mood.panic);
+  rig.layer('derrota', 0, limp);
+  rig.settle();
+  if (Math.abs(hips) > 0.01) {
+    rig.twist('cadera', 0, hips, 0);
+    rig.twist('espalda', 0, -hips, 0);
+  }
+  if (up > 0.5) rig.twist('espalda', pose.along * 0.07 * run, 0, -pose.across * 0.05 * run);
+}
+
+function blink(rig: Rig, t: number, closed: boolean) {
+  const eyes = rig.bone('ojos');
+  if (eyes) eyes.scale.y *= closed || wrap(t * 0.23 + rig.seed) < 0.028 ? 0.12 : 1;
+}
+
+export function crewmate(k: Parts, id: object, role: ProfessionId, pose: Pose, frame: number, tilt: number) {
+  const h = pose.float;
+  const y = h + 0.2 * Math.sin(Math.abs(pose.roll));
+  const rig = dressed(k, id, crewLook(role), pose.x, y, pose.z);
+  if (!rig) return;
+  stand(k, rig, pose, frame === 5 || frame === 6, frame === 7 || frame >= 10);
+  blink(rig, k.animation.time, frame === 8 || frame === 9);
+  rig.place(pose.x, y, pose.z, pose.yaw, 0.94, pose.roll + tilt * 0.53, -h * 0.3);
+}
+
+/** El casco se apoya en la almohada. La mochila y las herramientas se quitan para dormir. */
+export function rest(k: Parts, id: object, bed: Prop, look: Look) {
+  const b = cotLayout(bed);
+  const rig = dressed(k, id, look, b.x, b.surface, b.z, false);
+  if (!rig) return;
+  const breath = wrap(k.animation.time / 3.7 + rig.seed);
+  rig.layer('dormir', breath, 1);
+  rig.settle();
+  blink(rig, 0, true);
+  rig.place(b.x, b.surface + 0.115, b.z + b.heel, 0, b.scale, 0, -quarter);
+  k.model('edredon', linen(bed), cyan, b.x, b.surface, b.z, 0, 1, 1.24 + 0.03 * Math.sin(breath * Math.PI * 2), 1);
+}
+
+/** Resbalón completo. La fase es la misma que calcula la simulación. */
+export function falling(k: Parts, id: object, pose: Pose, look: Look, phase: number, scale: number, mop: string | null) {
+  const f = slipPose(phase);
+  k.origin(pose.x, 0, pose.z, pose.yaw, scale);
+  k.shade(0, -0.16 * f.flat, 0.98 + f.flat * 0.51, 0.98 + 1.23 * f.flat);
+  if (mop) {
+    // La fregona se escapa de las manos y golpea el suelo antes que el conserje.
+    const lying = Math.min(1, phase / 0.29) * (1 - Math.max(0, (phase - 0.78) / 0.22));
+    const base = V(-0.5, 0.02, 0.664),
+      tip = V(-0.42 + 0.26 * (1 - lying), 0.05 + 1.08 * (1 - lying) + 0.1 * f.bounce, 0.664 - 0.47 * (1 - lying) - 1.18 * lying);
+    k.held(mop, 0xffffff, cyan, base, new T.Quaternion().setFromUnitVectors(UP, tip.sub(base).normalize()));
+    strands(k, id, mop, k.world(base.clone()), pose.yaw, 0, scale);
+  }
+  k.origin();
+  const rig = dressed(k, id, look, pose.x, 0.4, pose.z);
+  if (!rig) return;
+  rig.layer('caida', Math.min(0.9999, Math.max(0, phase)), 1);
+  rig.settle();
+  blink(rig, k.animation.time, f.impact > 0.2);
+  rig.place(pose.x, 0, pose.z, pose.yaw, scale);
+}
+
+/** Flecos con inercia: se abren contra el sentido del barrido. */
+function strands(k: Parts, id: object, tool: string, at: T.Vector3, yaw: number, drag: number, scale = 1) {
+  const rig = k.rigs.get(id, tool + '_flecos');
+  if (!rig) return;
+  rig.wear(k.finishes, {}, [tool + '_flecos'], [], k.far(at.x, at.y, at.z));
+  rig.settle();
+  rig.twist('fleco_F', 0, -drag * 0.7, 0);
+  rig.twist('fleco_B', 0, drag * 0.7, 0);
+  rig.bone('fleco_L').scale.multiplyScalar(1 - drag * 0.26);
+  rig.bone('fleco_R').scale.multiplyScalar(1 + drag * 0.26);
+  rig.place(at.x, at.y, at.z, yaw, scale);
+}
+
+type Holder = Pick<Player, 'tool' | 'toolState' | 'carrying' | 'using'>;
+const ARMS = /^(brazo|antebrazo|mano|dedos|yemas|pulgar)/;
+const pole = { R: V(-0.75, -0.62, -0.3), L: V(0.75, -0.62, -0.3) };
+const forward = V(0, 0, 1);
+const palms = {
+  // Bajo el objeto, con las palmas hacia arriba.
+  under: { R: [V(-1, 0, 0), V(0.25, 0, 1)], L: [V(1, 0, 0), V(-0.25, 0, 1)] },
+  // A los lados, con los pulgares arriba.
+  sides: { R: [UP, V(0.3, 0, 1)], L: [UP, V(-0.3, 0, 1)] },
+} as const;
+const aerosol = { crio: 0x9be4ff, espuma: 0xf4f7f4, desinfectante: 0x7dffb0, aspiradora: 0xd9c9a2 } as const;
+
+/**
+ * Conserje de pie con su herramienta. En primera persona solo se dibujan los brazos,
+ * adelantados respecto al cuerpo para que las manos queden dentro del visor.
+ */
+export function janitor(k: Parts, id: object, pose: Pose, look: Look, p: Holder, pov: boolean, x: number, z: number, down: boolean) {
+  const t = k.animation.time;
+  const y = pose.float + (pov ? 0 : 0.22 * Math.sin(Math.abs(pose.roll)));
+  const rig = k.rigs.get(id, 'traje');
+  if (!rig) return;
+  if (pov) rig.wear(k.finishes, look.palette, ['cuerpo'], [], false, ARMS);
+  else rig.wear(k.finishes, look.palette, [...look.body, ...look.pack], look.glass, k.far(x, y + 0.8, z));
+  // Dentro del casco los hombros bajan y se adelantan: quedan fuera de cuadro y las manos a la vista.
+  const lift = pov ? -0.13 : 0,
+    ahead = pov ? 0.13 : 0;
+  stand(k, rig, pose, false, false);
+  const yaw = pose.yaw;
+  k.origin(x, y, z, yaw, 1, pose.roll);
+  if (down) {
+    rig.place(x, y, z, yaw, 1, pose.roll);
+    return;
+  }
+  const use = pose.use;
+  const sw = Math.sin(pose.swing) * use;
+  const sway = Math.sin(pose.stride) * pose.weight;
+  const breathe = Math.sin(t * 1.57 + rig.seed * 6) * 0.006 + pose.lift;
+  const grab = (side: 'L' | 'R', at: T.Vector3, axis: T.Vector3, fingers: T.Vector3) =>
+    rig.grab(side, at.clone().sub(V(0, lift, ahead)), axis, fingers, pole[side]);
+  const fist = () => {
+    rig.layer('agarrar', 0.5, 0, 0, 1000);
+  };
+  const charge = p.toolState.charge / Math.max(1, p.toolState.cap);
+  const mop = p.tool === 'fregona' || p.tool === 'superfregona';
+  if (p.carrying) {
+    const body = p.carrying === 'body';
+    const at = V(0, (body ? 0.74 : pov ? 0.42 : 0.5) + breathe, 0.37 + ahead);
+    k.held(body ? 'bolsa_cuerpo' : 'bolsa', 0x59636b, amber, at, new T.Quaternion().setFromAxisAngle(UP, body ? quarter : 0));
+    rig.twist('espalda', -0.09, 0, sway * 0.05);
+    fist();
+    for (const s of ['L', 'R'] as const) {
+      const g = s === 'L' ? 1 : -1;
+      const [axis, fingers] = body ? palms.under[s] : palms.sides[s];
+      grab(s, body ? at.clone().add(V(g * 0.21, 0.02, 0.02)) : at.clone().add(V(g * 0.215, 0.33, 0)), axis, fingers);
+    }
+  } else if (mop) {
+    const head = V(0.11 + sw * 0.37 + sway * 0.02, 0.012, (pov ? 0.98 : 0.67) + Math.abs(sw) * 0.13);
+    if (pose.float < 0.035) k.shade(head.x, head.z, 0.81, 0.62);
+    const tip = V((pov ? -0.2 : -0.16) + sw * 0.1 + sway * 0.025, (pov ? 1.2 : 1.15) + breathe, (pov ? 0.46 : 0.2) + Math.abs(sw) * 0.05);
+    const axis = tip.clone().sub(head).normalize();
+    const turn = new T.Quaternion().setFromUnitVectors(UP, axis);
+    if (!pov) {
+      rig.twist('pecho', 0.05 * use, sw * 0.26 - 0.1, 0);
+      rig.twist('cabeza', 0.1 * use, -sw * 0.1 + 0.06, 0);
+    }
+    const tint = p.tool === 'superfregona' ? cyan : charge > 0.7 ? red : cyan;
+    k.held(p.tool, 0xffffff, tint, head, turn);
+    fist();
+    grab('R', head.clone().addScaledVector(axis, 1.055), axis, V(0.8, 0, 0.5));
+    grab('L', head.clone().addScaledVector(axis, 0.8), axis, V(-0.8, 0.1, 0.55));
+    strands(k, id, p.tool, k.world(head.clone()), yaw, Math.cos(pose.swing) * use);
+    if (p.using && pose.float < 0.035)
+      for (let i = 0; i < 6; i++) {
+        const u = wrap(t * 1.7 + i / 6),
+          a = i * 2.4;
+        const at = k.world(V(head.x + Math.cos(a) * (0.13 + 0.16 * u), 0.05 + 0.13 * Math.sin(Math.PI * u), head.z + Math.sin(a) * (0.13 + 0.16 * u)));
+        const s = 0.035 + 0.02 * Math.sin(i * 5);
+        k.motes.add(Mote.Bubble, at.x, at.y, at.z, s, s, 0xe6fbff, 1 - u);
+      }
+  } else if (p.tool === 'trampa' || p.tool === 'robot') {
+    const at = V(0, 0.86 + breathe, 0.36 + ahead);
+    if (p.tool === 'trampa') k.held('trampa', 0xffffff, red, at, new T.Quaternion());
+    else {
+      const bot = k.rigs.get(id, 'robots');
+      if (bot) {
+        bot.wear(k.finishes, { [Paint.Uniform]: 0x2fb6bd, [Paint.Accent]: pearl, [Paint.Light]: cyan }, ['cleanbot'], [], false);
+        bot.layer('reposo', wrap(t / 3), 1);
+        bot.settle();
+        const q = k.world(at.clone());
+        bot.place(q.x, q.y, q.z, yaw, 0.72);
+      }
+    }
+    fist();
+    for (const s of ['L', 'R'] as const) grab(s, at.clone().add(V(s === 'L' ? 0.2 : -0.2, 0.01, 0)), palms.under[s][0], palms.under[s][1]);
+  } else {
+    // Pistolas: empuñadura en la derecha, cañón en la izquierda y el pecho girado para que ambas alcancen.
+    const at = V(pov ? -0.09 : -0.075, (pov ? 0.97 : 0.9) + breathe + sway * 0.012, (pov ? 0.4 : 0.26) + use * 0.02 * Math.sin(t * 43));
+    const pitch = 0.1 - 0.16 * use;
+    const turn = new T.Quaternion().setFromAxisAngle(V(1, 0, 0), pitch);
+    const low = charge < 0.23;
+    k.held(p.tool, 0xffffff, low ? red : p.tool === 'aspiradora' ? cyan : aerosol[p.tool as keyof typeof aerosol], at, turn);
+    if (!pov) {
+      rig.twist('pecho', 0.03, -0.34, 0);
+      rig.twist('cabeza', 0.06, 0.24, 0);
+    }
+    fist();
+    const vac = p.tool === 'aspiradora';
+    const grip = (v: T.Vector3) => v.applyQuaternion(turn).add(at);
+    const right = vac ? V(0, 0.128, -0.055) : V(0, -0.105, -0.055),
+      left = V(0, p.tool === 'espuma' ? -0.03 : -0.05, p.tool === 'espuma' ? 0.17 : 0.215);
+    if (vac) grab('R', grip(right), V(0, 0.1, 1), V(0.35, -1, 0.1));
+    else grab('R', grip(right), V(0, 1, 0.28), V(0.25, 0, 1));
+    grab('L', grip(left), forward, V(-1, 0.25, 0));
+    if (p.using) {
+      const col = aerosol[p.tool as keyof typeof aerosol] ?? cyan;
+      const nozzle = V(0, vac ? -0.23 : -0.09, vac ? 0.56 : 0.47).applyQuaternion(turn).add(at);
+      for (let j = 0; j < 22; j++) {
+        const u = wrap(t * (vac ? 2.6 : 2.1) + j / 22),
+          f = vac ? 1 - u : u;
+        const a = Math.sin(j * 16.3) * 0.36 * f,
+          b = Math.cos(j * 9.1) * 0.16 * f;
+        const at = k.world(V(nozzle.x + a, Math.max(0.06, nozzle.y * (1 - f * f) + b + 0.06 * f), nozzle.z + f * 1.12));
+        const s = p.tool === 'espuma' ? (j % 3 ? 0.16 + 0.26 * f : 0.08) : vac ? 0.05 + 0.05 * f : 0.12 + 0.36 * f;
+        k.motes.add(
+          p.tool === 'espuma' ? (j % 3 ? Mote.Smoke : Mote.Bubble) : vac ? Mote.Chip : Mote.Smoke,
+          at.x,
+          at.y,
+          at.z,
+          vac ? s * 0.5 : s,
+          vac ? s * 0.5 : s,
+          col,
+          (vac ? 0.8 : 0.62) * Math.sin(Math.PI * Math.min(1, u + 0.12)),
+          p.tool === 'crio' ? 0.4 : 0,
+          j + t,
+        );
+      }
+    }
+  }
+  if (pov) {
+    const q = k.world(V(0, lift, ahead));
+    rig.place(q.x, q.y, q.z, yaw);
+  } else rig.place(x, y, z, yaw, 1, pose.roll);
+}
+
+/** Durante un resbalón los brazos entran por los lados del visor. */
+export function flailing(k: Parts, id: object, look: Look, x: number, z: number, yaw: number, phase: number) {
+  const rig = k.rigs.get(id, 'traje');
+  if (!rig) return;
+  const f = slipPose(phase);
+  rig.wear(k.finishes, look.palette, ['cuerpo'], [], false, ARMS);
+  rig.layer('caida', Math.min(0.9999, Math.max(0, phase)), 1);
+  rig.settle();
+  // La cámara no se desplaza al tumbarse. El cuerpo se corrige para que el casco siga en su sitio.
+  const back = Math.sin(f.pitch) * 0.7;
+  rig.place(x - Math.sin(yaw) * back, 0, z - Math.cos(yaw) * back, yaw);
+}

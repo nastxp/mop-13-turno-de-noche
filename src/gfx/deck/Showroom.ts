@@ -4,10 +4,10 @@ import { fleet, type ShipStyle } from '../../data/fleet';
 import { Parts, quarter } from './parts';
 import { Pose } from './motion';
 import { hangar } from './surfaces';
-import { equipment } from './crew';
-import { suit, uniformTint } from './suit';
+import { heroLook, janitor } from './people';
 import { drawCreature } from './fauna';
-import { bulkhead } from './ship';
+import { bulkhead, Face } from './ship';
+import { library, Paint } from './models';
 import { Hunt } from '../../core/posture';
 
 export interface Exhibit {
@@ -31,6 +31,13 @@ export function showroom(canvas: HTMLCanvasElement, model: Exhibit, reduced: boo
   const camera = new T.PerspectiveCamera(32, 1, 0.06, 16);
   const kit = new Parts(scene);
   const pose = new Pose(0, 0, 0);
+  const holder = {
+    tool: 'fregona' as const,
+    using: false,
+    toolState: { charge: 0, cap: 1, dur: 1, broken: false },
+    carrying: null,
+  };
+  let ship: ShipStyle | null = null;
   const env = hangar();
   scene.environment = env;
   scene.background = new T.Color(0x07121b);
@@ -131,10 +138,15 @@ export function showroom(canvas: HTMLCanvasElement, model: Exhibit, reduced: boo
     camera.updateMatrixWorld();
     kit.animation.tick(dt);
     const t = kit.animation.time;
+    if (ship !== model.ship) {
+      ship = model.ship;
+      kit.repaint({ [Paint.Edge]: hull.edge, [Paint.Stripe]: hull.stripe });
+      library.prefetch(ship);
+    }
     kit.begin(camera, []);
     for (let i = -3; i <= 3; i++) {
-      bulkhead(kit, model.ship, i, -2.16, false, Math.abs(i) === 1, true, true);
-      for (let z = -1; z <= 3; z++) kit.part('plane', 'deck', hull.deck, i, -0.102, z, 1, 1, 1, -quarter);
+      bulkhead(kit, model.ship, i, -2.16, Face.South, false, Math.abs(i) === 1, true, true);
+      for (let z = -1; z <= 3; z++) kit.model('suelo_' + model.ship, hull.deck, hull.lamp, i, -0.102, z);
     }
     kit.part('drum', 'alloy', 0x1e2d38, 0, -0.071, 0, 1.94, 0.127, 1.94);
     kit.part('drum', 'paint', 0x344555, 0, -0.019, 0, 1.79, 0.037, 1.79);
@@ -144,25 +156,14 @@ export function showroom(canvas: HTMLCanvasElement, model: Exhibit, reduced: boo
     if (creature) {
       drawCreature(
         kit,
+        pose,
         creature,
         pose,
         creature === 'invasor' ? 1 : 1.38,
         Math.sin(t * 1.9) > 0.12 ? Hunt.Threat : 0,
         model.ship,
       );
-    } else {
-      const color = uniformTint(model.uniform!);
-      kit.origin(0, 0, 0, pose.yaw);
-      suit(kit, pose, color, model.hat!);
-      equipment(
-        kit,
-        { tool: 'fregona', using: false, toolState: { charge: 0, cap: 1, dur: 1, broken: false }, carrying: null },
-        t,
-        false,
-        color,
-        pose,
-      );
-    }
+    } else janitor(kit, pose, pose, heroLook(model.uniform!, model.hat!), holder, false, 0, 0, false);
     kit.finish();
     renderer.render(scene, camera);
   }

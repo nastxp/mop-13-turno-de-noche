@@ -8,6 +8,7 @@ import { hangar } from './surfaces';
 import { Parts, quarter } from './parts';
 import { buildDeck } from './ship';
 import { buildCast } from './crew';
+import { library, Paint } from './models';
 
 const clamp = T.MathUtils.clamp;
 const floor = new T.Plane(new T.Vector3(0, 1, 0), 0);
@@ -48,6 +49,9 @@ export class DeckView {
   private dirty = true;
   private rooms = new Map<string, T.Box3>();
   pov: boolean;
+  /** Aviso para quien entra en una partida empezada antes de tener todos los modelos. */
+  private loading: HTMLElement | null = null;
+  private retry = 0;
 
   static open(world: GameScene): DeckView | null {
     if (world.view !== 'deck' && world.view !== 'pov') return null;
@@ -69,6 +73,8 @@ export class DeckView {
     private renderer: T.WebGLRenderer,
   ) {
     this.pov = world.view === 'pov';
+    this.parts.repaint({ [Paint.Edge]: this.hull.edge, [Paint.Stripe]: this.hull.stripe });
+    library.prefetch(world.shipStyle);
     for (const r of world.map.rooms) {
       this.rooms.set(
         r.id,
@@ -76,7 +82,7 @@ export class DeckView {
       );
     }
     renderer.toneMapping = T.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.02;
+    renderer.toneMappingExposure = 0.92;
     this.sun.color.setHex(this.hull.sun);
     this.fill.color.setHex(this.hull.fill);
     this.spill.color.setHex(this.hull.spill);
@@ -272,8 +278,29 @@ export class DeckView {
     }
   }
 
+  private waitForModels() {
+    const { shipStyle, started } = this.world;
+    if (library.isReady(shipStyle)) {
+      this.loading?.remove();
+      this.loading = null;
+      return;
+    }
+    if (performance.now() - this.retry > 5000) {
+      this.retry = performance.now();
+      library.prefetch(shipStyle);
+    }
+    if (!started) return;
+    if (!this.loading) {
+      this.loading = document.createElement('div');
+      this.loading.className = 'deck-loading';
+      this.renderer.domElement.after(this.loading);
+    }
+    this.loading.textContent = `Cargando la nave · ${Math.round(library.progress(shipStyle) * 100)} %`;
+  }
+
   render() {
     const w = this.world;
+    this.waitForModels();
     if (this.w !== w.scale.width || this.h !== w.scale.height) this.resize();
     if (w.ui.modal && document.pointerLockElement === w.game.canvas) this.unlock();
     if (this.parts.refresh()) this.dirty = true;
@@ -361,7 +388,7 @@ export class DeckView {
       closest = dist;
       this.bounce.position.set(f.tx + 0.5, 0.8, f.ty + 0.5);
       this.bounce.color.setHex(0xff6420);
-      this.bounce.intensity = fx ? 10 + Math.sin(t * 17) * 1.5 : 9;
+      this.bounce.intensity = fx ? 6.4 + Math.sin(t * 17) + 0.7 * Math.sin(t * 29) : 6;
     }
     this.sun.position.set(x - 4, 9, z - 2.6);
     this.sun.target.position.set(x, 0, z);
@@ -382,6 +409,7 @@ export class DeckView {
     this.lamp.intensity = power ? (this.pov ? 7.1 : 3.7) : 15;
     const span = this.pov ? 17 : Math.min(24, Math.ceil(this.distance * cam.aspect * 0.58) + 3);
     const k = this.parts;
+    k.light = !fx || this.quality < 0.8;
     k.begin(cam, this.visibleRooms(room));
     const echo = w.watch?.enabled && w.started && !w.over ? w.watch.data.signal : null;
     buildDeck(k, w.shipStyle, w.map, x, z, span, power, t, this.pov, w.pairs, echo, fx);
@@ -396,6 +424,7 @@ export class DeckView {
     this.controller.abort();
     document.body.classList.remove('first-person');
     this.renderer.domElement.remove();
+    this.loading?.remove();
     this.parts.dispose();
     this.sun.shadow.dispose();
     this.env.dispose();

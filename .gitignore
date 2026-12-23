@@ -29,3 +29,10 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+
+# Exportaciones intermedias de Blender (art/blender/compactar.mjs crea las del juego)
+/art/blender/glb/
+__pycache__/
+*.blend1
+/art/blender/grano/
+/art/blender/*.blend

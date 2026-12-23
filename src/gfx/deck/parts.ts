@@ -2,23 +2,18 @@ import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { Animation } from './motion';
 import { surfaces } from './surfaces';
+import { Finish, library, type Palette } from './models';
+import { Rigs } from './rig';
+import { Motes } from './effects';
 
 export const dark = 0x18232e,
   steel = 0x718698,
-  trim = 0xb5c4c6,
-  rubber = 0x10151c;
+  trim = 0xb5c4c6;
 export const cyan = 0x8df8ff,
   amber = 0xffaa24,
   red = 0xff3622;
 export const quarter = Math.PI / 2;
 
-// Perfiles en torno a Y, con radios variables para el tejido de presión y el torso.
-function profile(rows: number[][], sides = 16) {
-  return new T.LatheGeometry(
-    rows.map(([y, r]) => new T.Vector2(r, y)),
-    sides,
-  );
-}
 // Borde irregular y menisco bajo. Una sola malla por charco evita los cortes
 // de brillo que producen varias elipses superpuestas.
 function splash() {
@@ -34,102 +29,36 @@ function splash() {
   geo.computeVertexNormals();
   return geo;
 }
-/** Funda con caída lateral, pliegues y volumen sobre rodillas y pies. */
-function duvet() {
-  const geo = new T.PlaneGeometry(1, 1, 30, 30);
-  const a = geo.attributes.position;
-  for (let i = 0; i < a.count; i++) {
-    const x = a.getX(i),
-      z = -a.getY(i);
-    const edge = (1 - Math.pow(Math.abs(x) * 2, 6)) * (1 - Math.pow(2 * Math.max(z, 0), 12));
-    const quilt = 0.8 + 0.1 * Math.cos(z * 5) - 0.085 * Math.cos(21 * x) + 0.028 * Math.sin(38 * z + 12 * x);
-    a.setXYZ(i, x, edge * quilt, z);
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
-/** Caparazón abombado, estrías longitudinales y extremo afilado hacia delante. */
-function carapace() {
-  const shell = new T.SphereGeometry(0.5, 24, 16);
-  const a = shell.attributes.position;
-  for (let i = 0; i < a.count; i++) {
-    const x = a.getX(i),
-      y = a.getY(i),
-      z = a.getZ(i);
-    const rib = 0.955 + 0.044 * Math.cos(32 * x + 3 * z);
-    const taper = 1 - 0.65 * z;
-    a.setXYZ(i, x * taper, y * taper * rib - 0.19 * z * z, z);
-  }
-  shell.computeVertexNormals();
-  return shell;
-}
-
 const shapes = () => ({
-  carapace: carapace(),
-  duvet: duvet(),
-  spike: new T.ConeGeometry(0.5, 1, 8),
-  fang: profile(
-    [
-      [-0.5, 0],
-      [-0.5, 0.4],
-      [-0.33, 0.5],
-      [0.13, 0.31],
-      [0.5, 0.008],
-    ],
-    10,
-  ),
   splash: splash(),
-  shell: new T.SphereGeometry(0.5, 32, 20),
-  sleeve: profile([
-    [-0.5, 0],
-    [-0.5, 0.32],
-    [-0.46, 0.41],
-    [-0.39, 0.45],
-    [-0.32, 0.42],
-    [-0.27, 0.46],
-    [-0.14, 0.44],
-    [0.08, 0.48],
-    [0.18, 0.46],
-    [0.23, 0.5],
-    [0.3, 0.46],
-    [0.36, 0.49],
-    [0.46, 0.44],
-    [0.5, 0.35],
-    [0.5, 0],
-  ]),
-  jacket: profile(
-    [
-      [-0.5, 0],
-      [-0.5, 0.4],
-      [-0.41, 0.44],
-      [-0.28, 0.405],
-      [-0.19, 0.44],
-      [-0.15, 0.42],
-      [0.12, 0.48],
-      [0.28, 0.5],
-      [0.37, 0.47],
-      [0.47, 0.36],
-      [0.5, 0.29],
-      [0.5, 0],
-    ],
-    24,
-  ),
   seal: new T.TorusGeometry(0.45, 0.048, 8, 32),
-  lens: new T.SphereGeometry(0.5, 32, 16, 0.43, Math.PI - 0.86, 0.66, 1.8),
   box: new T.BoxGeometry(),
   bevel: new RoundedBoxGeometry(1, 1, 1, 1, 0.095),
-  drum: new T.CylinderGeometry(0.5, 0.5, 1, 16),
-  sphere: new T.SphereGeometry(0.5, 12, 8),
+  drum: new T.CylinderGeometry(0.5, 0.5, 1, 32),
   ring: new T.TorusGeometry(0.48, 0.02, 6, 40),
   plane: new T.PlaneGeometry(),
 });
 type Shape = keyof ReturnType<typeof shapes>;
 
-/** Un lote reutilizable por superficie y forma, también para las piezas animadas. */
+/** Un lote reutilizable por modelo o por forma auxiliar, también para las piezas animadas. */
 export class Parts {
   readonly animation = new Animation();
+  readonly finishes = new Finish();
+  readonly rigs: Rigs;
+  readonly motes: Motes;
+  /** Colores del casco actual: borde y franja. */
+  palette: Palette = {};
+  /** Cambia los colores del casco. Los lotes ya creados pasan al material nuevo. */
+  repaint(palette: Palette) {
+    this.palette = palette;
+    this.batches.forEach((b, key) => {
+      if (key.includes('|')) b.material = this.finishes.material(palette, key.includes('|v'));
+    });
+  }
+  /** Equipos modestos: siempre la versión ligera de cada modelo. */
+  light = false;
   refresh() {
-    return this.materials.refresh();
+    return this.finishes.refresh();
   }
   private geo = shapes();
   private materials = surfaces();
@@ -137,21 +66,24 @@ export class Parts {
   private transform = new T.Object3D();
   private root = new T.Object3D();
   private tint = new T.Color();
-  private dir = new T.Vector3();
   private view = new T.Frustum();
   private clip = new T.Matrix4();
   private bound = new T.Sphere();
   private eye = new T.Vector3();
   private volumes: T.Box3[] = [];
-  private up = new T.Vector3(0, 1, 0);
 
-  constructor(private scene: T.Scene) {}
+  constructor(private scene: T.Scene) {
+    this.rigs = new Rigs(scene);
+    this.motes = new Motes(scene);
+  }
 
   begin(camera: T.Camera, volumes: T.Box3[]) {
     this.volumes = volumes;
     this.eye.copy(camera.position);
     this.view.setFromProjectionMatrix(this.clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     this.batches.forEach((b) => (b.count = 0));
+    this.rigs.begin();
+    this.motes.begin();
     this.origin();
   }
 
@@ -172,6 +104,109 @@ export class Parts {
     );
   }
 
+  /** ¿Conviene la versión ligera a esta distancia? */
+  far(x: number, y: number, z: number, reach = 22) {
+    return this.light || (this.eye.x - x) ** 2 + (this.eye.y - y) ** 2 + (this.eye.z - z) ** 2 > reach;
+  }
+
+  /** Añade una copia de un modelo de Blender, con su color principal y el de sus luces. */
+  model(
+    name: string,
+    color: number,
+    light: number,
+    x: number,
+    y: number,
+    z: number,
+    ry = 0,
+    sx = 1,
+    sy = sx,
+    sz = sx,
+    rx = 0,
+    rz = 0,
+  ) {
+    const p = this.transform;
+    p.position.set(x, y, z);
+    p.rotation.set(rx, ry, rz, 'YXZ');
+    p.scale.set(sx, sy, sz);
+    this.put(name, color, light);
+  }
+
+  /** Igual que `model`, con la orientación ya resuelta: herramientas que siguen a las manos. */
+  held(name: string, color: number, light: number, at: T.Vector3, turn: T.Quaternion, scale = 1) {
+    const p = this.transform;
+    p.position.copy(at);
+    p.quaternion.copy(turn);
+    p.scale.setScalar(scale);
+    this.put(name, color, light);
+  }
+
+  /** Lleva un punto del origen actual a coordenadas de la nave. */
+  world(v: T.Vector3) {
+    return v.applyMatrix4(this.root.matrix);
+  }
+
+  private put(name: string, color: number, light: number) {
+    const solid = library.solid(name);
+    if (!solid) return;
+    const p = this.transform;
+    p.updateMatrix();
+    p.matrix.premultiply(this.root.matrix);
+    const ball = (solid.opaque ?? solid.glass)!.boundingSphere!;
+    this.bound.center.copy(ball.center).applyMatrix4(p.matrix);
+    this.bound.radius = ball.radius * Math.max(p.scale.x, p.scale.y, p.scale.z) * this.root.scale.x + 0.1;
+    // Un objeto fuera de cuadro todavía puede proyectar su sombra dentro.
+    if (!this.view.intersectsSphere(this.bound)) return;
+    if (this.volumes.length && !this.volumes.some((box) => box.distanceToPoint(this.bound.center) < 0.05)) return;
+    const c = this.bound.center;
+    const far = this.far(c.x, c.y, c.z, 9);
+    if (solid.opaque) this.copy(name, far ? (solid.opaqueFar ?? solid.opaque) : solid.opaque, false, far, color, light);
+    if (solid.glass) this.copy(name, far ? (solid.glassFar ?? solid.glass) : solid.glass, true, far, color, light);
+  }
+
+  private copy(name: string, geometry: T.BufferGeometry, glass: boolean, far: boolean, color: number, light: number) {
+    const key = name + (glass ? '|v' : '|') + (far ? '~' : '');
+    let batch = this.batches.get(key);
+    if (!batch || batch.count >= batch.instanceMatrix.count) {
+      const prev = batch;
+      const n = prev ? prev.count * 2 : 16;
+      const geo = new T.BufferGeometry();
+      for (const a in geometry.attributes) geo.setAttribute(a, geometry.attributes[a]);
+      geo.setIndex(geometry.index);
+      const second = new T.InstancedBufferAttribute(new Float32Array(n * 3), 3).setUsage(T.DynamicDrawUsage);
+      geo.setAttribute('aSecond', second);
+      batch = new T.InstancedMesh(geo, this.finishes.material(this.palette, glass), n);
+      batch.count = 0;
+      batch.frustumCulled = false;
+      batch.castShadow = !glass && !/^(suelo|canal|techo)_/.test(name);
+      batch.receiveShadow = !glass;
+      batch.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      batch.setColorAt(0, this.tint);
+      if (glass) batch.renderOrder = 2;
+      if (prev) {
+        batch.count = prev.count;
+        batch.instanceMatrix.array.set(prev.instanceMatrix.array);
+        batch.instanceColor!.array.set(prev.instanceColor!.array);
+        second.array.set(prev.geometry.getAttribute('aSecond').array);
+        this.scene.remove(prev);
+        this.release(prev);
+      }
+      this.batches.set(key, batch);
+      this.scene.add(batch);
+    }
+    const i = batch.count++;
+    batch.setMatrixAt(i, this.transform.matrix);
+    batch.setColorAt(i, this.tint.setHex(color));
+    this.tint.setHex(light).toArray(batch.geometry.getAttribute('aSecond').array, i * 3);
+  }
+
+  /** Suelta los datos por copia, no los vértices que comparten otros lotes. */
+  private release(batch: T.InstancedMesh) {
+    for (const a of ['position', 'normal', 'uv', 'color', '_surf']) batch.geometry.deleteAttribute(a);
+    batch.geometry.setIndex(null);
+    batch.geometry.dispose();
+    batch.dispose();
+  }
+
   private emit(shape: Shape, material: string, color: number) {
     const p = this.transform;
     p.updateMatrix();
@@ -180,11 +215,7 @@ export class Parts {
     this.bound.radius = Math.max(p.scale.x, p.scale.y, p.scale.z) * this.root.scale.x * 0.88 + 0.32;
     if (!this.view.intersectsSphere(this.bound)) return;
     if (this.volumes.length && !this.volumes.some((box) => box.containsPoint(this.bound.center))) return;
-    if (this.eye.distanceToSquared(this.bound.center) > 112) {
-      if (shape === 'bevel') shape = 'box';
-      if (shape === 'sleeve') shape = 'drum';
-      if (shape === 'shell' || shape === 'carapace') shape = 'sphere';
-    }
+    if (shape === 'bevel' && this.eye.distanceToSquared(this.bound.center) > 112) shape = 'box';
     const key = shape + '/' + material;
     let batch = this.batches.get(key);
     if (!batch || batch.count >= batch.instanceMatrix.count) {
@@ -193,7 +224,7 @@ export class Parts {
       batch = new T.InstancedMesh(this.geo[shape], this.materials.material(material), n);
       batch.count = 0;
       batch.frustumCulled = false;
-      batch.castShadow = shape !== 'plane' && !['light', 'glow', 'shadow', 'deck', 'water'].includes(material);
+      batch.castShadow = shape !== 'plane' && !['light', 'glow', 'shadow', 'water'].includes(material);
       batch.receiveShadow = material !== 'light';
       batch.instanceMatrix.setUsage(T.DynamicDrawUsage);
       batch.setColorAt(0, this.tint);
@@ -232,26 +263,6 @@ export class Parts {
     this.emit(shape, material, color);
   }
 
-  rod(
-    color: number,
-    r: number,
-    x: number,
-    y: number,
-    z: number,
-    a: number,
-    b: number,
-    c: number,
-    material = 'alloy',
-    shape: Shape = 'drum',
-  ) {
-    const p = this.transform;
-    this.dir.set(a - x, b - y, c - z);
-    p.position.set((x + a) / 2, (y + b) / 2, (z + c) / 2);
-    p.scale.set(r, this.dir.length(), r);
-    p.quaternion.setFromUnitVectors(this.up, this.dir.normalize());
-    this.emit(shape, material, color);
-  }
-
   shade(x: number, z: number, w: number, d: number) {
     this.part('plane', 'shadow', 0x000000, x, 0.012, z, w, d, 1, -quarter);
   }
@@ -270,12 +281,22 @@ export class Parts {
       b.instanceColor!.addUpdateRange(0, b.count * 3);
       b.instanceMatrix.needsUpdate = true;
       b.instanceColor!.needsUpdate = true;
+      const second = b.geometry.getAttribute('aSecond') as T.InstancedBufferAttribute | undefined;
+      if (!second) return;
+      second.clearUpdateRanges();
+      second.addUpdateRange(0, b.count * 3);
+      second.needsUpdate = true;
     });
+    this.rigs.finish();
+    this.motes.finish(this.animation.time);
   }
 
   dispose() {
-    this.batches.forEach((b) => b.dispose());
+    this.batches.forEach((b, key) => (key.includes('|') ? this.release(b) : b.dispose()));
     Object.values(this.geo).forEach((g) => g.dispose());
     this.materials.dispose();
+    this.rigs.dispose();
+    this.motes.dispose();
+    this.finishes.dispose();
   }
 }

@@ -12,6 +12,7 @@ import { CHALLENGES, STORY } from './data/missions';
 import { mp, NetSession, MP_AVAILABLE } from './net/Net';
 import { VoiceChat } from './net/Voice';
 import { routeGuestMessages } from './net/Sync';
+import { library } from './gfx/deck/models';
 import type { ShiftConfig } from './types';
 
 async function boot() {
@@ -202,6 +203,9 @@ async function boot() {
     const open = () => { if (ui.modal === 'menu') ui.showMultiplayer(code); else setTimeout(open, 150); };
     open();
   }
+
+  // La nave elegida se descarga mientras se lee la portada.
+  setTimeout(() => library.prefetch(saves.data.settings.ship), 400);
 
   (window as any).__mop = { game, ui, saves, scene: gameScene, mp };
 }

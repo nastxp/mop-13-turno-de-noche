@@ -42,6 +42,7 @@ const MIME = {
   '.jpeg': 'image/jpeg',
   '.gif': 'image/gif',
   '.webp': 'image/webp',
+  '.glb': 'model/gltf-binary',
   '.pdf': 'application/pdf',
   '.ico': 'image/x-icon',
   '.woff': 'font/woff',

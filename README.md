@@ -31,7 +31,7 @@ Vistas exportadas del motor con la semilla `ORBITA`, la interfaz oculta y el enc
 
 ### Fauna del turno de noche
 
-El Rasgador recoge las garras y baja el cuerpo antes de saltar. En cuanto se lanza, cambia de dirección para esquivarlo. La rata corre por ráfagas y el Glorp abre una corona de dientes al atacar.
+El Rasgador recoge las garras y baja el cuerpo antes de saltar. En cuanto se lanza, cambia de dirección para esquivarlo. La rata corre por ráfagas y el Glorp abre una boca llena de dientes al atacar.
 
 | Cubierta 3D | Desde el casco |
 |---|---|
@@ -71,7 +71,7 @@ créditos y experiencia para mejorar al conserje.
 El tono es de comedia absurda («Si algo arde, puede ayudar. Si algo se mueve y es verde, no lo moje»), pero el
 juego tiene sistemas reales: una simulación de necesidades para cada tripulante, emergencias encadenadas,
 herramientas con carga y desgaste, progresión persistente y un multijugador cooperativo online con voz.
-Los modelos de la nave, los personajes y sus animaciones se generan por código. Las dos cámaras 3D usan un atlas local de texturas de metal y tejido en `src/gfx/deck/hull.webp`. La portada usa una ilustración independiente en WebP.
+La nave, los muebles, el conserje, la tripulación, los enemigos y los 27 residuos son modelos creados en **Blender**, con esqueleto y animaciones propias. Los archivos `.glb` que carga el juego están en `src/gfx/deck/models/` y los guiones que los generan, en `art/blender/`. El fuego, el humo, las chispas y los bocadillos se dibujan con sombreadores. La portada usa una ilustración independiente en WebP.
 
 ### Elige tu nave
 
@@ -197,7 +197,7 @@ En móvil puedes activar los controles táctiles desde *Opciones*. En POV, la pa
 | Lenguaje | **TypeScript 5.8** | Modo `strict` |
 | Motor del juego | **Phaser 3.90** | Escenas, entrada, cámara y render en canvas/WebGL |
 | Build | **Vite 6** | Servidor de desarrollo y bundle de producción en `deploy/dist/` |
-| Gráficos | **Three.js r187** y Canvas | Modelado procedural, materiales e iluminación 3D en `src/gfx/deck/`. Visores interactivos de vestuario y fauna en `Showroom.ts` |
+| Gráficos | **Three.js r187** y Canvas | Modelos y animaciones de Blender en `src/gfx/deck/models/`, materiales e iluminación en `src/gfx/deck/`. Visores interactivos de vestuario y fauna en `Showroom.ts` |
 | Sonido | **Web Audio API** | Mezcla estéreo en `src/systems/AudioManager.ts`, música y efectos en `src/systems/audio/` |
 | Interfaz | HTML + CSS | Menús y HUD en `src/ui/` con fuentes locales *Chakra Petch* y *Barlow* |
 | Tiempo real | **WebSocket (RFC 6455) propio** + sondeo HTTP largo | Salas del multijugador, sin librerías |
@@ -327,7 +327,7 @@ mop-13-turno-de-noche/
 │   ├── scenes/            ← BootScene (genera las texturas) y GameScene (la partida)
 │   ├── entities/          ← conserje, tripulación y criaturas
 │   ├── systems/           ← limpieza, emergencias, combate, jefes, iluminación, guardado…
-│   ├── gfx/               ← recursos de simulación y motor 3D de Cubierta y POV en deck/
+│   ├── gfx/               ← recursos de simulación y motor 3D de Cubierta y POV en deck/ (modelos en deck/models/)
 │   ├── data/              ← salas, herramientas, residuos, tripulación, incidentes, misiones, mejoras y textos
 │   ├── net/               ← multijugador: conexión, sincronización y voz
 │   ├── ui/                ← interfaz HTML (menús, opciones, minimapa, controles táctiles) y estilos
@@ -337,6 +337,7 @@ mop-13-turno-de-noche/
 ├── docs/                  ← revisión técnica e imágenes de las cámaras
 ├── index.html             ← página del juego
 ├── server.js              ← entrada Node.js en la raíz para hPanel
+├── art/blender/           ← guiones de Blender que generan los modelos y animaciones
 ├── gfx-preview.html       ← banco de pruebas gráfico (solo desarrollo)
 ├── vite.config.ts · tsconfig.json · package.json
 ├── deploy/                ← lo que se sube al servidor

@@ -75,10 +75,27 @@ export class Animation {
     }
     return pose.update(x, z, yaw, this.dt, smooth, using, down, elevation);
   }
-  door(id: object, opening: number) {
-    const last = this.doors.get(id) ?? opening;
-    const f = this.dt ? last + (opening - last) * blend(32, this.dt) : opening;
+  /** Los sprites solo miran a cuatro lados. Al andar, el cuerpo se orienta hacia donde avanza de verdad. */
+  heading(id: object, x: number, z: number, yaw: number) {
+    const last = this.people.get(id);
+    if (!last) return yaw;
+    const dx = x - last.x,
+      dz = z - last.z;
+    if (dx * dx + dz * dz < 0.0012) return last.weight > 0.3 ? last.yaw : yaw;
+    const way = Math.atan2(dx, dz);
+    return Math.cos(way - yaw) > 0.2 ? way : yaw;
+  }
+  private ease(id: object, target: number, rate: number) {
+    const last = this.doors.get(id) ?? target;
+    const f = this.dt ? last + (target - last) * blend(rate, this.dt) : target;
     this.doors.set(id, f);
     return f * f * (3 - 2 * f);
+  }
+  door(id: object, opening: number) {
+    return this.ease(id, opening, 32);
+  }
+  /** Un mueble baja al pasar por detrás y vuelve a subir, sin saltos. */
+  cut(id: object, low: boolean) {
+    return this.ease(id, Number(low), 14);
   }
 }
