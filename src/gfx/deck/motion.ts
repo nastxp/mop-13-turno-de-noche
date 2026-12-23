@@ -94,6 +94,23 @@ export class Animation {
   door(id: object, opening: number) {
     return this.ease(id, opening, 32);
   }
+  /** Cruce de una puerta lateral, con margen de salida para que no parpadee en el umbral. */
+  near(id: object, distance: number) {
+    const inside = distance < (this.crossed === id ? 1.15 : 0.92);
+    if (inside) this.crossed = id;
+    else if (this.crossed === id) this.crossed = null;
+    return inside;
+  }
+  private crossed: object | null = null;
+  private tiles = new WeakMap<object, Map<number, object>>();
+  /** Un mamparo se hunde y vuelve a subir con suavidad. */
+  sink(map: object, tile: number, low: boolean) {
+    let ids = this.tiles.get(map);
+    if (!ids) this.tiles.set(map, (ids = new Map()));
+    let id = ids.get(tile);
+    if (!id) ids.set(tile, (id = {}));
+    return this.ease(id, Number(low), 17);
+  }
   /** Un mueble baja al pasar por detrás y vuelve a subir, sin saltos. */
   cut(id: object, low: boolean) {
     return this.ease(id, Number(low), 14);

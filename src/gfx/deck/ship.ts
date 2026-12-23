@@ -1,7 +1,7 @@
 import { fleet, type ShipStyle } from '../../data/fleet';
 import { prize, twin, type TwinDoors } from '../../core/twinDoors';
 import { isCot } from '../../core/posture';
-import type { ShipMap, Prop, Fixture } from '../../world/ShipMap';
+import type { ShipMap, Prop, Fixture, Door } from '../../world/ShipMap';
 import { Tile } from '../../world/ShipMap';
 import type { RoomId } from '../../types';
 import { Parts, quarter, dark, steel, trim, amber, cyan, red } from './parts';
@@ -16,6 +16,14 @@ const faces = [
   { bit: Face.North, x: 0, z: -1, turn: Math.PI },
 ];
 
+/** Distancia al hueco de una puerta lateral: menos de 1 dentro de él. */
+function sideDoor(d: Door, px: number, pz: number) {
+  const first = d.tiles[0],
+    last = d.tiles[d.tiles.length - 1];
+  const dz = Math.max(first.ty - pz, 0, pz - last.ty - 1);
+  return Math.max(Math.abs(px - first.tx - 0.5), dz * 3);
+}
+
 /** Reparto estable de los tres modelos de panel: liso, de servicio y ventana, válvula o núcleo. */
 const variant = (n: number, plain: boolean) => (plain ? 'a' : n % 3 === 0 ? 'c' : n % 5 === 1 || n % 7 === 2 ? 'b' : 'a');
 
@@ -25,7 +33,7 @@ export function bulkhead(
   x: number,
   z: number,
   open: number,
-  front: boolean,
+  low: number,
   lamp: boolean,
   power: boolean,
   pov: boolean,
@@ -36,16 +44,19 @@ export function bulkhead(
   const led = power ? hull.lamp : red,
     glow = power ? hull.glow : 0x651504;
   const n = Math.abs(Math.floor(x) + Math.floor(z) * 3);
-  const h = front ? 0.076 : pov ? 2.44 : 1.67;
+  // Al seccionarse, el mamparo se hunde entero en el suelo hasta dejar solo el zócalo.
+  const full = pov ? 2.44 : 1.67;
+  const sunk = low * (full - 0.076);
+  const h = full - sunk;
   k.part('box', 'alloy', dark, x, h / 2, z, 0.998, h, 0.968);
   if (!pov) k.model(`tapa_${ship}_${n % 4 === 1 ? 'b' : 'a'}`, hull.wall, led, x, h, z);
-  if (front) return;
+  if (low > 0.98) return;
   for (const f of faces) {
     if (!(open & f.bit) || (!pov && f.bit === Face.North)) continue;
-    k.model(`muro${pov ? 'alto' : ''}_${ship}_${variant(n + f.x, plain)}`, hull.wall, led, x, 0, z, f.turn);
+    k.model(`muro${pov ? 'alto' : ''}_${ship}_${variant(n + f.x, plain)}`, hull.wall, led, x, -sunk, z, f.turn);
     k.part('plane', 'glow', glow, x + f.x * 0.76, 0.019, z + f.z * 0.76, 1.3, 1, 1, -quarter, f.turn);
-    if (!lamp || plain) continue;
-    const y = pov ? 1.94 : 1.4;
+    const y = (pov ? 1.94 : 1.4) - sunk;
+    if (!lamp || plain || y < 0.2) continue;
     k.model('aplique', hull.wall, led, x, y, z, f.turn);
     k.part('plane', 'glow', glow, x + f.x * 0.71, y, z + f.z * 0.71, 1.8, 0.76, 1, 0, f.turn);
     k.part('plane', 'glow', glow, x + f.x * 1.13, 0.016, z + f.z * 1.13, 2.02, 2.4, 1, -quarter, f.turn);
@@ -78,12 +89,25 @@ export function buildDeck(
   const led = power ? hull.lamp : red;
   const near = (x: number, z: number) => Math.abs(x - px) < span && Math.abs(z - pz) < (pov ? span : 11);
   const fitted = new Set(map.fixtures.map((f) => map.idx(f.tx, f.ty)));
-  // En cubierta, los mamparos por delante del conserje se cortan a la altura del zócalo.
-  const sliced = (x: number, z: number) =>
-    !pov && z + 0.5 > pz && (map.isFloorish(x, z - 1) || Math.abs(px - x - 0.5) < 1.2);
-  // Una cara también queda a la vista junto a un mamparo cortado o en la jamba de una puerta lateral.
+  // En cubierta se bajan los mamparos que quedan por delante de una sala o del pasillo.
+  // Los laterales siguen en pie: solo baja el tramo que taparía al conserje al cruzar su puerta.
+  const crossing = pov ? undefined : map.doors.find((d) => d.orient === 'v' && k.animation.near(d, sideDoor(d, px, pz)));
+  const run = new Set<number>();
+  if (crossing) {
+    const { tx, ty } = crossing.tiles[crossing.tiles.length - 1];
+    for (let z = ty + 1; map.tile(tx, z) === Tile.Wall; z++) run.add(map.idx(tx, z));
+  }
   const floor = (x: number, z: number) => map.tile(x, z) === Tile.Floor;
-  const seen = (x: number, z: number) => floor(x, z) || (map.tile(x, z) === Tile.Wall && sliced(x, z));
+  const sliced = (x: number, z: number) => !pov && ((z + 0.5 > pz && floor(x, z - 1)) || run.has(map.idx(x, z)));
+  const lows = new Map<number, number>();
+  const lowAt = (x: number, z: number) => {
+    const i = map.idx(x, z);
+    let low = lows.get(i);
+    if (low === undefined) lows.set(i, (low = pov ? 0 : k.animation.sink(map, i, sliced(x, z))));
+    return low;
+  };
+  // Una cara también queda a la vista junto a un mamparo más bajo o en la jamba de una puerta lateral.
+  const seen = (x: number, z: number) => floor(x, z) || (map.tile(x, z) === Tile.Wall && lowAt(x, z) > 0.01);
   const mask = (x: number, z: number, test: (x: number, z: number) => boolean) =>
     (test(x, z + 1) ? Face.South : 0) |
     (test(x, z - 1) ? Face.North : 0) |
@@ -97,12 +121,12 @@ export function buildDeck(
         Z = z + 0.5;
       if (!k.inView(X, 1.21, Z, 1.95)) continue;
       if (tile === Tile.Wall) {
-        const front = sliced(x, z);
+        const low = lowAt(x, z);
         const open =
           mask(x, z, seen) |
           (map.tile(x, z + 1) === Tile.Door ? Face.South : 0) |
           (map.tile(x, z - 1) === Tile.Door ? Face.North : 0);
-        bulkhead(k, ship, X, Z, open, front, x % 3 === 0, power, pov, fitted.has(map.idx(x, z)), mask(x, z, floor));
+        bulkhead(k, ship, X, Z, open, low, x % 3 === 0, power, pov, fitted.has(map.idx(x, z)), mask(x, z, floor));
         continue;
       }
       const room = map.roomAt[map.idx(x, z)] ?? 'pasillo';
@@ -145,7 +169,8 @@ export function buildDeck(
     const x = d.tiles[0].tx + (horizontal ? width : 1) * 0.5,
       z = d.tiles[0].ty + 0.5;
     if (!near(x, z)) continue;
-    const front = !pov && horizontal && z > pz;
+    // La puerta lateral que se está cruzando se baja con su mamparo para no tapar al conserje.
+    const front = !pov && (horizontal ? z > pz : d === crossing);
     const height = front ? 0.148 : pov ? 2.19 : 1.55;
     const lamp = d.locked ? red : cyan;
     k.origin(x, 0, z, horizontal ? 0 : quarter);

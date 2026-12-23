@@ -145,7 +145,7 @@ export function showroom(canvas: HTMLCanvasElement, model: Exhibit, reduced: boo
     }
     kit.begin(camera, []);
     for (let i = -3; i <= 3; i++) {
-      bulkhead(kit, model.ship, i, -2.16, Face.South, false, Math.abs(i) === 1, true, true);
+      bulkhead(kit, model.ship, i, -2.16, Face.South, 0, Math.abs(i) === 1, true, true);
       for (let z = -1; z <= 3; z++) kit.model('suelo_' + model.ship, hull.deck, hull.lamp, i, -0.102, z);
     }
     kit.part('drum', 'alloy', 0x1e2d38, 0, -0.071, 0, 1.94, 0.127, 1.94);
