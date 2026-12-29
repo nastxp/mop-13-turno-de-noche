@@ -255,6 +255,7 @@ export class Motes {
     this.mesh = new T.Mesh(this.geo, this.material);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 6;
+    this.mesh.layers.set(1);
     scene.add(this.mesh);
   }
 

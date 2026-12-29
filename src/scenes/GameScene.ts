@@ -1595,7 +1595,7 @@ export class GameScene extends Phaser.Scene {
   private onPostRender() {
     if (!this.sys.isActive() && !this.sys.isPaused()) return;
     const cam = this.cameras.main;
-    this.deck?.render();
+    this.deck?.render('frame');
     ui.labels.update(cam.worldView, cam.zoom);
   }
 

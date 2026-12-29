@@ -36,6 +36,11 @@ const shapes = () => ({
   bevel: new RoundedBoxGeometry(1, 1, 1, 1, 0.095),
   drum: new T.CylinderGeometry(0.5, 0.5, 1, 32),
   ring: new T.TorusGeometry(0.48, 0.02, 6, 40),
+  // Haz flexible entre dos anclajes a cuatro metros. Se instancia por tramo.
+  cable: new T.TubeGeometry(new T.CatmullRomCurve3([
+    new T.Vector3(-2, 0, 0), new T.Vector3(-1, -0.084, 0.04),
+    new T.Vector3(0, -0.114, -0.032), new T.Vector3(1, -0.073, 0.016), new T.Vector3(2, 0, 0),
+  ]), 24, 0.022, 8),
   plane: new T.PlaneGeometry(),
 });
 type Shape = keyof ReturnType<typeof shapes>;
@@ -55,13 +60,12 @@ export class Parts {
       if (key.includes('|')) b.material = this.finishes.material(palette, key.includes('|v'));
     });
   }
-  /** Equipos modestos: siempre la versión ligera de cada modelo. */
-  light = false;
   refresh() {
     return this.finishes.refresh();
   }
   private geo = shapes();
   private materials = surfaces();
+  readonly telemetry = this.materials.telemetry;
   private batches = new Map<string, T.InstancedMesh>();
   private transform = new T.Object3D();
   private root = new T.Object3D();
@@ -77,9 +81,11 @@ export class Parts {
     this.motes = new Motes(scene);
   }
 
-  begin(camera: T.Camera, volumes: T.Box3[]) {
+  begin(camera: T.Camera, volumes: T.Box3[], focusX = camera.position.x, focusZ = camera.position.z) {
+    // Solo la cámara principal dibuja el suelo y los efectos ópticos.
+    camera.layers.enable(1);
     this.volumes = volumes;
-    this.eye.copy(camera.position);
+    this.eye.set(focusX, 1, focusZ);
     this.view.setFromProjectionMatrix(this.clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     this.batches.forEach((b) => (b.count = 0));
     this.rigs.begin();
@@ -104,9 +110,9 @@ export class Parts {
     );
   }
 
-  /** ¿Conviene la versión ligera a esta distancia? */
-  far(x: number, y: number, z: number, reach = 22) {
-    return this.light || (this.eye.x - x) ** 2 + (this.eye.y - y) ** 2 + (this.eye.z - z) ** 2 > reach;
+  /** Distancia al foco del juego, independiente de la altura de la cámara de cubierta. */
+  far(x: number, y: number, z: number, reach = 10) {
+    return (this.eye.x - x) ** 2 + (this.eye.y - y) ** 2 + (this.eye.z - z) ** 2 > reach * reach;
   }
 
   /** Añade una copia de un modelo de Blender, con su color principal y el de sus luces. */
@@ -158,7 +164,7 @@ export class Parts {
     if (!this.view.intersectsSphere(this.bound)) return;
     if (this.volumes.length && !this.volumes.some((box) => box.distanceToPoint(this.bound.center) < 0.05)) return;
     const c = this.bound.center;
-    const far = this.far(c.x, c.y, c.z, 9);
+    const far = this.far(c.x, c.y, c.z, 5);
     if (solid.opaque) this.copy(name, far ? (solid.opaqueFar ?? solid.opaque) : solid.opaque, false, far, color, light);
     if (solid.glass) this.copy(name, far ? (solid.glassFar ?? solid.glass) : solid.glass, true, far, color, light);
   }
@@ -179,6 +185,7 @@ export class Parts {
       batch.frustumCulled = false;
       batch.castShadow = !glass && !/^(suelo|canal|techo)_/.test(name);
       batch.receiveShadow = !glass;
+      if (name.startsWith('suelo_')) batch.layers.set(1);
       batch.instanceMatrix.setUsage(T.DynamicDrawUsage);
       batch.setColorAt(0, this.tint);
       if (glass) batch.renderOrder = 2;
@@ -226,6 +233,7 @@ export class Parts {
       batch.frustumCulled = false;
       batch.castShadow = shape !== 'plane' && !['light', 'glow', 'shadow', 'water'].includes(material);
       batch.receiveShadow = material !== 'light';
+      if (['shadow', 'glow', 'water', 'stencil'].includes(material)) batch.layers.set(1);
       batch.instanceMatrix.setUsage(T.DynamicDrawUsage);
       batch.setColorAt(0, this.tint);
       if (prev) {

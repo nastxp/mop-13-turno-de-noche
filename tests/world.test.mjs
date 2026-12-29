@@ -25,10 +25,50 @@ const { approachAngle, integrateAxis, predictionTime, stepLength, stickStrength 
 const { slipPose, slideAxis, canSleep, cotLayout, sleepingPlace, cues, IMPACT } =
   await vite.ssrLoadModule('/src/core/posture.ts');
 const { Pose, Animation } = await vite.ssrLoadModule('/src/gfx/deck/motion.ts');
+const { DeckReflection } = await vite.ssrLoadModule('/src/gfx/deck/reflection.ts');
 const { coast, liftStep, liftOf, looseStep } = await vite.ssrLoadModule('/src/core/gravity.ts');
 const { makeBoard, validBoard, stepBoard, hint } = await vite.ssrLoadModule('/src/core/maintenance.ts');
 const { ShiftBonus, dailyShift } = await vite.ssrLoadModule('/src/core/shiftBonus.ts');
 const { TwinDoors, countsForDoor, countsForChain, twin, BOOST_SECONDS } = await vite.ssrLoadModule('/src/core/twinDoors.ts');
+
+test('Un solo reflejo respeta el plano de la nave, las fugas, el hielo y la gravedad', async () => {
+  const { Scene, PerspectiveCamera, UnsignedByteType } = await import('three');
+  const map = new ShipMap(new Rng(1301), { secretLocker: false });
+  const scene = new Scene(), camera = new PerspectiveCamera();
+  const mirror = new DeckReflection(scene, map, camera, { extensions: { has: () => false } });
+  const plane = mirror.surface, target = plane.getRenderTarget();
+  assert.equal(scene.children.length, 1);
+  assert.equal(target.texture.type, UnsignedByteType);
+  let tiles = 0;
+  for (let x = 0; x < map.w; x++) for (let z = 0; z < map.h; z++) if (map.isFloorish(x, z)) tiles++;
+  assert.equal(plane.geometry.index.count, tiles * 6);
+  mirror.resize(3840, 2160);
+  assert.deepEqual([target.width, target.height], [1440, 810]);
+  const pipe = map.fixtures.find(f => f.kind === 'pipe');
+  pipe.leaking = true;
+  const player = { x: pipe.tx * 16 + 8, y: (pipe.ty + 2) * 16 };
+  const w = { map, player, ship: { gravity: true }, dirt: { list: [] }, cleaning: { wet: [] }, t: 4 };
+  const water = () => {
+    mirror.update(w, w.t);
+    return plane.material.uniforms.uWater.value.filter(v => v.z > 0);
+  };
+  assert.equal(water()[0].w, 1);
+  pipe.frozenT = 6;
+  assert.equal(water().length, 0);
+  w.t = 7;
+  assert.equal(water().length, 1);
+  pipe.patched = true;
+  assert.equal(water().length, 0);
+  w.cleaning.wet = Array.from({ length: 60 }, () => ({ ...player, t: 2 }));
+  assert.deepEqual(water().map(v => v.w), [-0.5]);
+  w.cleaning.wet.length = 0;
+  w.dirt.list = [{ ...player, type: 'agua', amount: 1 }];
+  assert.equal(water()[0].w, 0);
+  w.ship.gravity = false;
+  assert.equal(water().length, 0);
+  mirror.dispose();
+  assert.equal(scene.children.length, 0);
+});
 
 test('Las noches, los desafíos y sus sucesos hacen referencia a datos existentes', () => {
   const ids = new Set(EVENTS.map((e) => e.id));

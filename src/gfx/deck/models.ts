@@ -279,7 +279,22 @@ flat varying int vLayer;
 uniform mediump sampler2DArray uGrain;
 uniform float uGlow;
 uniform vec3 uRim;
+uniform vec3 uHaze;
+uniform vec4 uShafts[3];
 vec3 grainTexel;
+// Integral exacta de densidad parabólica en un elipsoide, recortada entre el
+// ojo y la superficie visible. El alto y la caída siguen la luminaria real.
+float shaft(vec3 start, vec3 ray, float reach, vec4 source) {
+  vec3 p = (start - source.xyz) * vec3(1.47, .71, 1.03);
+  float b = dot(p, ray);
+  float h2 = 1.0 - dot(p, p) + b * b;
+  if (h2 <= 0. || source.w <= 0.) return 0.;
+  float h = sqrt(h2);
+  float a = max(b, -h);
+  float c = min(b + reach, h);
+  if (a >= c) return 0.;
+  return source.w * (c - a) * (h2 - (c*c + c*a + a*a) / 3.);
+}
 mat3 grainFrame(vec3 eye, vec3 n, vec2 st) {
   vec3 q0 = dFdx(eye), q1 = dFdy(eye);
   vec2 st0 = dFdx(st), st1 = dFdy(st);
@@ -297,6 +312,8 @@ export class Finish {
   private cache = new Map<string, T.MeshStandardMaterial>();
   private seen = -1;
   readonly rim = new T.Color(0x000000);
+  readonly haze = new T.Color(0);
+  readonly shafts = Array.from({ length: 3 }, () => new T.Vector4(0, 0, 0, 0));
 
   constructor() {
     this.grain = new T.DataArrayTexture(new Uint8Array(4 * LAYERS).fill(128), 1, 1, LAYERS);
@@ -313,7 +330,7 @@ export class Finish {
       this.grain.minFilter = T.LinearMipmapLinearFilter;
       this.grain.magFilter = T.LinearFilter;
       this.grain.generateMipmaps = true;
-      this.grain.anisotropy = 4;
+      this.grain.anisotropy = 8;
       this.grain.needsUpdate = true;
     }
     this.seen = version;
@@ -339,6 +356,8 @@ export class Finish {
       shader.uniforms.uGrain = { value: this.grain };
       shader.uniforms.uGlow = { value: 2.6 };
       shader.uniforms.uRim = { value: this.rim };
+      shader.uniforms.uHaze = { value: this.haze };
+      shader.uniforms.uShafts = { value: this.shafts };
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\n' + vertexHead)
         .replace('#include <color_vertex>', '#include <color_vertex>\n' + vertexBody);
@@ -347,7 +366,10 @@ export class Finish {
         .replace(
           '#include <color_fragment>',
           `grainTexel = vLayer == 0 ? vec3(0.5, 0.5, 1.0) : texture(uGrain, vec3(vGrainUv, float(vLayer))).rgb;
-          diffuseColor.rgb = vTone.rgb * mix(1.0, grainTexel.b * 1.16, 0.85);`,
+          diffuseColor.rgb = vTone.rgb * mix(1.0, grainTexel.b * 1.16, 0.85);
+          // La lámina de la visera conserva reflejos de color aun en las zonas oscuras.
+          if (vLayer == 0 && vSurf.x < .12 && vSurf.y > .82)
+            diffuseColor.rgb = max(diffuseColor.rgb, vec3(.022, .059, .095));`,
         )
         .replace(
           '#include <roughnessmap_fragment>',
@@ -373,6 +395,21 @@ export class Finish {
           diffuseColor.a = clamp(0.07 + 0.42 * edge + dot(totalSpecular, vec3(0.32)), 0.0, 0.92);
           #include <opaque_fragment>`,
         );
+      else f = f.replace(
+        '#include <opaque_fragment>',
+        `if (uShafts[0].w + uShafts[1].w + uShafts[2].w > 0. && cameraPosition.y > 0.) {
+          vec3 delta = -vViewPosition * mat3(viewMatrix);
+          vec3 path = delta * vec3(1.47, .71, 1.03);
+          float extent = max(length(path), .001);
+          vec3 ray = path / extent;
+          float cloud = 0.;
+          for (int i = 0; i < 3; i++) cloud += shaft(cameraPosition, ray, extent, uShafts[i]);
+          float distanceToEye = length(delta);
+          cloud *= (distanceToEye / extent) * smoothstep(.5, 1.8, distanceToEye);
+          outgoingLight = mix(outgoingLight, uHaze, 1. - exp(-cloud));
+        }
+        #include <opaque_fragment>`,
+      );
       shader.fragmentShader = f;
     };
     m.customProgramCacheKey = () => (glass ? 'mop-vidrio' : 'mop');

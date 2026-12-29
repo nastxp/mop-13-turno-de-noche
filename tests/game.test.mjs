@@ -362,10 +362,29 @@ test('WebGL 2 cambia de cámara en la misma nave y libera el lienzo al salir', {
     });
   const initial = await state();
   assert.equal(await p.evaluate(() => __mop.scene().view), 'deck');
+  // El ajuste de accesibilidad debe conservar los materiales, las sombras y la resolución.
+  const graphics = () => p.evaluate(() => {
+    const d = __mop.scene().deck;
+    const r = d.renderer, gl = r.getContext();
+    const cloth = d.scene.getObjectByName('Lona de cubierta');
+    const mirror = d.scene.getObjectByName('Reflejo de cubierta');
+    return {
+      error: gl.getError(),
+      linked: r.info.programs.every(p => p.diagnostics?.runnable !== false),
+      shadows: d.sun.castShadow && d.sun.shadow.mapSize.x === 2048,
+      fine: !d.parts.far(12.5, .8, 13.625),
+      resolution: r.getPixelRatio() === devicePixelRatio,
+      cloth: !!cloth?.material.map && cloth.geometry.attributes.position.array.every(Number.isFinite),
+      reflection: !!mirror?.isReflector && mirror.getRenderTarget().width > 1,
+    };
+  });
+  const expectedGraphics = { error: 0, linked: true, shadows: true, fine: true, resolution: true, cloth: true, reflection: true };
+  assert.deepEqual(await graphics(), expectedGraphics);
   await p.keyboard.press('g');
   assert.ok(await p.evaluate(() => __mop.scene().scanLeft > 0));
   await p.keyboard.press('c');
   await p.waitForFunction(() => __mop.scene().deck.pov);
+  assert.deepEqual(await graphics(), expectedGraphics);
   assert.ok(await p.evaluate(() => __mop.scene().scanLeft > 0));
   assert.deepEqual(await state(), initial);
   // Una mancha en el alcance de la fregona se debe limpiar al usarla desde el casco.

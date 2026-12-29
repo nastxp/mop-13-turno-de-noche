@@ -8,6 +8,8 @@ import { hangar } from './surfaces';
 import { Parts, quarter } from './parts';
 import { buildDeck } from './ship';
 import { buildCast } from './crew';
+import { Atmosphere } from './atmosphere';
+import { DeckReflection } from './reflection';
 import { library, Paint } from './models';
 
 const clamp = T.MathUtils.clamp;
@@ -21,6 +23,8 @@ export class DeckView {
   }
   private camera = new T.PerspectiveCamera(43, 1, 0.032, 64);
   private parts = new Parts(this.scene);
+  private reflection: DeckReflection;
+  private atmosphere: Atmosphere;
   private ray = new T.Raycaster();
   private ndc = new T.Vector2();
   private pos = new T.Vector3();
@@ -37,9 +41,6 @@ export class DeckView {
   private follow = new T.Vector2();
   private turnH = 0;
   private turnV = 0;
-  private fpsClock = 0;
-  private frameCost = 16;
-  private quality = 1;
   private bounce = new T.PointLight(0xff7a34, 3.8, 6);
   private ceiling = new T.PointLight(0xbcdeff, 5, 6.6);
   private lightLevel = 1;
@@ -47,6 +48,8 @@ export class DeckView {
   private pitch = -0.245;
   private controller = new AbortController();
   private dirty = true;
+  private pending: WebGLSync | null = null;
+  private elapsed = 0;
   private rooms = new Map<string, T.Box3>();
   pov: boolean;
   /** Aviso para quien entra en una partida empezada antes de tener todos los modelos. */
@@ -72,6 +75,8 @@ export class DeckView {
     private world: GameScene,
     private renderer: T.WebGLRenderer,
   ) {
+    this.atmosphere = new Atmosphere(this.scene, world);
+    this.reflection = new DeckReflection(this.scene, world.map, this.camera, renderer);
     this.pov = world.view === 'pov';
     this.parts.repaint({ [Paint.Edge]: this.hull.edge, [Paint.Stripe]: this.hull.stripe });
     library.prefetch(world.shipStyle);
@@ -93,7 +98,8 @@ export class DeckView {
     this.scene.background = new T.Color(this.hull.air);
     this.scene.fog = new T.FogExp2(this.hull.air, (this.pov ? 0.114 : 0.036) * this.hull.fog);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(1024, 1024);
+    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.radius = 2;
     Object.assign(this.sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 0.1, far: 28 });
     this.sun.shadow.camera.updateProjectionMatrix();
     this.sun.shadow.normalBias = 0.018;
@@ -119,6 +125,7 @@ export class DeckView {
       'webglcontextlost',
       (event) => {
         event.preventDefault();
+        this.pending = null;
         this.unlock();
         world.ui.pauseFromOutside();
         world.ui.toast('Se ha interrumpido la vista 3D. Esperando a la tarjeta gráfica.');
@@ -189,11 +196,12 @@ export class DeckView {
     this.camera.updateProjectionMatrix();
     const scale = Math.min(
       devicePixelRatio || 1,
-      1.5,
-      Math.sqrt((saves.data.settings.reduceFx ? 820000 : 2200000) / (this.w * this.h)),
+      this.renderer.capabilities.maxTextureSize / Math.max(this.w, this.h),
+      Math.sqrt((3840 * 2160) / (this.w * this.h)),
     );
-    this.renderer.setPixelRatio(scale * this.quality);
+    this.renderer.setPixelRatio(scale);
     this.renderer.setSize(this.w, this.h, false);
+    this.reflection.resize(this.w * scale, this.h * scale);
     this.dirty = true;
   }
 
@@ -263,21 +271,6 @@ export class DeckView {
     return queue.map((id) => this.rooms.get(id)!);
   }
 
-  /** Ajustes lentos y con histéresis para evitar saltos de resolución. */
-  private frameBudget(ms: number) {
-    if (ms <= 0 || ms > 800) return;
-    ms = Math.min(ms, 60);
-    this.frameCost += (ms - this.frameCost) * 0.035;
-    this.fpsClock += ms;
-    if (this.fpsClock < 2600) return;
-    this.fpsClock = 0;
-    const next = clamp(this.quality + (this.frameCost > 26 ? -0.12 : this.frameCost < 17.5 ? 0.06 : 0), 0.64, 1);
-    if (Math.abs(next - this.quality) > 0.001) {
-      this.quality = next;
-      this.resize();
-    }
-  }
-
   private waitForModels() {
     const { shipStyle, started } = this.world;
     if (library.isReady(shipStyle)) {
@@ -298,23 +291,33 @@ export class DeckView {
     this.loading.textContent = `Cargando la nave · ${Math.round(library.progress(shipStyle) * 100)} %`;
   }
 
-  render() {
+  /** Una actualización explícita debe reflejar también cambios de posición o de gravedad fuera del bucle. */
+  render(mode: 'frame' | 'immediate' = 'immediate') {
     const w = this.world;
     this.waitForModels();
     if (this.w !== w.scale.width || this.h !== w.scale.height) this.resize();
     if (w.ui.modal && document.pointerLockElement === w.game.canvas) this.unlock();
     if (this.parts.refresh()) this.dirty = true;
     if (!this.dirty && (!w.started || w.over || w.sys.isPaused())) return;
-    if (document.hidden || this.renderer.getContext().isContextLost()) return;
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    if (document.hidden || gl.isContextLost()) return;
+    const playing = w.started && !w.over && !w.sys.isPaused();
+    this.elapsed = playing ? Math.min(this.elapsed + w.game.loop.delta / 1000, 0.05) : 0;
+    // Si la GPU sigue con el fotograma anterior, Phaser puede procesar la entrada
+    // sin encolar vistas antiguas. Un cambio de cámara o de tamaño se dibuja siempre.
+    if (this.pending) {
+      if (mode === 'frame' && !this.dirty && gl.clientWaitSync(this.pending, 0, 0) === gl.TIMEOUT_EXPIRED) return;
+      gl.deleteSync(this.pending);
+      this.pending = null;
+    }
     this.dirty = false;
     const p = w.player,
       x = p.x / 16,
       z = p.y / 16;
     const fx = !saves.data.settings.reduceFx,
       cam = this.camera;
-    const playing = w.started && !w.over && !w.sys.isPaused();
-    const dt = playing ? Math.min(w.game.loop.delta / 1000, 0.05) : 0;
-    if (playing) this.frameBudget(w.game.loop.rawDelta);
+    const dt = this.elapsed;
+    this.elapsed = 0;
     const anim = this.parts.animation;
     anim.tick(dt);
     const t = anim.time;
@@ -375,9 +378,10 @@ export class DeckView {
     const level = this.lightLevel;
     const power = level > 0.35;
     const pulse = fx ? 0.83 + 0.17 * Math.sin(t * 5) : 1;
-    this.scene.environmentIntensity = 0.04 + 0.44 * level;
+    this.scene.environmentIntensity = 0.04 + 0.32 * level;
+    this.parts.finishes.rim.setHex(this.hull.rim).multiplyScalar(0.13 * level);
     this.ceiling.position.set(x + Math.sin(this.yaw) * 4, 2.25, z + Math.cos(this.yaw) * 4);
-    this.ceiling.intensity = this.pov ? 8 * level : 0;
+    this.ceiling.intensity = this.pov ? 5.2 * level : 0;
     this.bounce.position.set(x - 1.54, 1.67, z + 2);
     this.bounce.color.setHex(room === 'ingenieria' ? 0xff5516 : room === 'hidroponico' ? 0x74ffb2 : this.hull.spill);
     this.bounce.intensity = 3.1 * level;
@@ -392,7 +396,7 @@ export class DeckView {
     }
     this.sun.position.set(x - 4, 9, z - 2.6);
     this.sun.target.position.set(x, 0, z);
-    this.sun.intensity = 1.64 * level * this.hull.brightness;
+    this.sun.intensity = 1.48 * level * this.hull.brightness;
     this.fill.intensity = 0.085 + level * 0.29;
     this.rim.position.set(x + 1.24, 2.1, z - 1.42);
     this.rim.intensity = power ? 8.8 * level : 2 * pulse;
@@ -406,17 +410,18 @@ export class DeckView {
       this.pov ? lampY + 2.3 * Math.tan(this.pitch) : 0,
       z + p.aim.y * 2.3,
     );
-    this.lamp.intensity = power ? (this.pov ? 7.1 : 3.7) : 15;
+    this.lamp.intensity = power ? (this.pov ? 4.7 : 3.7) : 15;
     const span = this.pov ? 17 : Math.min(24, Math.ceil(this.distance * cam.aspect * 0.58) + 3);
     const k = this.parts;
-    k.light = !fx || this.quality < 0.8;
-    k.begin(cam, this.visibleRooms(room));
+    k.begin(cam, this.visibleRooms(room), x, z);
     const echo = w.watch?.enabled && w.started && !w.over ? w.watch.data.signal : null;
-    buildDeck(k, w.shipStyle, w.map, x, z, span, power, t, this.pov, w.pairs, echo, fx);
+    buildDeck(k, w.shipStyle, w.map, x, z, span, power, t, this.pov, w.pairs, echo, fx, w.ship.gravity);
     buildCast(k, w, this.pov ? cam.position.x : x, this.pov ? cam.position.z : z, span, this.pov, this.yaw, pose);
+    this.atmosphere.update(k, w, room, x, z, this.pov, level, fx);
     k.finish();
-    this.sun.castShadow = fx;
+    this.reflection.update(w, fx ? t : 0);
     this.renderer.render(this.scene, cam);
+    if (playing) this.pending = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   }
 
   destroy() {
@@ -425,6 +430,9 @@ export class DeckView {
     document.body.classList.remove('first-person');
     this.renderer.domElement.remove();
     this.loading?.remove();
+    if (this.pending) (this.renderer.getContext() as WebGL2RenderingContext).deleteSync(this.pending);
+    this.atmosphere.dispose();
+    this.reflection.dispose();
     this.parts.dispose();
     this.sun.shadow.dispose();
     this.env.dispose();

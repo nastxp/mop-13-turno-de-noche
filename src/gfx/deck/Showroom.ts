@@ -19,7 +19,7 @@ export interface Exhibit {
 
 /** El vestuario y el catálogo usan la misma malla, los mismos materiales y el mismo equipo que la partida. */
 export function showroom(canvas: HTMLCanvasElement, model: Exhibit, reduced: boolean) {
-  const context = canvas.getContext('webgl2', { antialias: true, alpha: false });
+  const context = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
   if (!context) {
     canvas.replaceWith(
       Object.assign(document.createElement('p'), { textContent: 'Activa WebGL 2 para ver el modelo 3D.' }),
@@ -44,9 +44,17 @@ export function showroom(canvas: HTMLCanvasElement, model: Exhibit, reduced: boo
   scene.fog = new T.Fog(0x07121b, 3.8, 7.3);
   renderer.toneMapping = T.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
-  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  renderer.setPixelRatio(Math.min(3, window.devicePixelRatio || 1));
   const key = new T.DirectionalLight(0xfff1de, 2.1);
   key.position.set(-3, 4, 4);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.PCFShadowMap;
+  key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048);
+  Object.assign(key.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: .1, far: 14 });
+  key.shadow.camera.updateProjectionMatrix();
+  key.shadow.normalBias = .008;
+  key.shadow.bias = -.00012;
   const rim = new T.PointLight(0x89eaff, 7, 5);
   rim.position.set(1.05, 1.76, -0.85);
   const side = new T.PointLight(0xff863b, 3.8, 4);
@@ -172,6 +180,7 @@ export function showroom(canvas: HTMLCanvasElement, model: Exhibit, reduced: boo
     cancelAnimationFrame(frame);
     observer.disconnect();
     controller.abort();
+    key.shadow.dispose();
     kit.dispose();
     env.dispose();
     renderer.dispose();

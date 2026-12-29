@@ -145,6 +145,8 @@ export class Rig {
         mesh.bind(this.skeleton, new T.Matrix4());
         this.group.add(mesh);
       }
+      // Los brazos recortados de POV no deben salir flotando en el reflejo.
+      mesh.layers.set(only ? 1 : 0);
       mesh.geometry = geo;
       mesh.visible = true;
       mesh.material = finish.material(palette, clear, !!only);

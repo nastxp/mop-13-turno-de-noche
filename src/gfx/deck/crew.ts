@@ -221,7 +221,10 @@ export function buildCast(
       const h = pose.float;
       const tilt = saves.data.settings.reduceFx || down ? 0 : h * Math.sin(t * 1.12 + x + z * 0.61);
       k.shade(pose.x, pose.z, 1.13 - h * 0.51, 0.86 - h * 0.34);
-      crewmate(k, go, arch.id, pose, index, tilt);
+      const nearby = !w.player.hidden && !w.player.dead && !down &&
+        Math.abs(pose.x - localPose.x) < 3.4 && Math.abs(pose.z - localPose.z) < 3.4 &&
+        w.map.roomAtPx(pose.x * 16, pose.z * 16) === w.map.roomAtPx(w.player.x, w.player.y);
+      crewmate(k, go, arch.id, pose, index, tilt, nearby ? localPose : undefined);
     } else if (creatureSize[key]) {
       const cue = cues.get(go);
       const animal = cue?.[0] === 'hunt';

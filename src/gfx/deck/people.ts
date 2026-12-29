@@ -117,6 +117,7 @@ function dressed(k: Parts, id: object, look: Look, x: number, y: number, z: numb
 class Mood {
   work = 0;
   panic = 0;
+  gaze = 0;
   update(work: boolean, panic: boolean, dt: number) {
     const f = dt ? blend(11, dt) : 1;
     this.work += (Number(work) - this.work) * f;
@@ -128,7 +129,7 @@ const moods = new WeakMap<Pose, Mood>();
 const wrap = (u: number) => u - Math.floor(u);
 
 /** Postura de pie: respiración, zancada, trabajo, pánico, ingravidez y desmayo. */
-function stand(k: Parts, rig: Rig, pose: Pose, working: boolean, scared: boolean) {
+function stand(k: Parts, rig: Rig, pose: Pose, working: boolean, scared: boolean, attention = 0) {
   let mood = moods.get(pose);
   if (!mood) moods.set(pose, (mood = new Mood()));
   mood.update(working, scared, k.animation.dt);
@@ -157,6 +158,13 @@ function stand(k: Parts, rig: Rig, pose: Pose, working: boolean, scared: boolean
     rig.twist('cadera', 0, hips, 0);
     rig.twist('espalda', 0, -hips, 0);
   }
+  // La atención se reparte entre cuello y torso. Pánico, trabajo y caída tienen prioridad.
+  mood.gaze += (attention - mood.gaze) * blend(8, k.animation.dt);
+  const turn = mood.gaze * calm * up * (1 - 0.48 * run);
+  if (Math.abs(turn) > 0.001) {
+    rig.twist('pecho', 0, turn * 0.19, 0);
+    rig.twist('cabeza', 0, turn * 0.81, -turn * 0.065);
+  }
   if (up > 0.5) rig.twist('espalda', pose.along * 0.07 * run, 0, -pose.across * 0.05 * run);
 }
 
@@ -165,12 +173,23 @@ function blink(rig: Rig, t: number, closed: boolean) {
   if (eyes) eyes.scale.y *= closed || wrap(t * 0.23 + rig.seed) < 0.028 ? 0.12 : 1;
 }
 
-export function crewmate(k: Parts, id: object, role: ProfessionId, pose: Pose, frame: number, tilt: number) {
+export function crewmate(k: Parts, id: object, role: ProfessionId, pose: Pose, frame: number, tilt: number, watch?: Pose) {
   const h = pose.float;
   const y = h + 0.2 * Math.sin(Math.abs(pose.roll));
   const rig = dressed(k, id, crewLook(role), pose.x, y, pose.z);
   if (!rig) return;
-  stand(k, rig, pose, frame === 5 || frame === 6, frame === 7 || frame >= 10);
+  let attention = 0;
+  if (watch && frame < 5) {
+    const dx = watch.x - pose.x, dz = watch.z - pose.z;
+    const bearing = Math.atan2(dx, dz) - pose.yaw;
+    const angle = Math.atan2(Math.sin(bearing), Math.cos(bearing));
+    // Evita giros cuando alguien pasa por detrás o se solapan los dos personajes.
+    const distance = Math.hypot(dx, dz);
+    if (distance > 0.28)
+      attention = T.MathUtils.clamp(angle, -0.96, 0.96) * (1 - T.MathUtils.smoothstep(Math.abs(angle), 1.15, 1.93))
+        * (1 - T.MathUtils.smoothstep(distance, 1.8, 3.4));
+  }
+  stand(k, rig, pose, frame === 5 || frame === 6, frame === 7 || frame >= 10, attention);
   blink(rig, k.animation.time, frame === 8 || frame === 9);
   rig.place(pose.x, y, pose.z, pose.yaw, 0.94, pose.roll + tilt * 0.53, -h * 0.3);
 }

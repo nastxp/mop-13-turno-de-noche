@@ -27,6 +27,8 @@ En **Vista** elige **Cubierta 3D** para ver al conserje desde arriba o **POV · 
 |---|---|
 | ![Conserje junto a su estación de limpieza](docs/img/cubierta.webp) | ![Vista del pasillo desde el casco](docs/img/pov.webp) |
 
+Las dos cámaras comparten **un único nivel gráfico**. La lona de la estación reacciona a la ventilación y a la gravedad. Una fuga se refleja en las baldosas, la fregona deja marcas que se secan y las pantallas indican el oxígeno y la energía reales del turno. [Ver la comparación y las pruebas gráficas](docs/GRAFICOS.md).
+
 Vistas exportadas del motor con la semilla `ORBITA`, la interfaz oculta y el encuadre ajustado para comparar las cámaras. [Ver el laboratorio](docs/img/laboratorio.webp) · [Tripulación reunida para comparar los trajes](docs/img/equipo.webp) · [Revisión técnica, pruebas y mejoras pendientes](docs/REVISION.md)
 
 ### Fauna del turno de noche
@@ -107,7 +109,7 @@ En la portada, pulsa **Nave** para inspeccionar la fauna, girar los modelos y em
 - **Fauna que contraataca**: glorps, Rasgadores, babosas, ratas, insectos y aspiradoras rebeldes.
 - **Indicadores de la nave**: limpieza, integridad, energía, oxígeno, moral y contagio.
 - **Cubierta 3D y POV** se pueden elegir en la portada y en Opciones. Las preferencias de cámaras retiradas se migran a Cubierta 3D.
-- Ambas cámaras necesitan WebGL 2. Si el dispositivo no lo admite, se muestra un aviso y se puede volver al menú. La resolución interna se adapta al tiempo de dibujo. Reducir efectos limita la resolución y desactiva las sombras dinámicas y la oscilación del casco.
+- Ambas cámaras necesitan WebGL 2. Si el dispositivo no lo admite, se muestra un aviso y se puede volver al menú. La resolución sigue la densidad de pantalla hasta el equivalente a 3840 × 2160 píxeles y el límite de la GPU. «Reducir efectos» suaviza temblores, destellos y movimiento ambiental. Se conservan las sombras dinámicas y la nitidez.
 - **Gravedad cero**. Si falla el panel del puente, los conserjes, la tripulación, los bichos, los jefes y los drones flotan. La inercia se conserva, los impactos en mamparos cambian el rumbo y las brechas atraen los cuerpos. Las literas se liberan y se suspenden los resbalones. Los objetos sueltos también se desplazan. Los muebles, las consolas y las trampas instaladas siguen anclados. Al reparar el panel, todos descienden de forma gradual. En la misión Gravedad cero la avería dura todo el turno.
 - **Movimiento** con aceleración y frenada progresivas. La palanca táctil regula la velocidad y los pasos siguen la distancia recorrida. El giro del casco con flechas o palanca también tiene aceleración. El ratón mantiene el giro directo.
 - **Sonido** con pasos en seco y en mojado, puertas, ventilación y maquinaria. Usa auriculares para localizar las brechas y los incendios. El tema original *Último relevo* cambia de ritmo durante las emergencias y la fiesta del capitán.

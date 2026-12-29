@@ -1,13 +1,13 @@
 import * as T from 'three';
 
 /** Texturas locales. El generador gráfico nunca consume la semilla de la partida. */
-function painted(size: number, draw: (ctx: CanvasRenderingContext2D) => void, color = true) {
+export function painted(size: number, draw: (ctx: CanvasRenderingContext2D) => void, color = true) {
   const c = document.createElement('canvas');
   c.width = c.height = size;
   draw(c.getContext('2d')!);
   const t = new T.CanvasTexture(c);
   if (color) t.colorSpace = T.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = 8;
   return t;
 }
 
@@ -82,8 +82,67 @@ export function hangar() {
   return t;
 }
 
+/** Pantalla de diagnóstico. Las curvas y los rótulos son la máscara emisiva,
+ * el fondo conserva el negro del cristal incluso con las luces de emergencia. */
+function monitor() {
+  const panel = painted(512, () => {});
+  const material = new T.MeshStandardMaterial({
+    color: 0x07121d, roughness: 0.21, metalness: 0.36, emissive: 0xffffff,
+    emissiveMap: panel, emissiveIntensity: 1.86,
+  });
+  const g = panel.image.getContext('2d')!;
+  g.scale(1, 1.6);
+  let previous = '';
+  function update(alarm: boolean, gravity: boolean, oxygen: number, power: number) {
+    const o2 = Math.round(oxygen), energy = Math.round(power);
+    const key = [alarm, gravity, o2, energy].join('/');
+    if (previous === key) return;
+    previous = key;
+    material.emissiveIntensity = alarm ? 1.42 : 1.86;
+    const warning = alarm || !gravity || o2 < 40;
+    g.fillStyle = '#01040b';
+    g.fillRect(0, 0, 512, 320);
+    const accent = warning ? '#ff4725' : '#7bdef6';
+    g.fillStyle = accent;
+    g.fillRect(0, 0, 512, 6);
+    g.fillRect(27, 24, 8, 39);
+    g.font = 'bold 43px "Chakra Petch", monospace';
+    g.fillText(alarm ? 'RESERVA' : !gravity ? 'GRAVEDAD 0' : o2 < 40 ? 'ALERTA O2' : 'USC   /   13', 49, 59, 306);
+    for (let x = 30; x < 484; x += 26) {
+      g.fillStyle = '#102537';
+      g.fillRect(x, 87, 2, 134);
+      if (x > 375 && x - 375 < Math.max(0, energy * 1.1)) {
+        g.fillStyle = accent;
+        g.fillRect(x, 30, 17, 25);
+      }
+    }
+    for (let y = 87; y <= 221; y += 22) {
+      g.fillStyle = '#102537';
+      g.fillRect(30, y, 452, 2);
+    }
+    g.strokeStyle = accent;
+    g.lineWidth = 5;
+    g.beginPath();
+    for (let x = 30; x <= 482; x++) {
+      const r = (x - 30) / 452;
+      const signal = Math.sin(r * 35) * Math.sin(r * 6.28) ** 4;
+      g.lineTo(x, 151 + (alarm ? 0 : 55 * signal + 8 * Math.cos(r * 18)));
+    }
+    g.stroke();
+    g.fillStyle = warning ? '#ff9966' : '#ffba56';
+    g.font = 'bold 37px monospace';
+    g.fillText('O2 ' + o2 + '%', 27, 283);
+    g.fillText('ENERGÍA ' + energy + '%', 225, 283, 260);
+    g.fillStyle = '#00000033';
+    for (let y = 0; y < 320; y += 4) g.fillRect(0, y, 512, 1);
+    panel.needsUpdate = true;
+  }
+  return { material, update };
+}
+
 export function surfaces() {
   const halo = radial();
+  let display: ReturnType<typeof monitor> | undefined;
   const materials: Record<string, T.Material> = {
     // Piezas auxiliares sin modelo propio: zócalos, rótulos, remates y señales.
     alloy: new T.MeshStandardMaterial({ metalness: 0.62, roughness: 0.46 }),
@@ -114,6 +173,13 @@ export function surfaces() {
     }),
   };
   return {
+    telemetry(alarm: boolean, gravity: boolean, oxygen: number, power: number) {
+      if (!display) {
+        display = monitor();
+        materials.telemetry = display.material;
+      }
+      display.update(alarm, gravity, oxygen, power);
+    },
     material(key: string) {
       return (materials[key] ??= new T.MeshBasicMaterial({ map: markings(key), toneMapped: false }));
     },

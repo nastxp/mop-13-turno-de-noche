@@ -5,6 +5,7 @@ import type { ShipMap, Prop, Fixture, Door } from '../../world/ShipMap';
 import { Tile } from '../../world/ShipMap';
 import type { RoomId } from '../../types';
 import { Parts, quarter, dark, steel, trim, amber, cyan, red } from './parts';
+import { spray } from './atmosphere';
 import { Mote } from './effects';
 
 /** Caras del mamparo que dan a una casilla transitable. */
@@ -84,6 +85,7 @@ export function buildDeck(
   pairs: TwinDoors,
   echo: RoomId | null,
   motion: boolean,
+  gravity: boolean,
 ) {
   const hull = fleet[ship];
   const led = power ? hull.lamp : red;
@@ -155,6 +157,15 @@ export function buildDeck(
       const turn = side < 0 ? Math.PI : 0;
       if (map.tile(x, z + side) !== Tile.Wall) continue;
       k.model('canal_' + ship, hull.wall, led, X, 0, Z, turn);
+      // Banda de tránsito interrumpida en los umbrales, fuera del eje de los rótulos.
+      if (map.isWalkable(x, z)) {
+        const lane = Z + side * .11;
+        k.part('plane', 'paint', dark, X, .008, lane, .958, .081, 1, -quarter);
+        k.part('plane', 'paint', hull.stripe, X, .009, lane, .919, .057, 1, -quarter);
+        if (x % 3 === 1)
+          k.part('plane', 'stripe', 0xffffff, X, .011, lane, .467, .072, 1, -quarter);
+        else k.part('plane', 'light', led, X, .011, lane, .112, .018, 1, -quarter);
+      }
       if (pov && x % 4 === 0) {
         k.model('cuaderna_' + ship, hull.wall, led, X, 0, Z, turn);
         const face = side < 0 ? 0 : Math.PI;
@@ -259,7 +270,7 @@ export function buildDeck(
     const x = f.tx + 0.5,
       z = f.ty + 0.5;
     if (!near(x, z) || !k.inView(x, 0.9, z + 0.6, 1.2)) continue;
-    fixture(k, f, x, !pov && z > pz ? 0.25 : 0.92, z + 0.62, t, motion);
+    fixture(k, f, x, !pov && z > pz ? 0.25 : 0.92, z + 0.62, t, motion, gravity);
   }
   for (const p of map.props) {
     const x = p.tx + p.w / 2,
@@ -269,13 +280,13 @@ export function buildDeck(
     if (p.blocks) k.shade(0, 0, p.w + 1, p.h + 0.95);
     // Los muebles delante del conserje se seccionan a la altura del zócalo.
     const cut = !pov && !isCot(p) && z > pz && z - pz < p.h * 0.5 + 1.86 && Math.abs(x - px) < p.w * 0.5 + 0.61;
-    equipment(k, p, ship, power, t, k.animation.cut(p, cut));
+    equipment(k, p, ship, power, t, k.animation.cut(p, cut), gravity, motion);
   }
   k.origin();
 }
 
 /** Cuadros eléctricos y tuberías: chispas, chorro a presión, hielo o parche según su estado. */
-function fixture(k: Parts, f: Fixture, x: number, y: number, z: number, t: number, motion: boolean) {
+function fixture(k: Parts, f: Fixture, x: number, y: number, z: number, t: number, motion: boolean, gravity: boolean) {
   const state = Number(f.sprite?.frame.name || 0);
   const panel = f.kind === 'panel';
   const bad = f.broken || f.leaking;
@@ -284,7 +295,7 @@ function fixture(k: Parts, f: Fixture, x: number, y: number, z: number, t: numbe
   k.model(panel ? 'averia_panel' : 'averia_tubo', steel, bad && !frozen ? red : f.isGravity ? 0xb58cff : cyan, x, y, z);
   if (frozen) k.model('bloque_hielo', trim, cyan, x, y - 0.24, z + 0.05, 0, 0.62, 0.62, 0.42);
   else if (f.patched) k.model('parche', trim, amber, x, y, z + 0.12, 0, 0.8);
-  if (!bad || frozen) return;
+  if (!bad || frozen || f.patched) return;
   k.halo(red, x, y + 0.23, z + 0.27, 1.12, 1.12);
   if (panel) {
     // Descargas breves: nacen en el cuadro y caen describiendo un arco.
@@ -298,13 +309,7 @@ function fixture(k: Parts, f: Fixture, x: number, y: number, z: number, t: numbe
     k.motes.add(Mote.Star, x + 0.08 * Math.sin(f.id), y + 0.06, z + 0.2, 0.75, 0.75, 0xa9e6ff, 0.85 * flicker, 1, t * 3);
     k.motes.add(Mote.Smoke, x, y + 0.45 + 0.05 * Math.sin(t), z + 0.16, 0.42, 0.55, 0x4a5258, 0.35);
   } else {
-    for (let i = 0; i < 16; i++) {
-      const u = (t * 1.25 + i / 16) % 1,
-        a = Math.sin(i * 12.7) * 0.42;
-      const drop = y + 0.12 * Math.sin(i * 5) * u - 1.15 * u * u;
-      if (drop < 0.03) k.motes.add(Mote.Bubble, x + a * u, 0.05, z + 0.12 + 0.85 * u, 0.09, 0.05, 0xa8e2ff, 0.7);
-      else k.motes.add(Mote.Streak, x + a * u, drop, z + 0.12 + 0.85 * u, 0.034, 0.17, 0x9fdcff, 0.75 * (1 - u * 0.4), 0.35, -a * 0.7);
-    }
+    spray(k, x, y, z + 0.12, motion ? t : 0, gravity);
     k.motes.add(Mote.Smoke, x, y - 0.05, z + 0.25, 0.7, 0.55, 0xcfeeff, 0.3, 0.2);
   }
 }
@@ -321,7 +326,7 @@ const spinning: Partial<Record<Prop['kind'], [number, number, number]>> = {
 };
 
 /** `cut` va de 0, entero, a 1, seccionado. */
-function equipment(k: Parts, p: Prop, ship: ShipStyle, power: boolean, t: number, cut: number) {
+function equipment(k: Parts, p: Prop, ship: ShipStyle, power: boolean, t: number, cut: number, gravity: boolean, motion: boolean) {
   const on = power && !p.state.broken;
   const own: Partial<Record<Prop['kind'], number>> = {
     reactor: 0xff8a34,
@@ -367,6 +372,12 @@ function equipment(k: Parts, p: Prop, ship: ShipStyle, power: boolean, t: number
       glow(0x8a5a1c, 0.95, 0.5, 1.3, 1.5);
       break;
     case 'plantBed':
+      // El tubo del modelo de Blender está a 1,135 m sobre el bancal.
+      if (cut > .01) break;
+      for (const offset of [-.88, 0, .88]) {
+        k.part('drum', 'alloy', dark, offset, 1.087, 0, .082, .063, .082);
+        if (on) spray(k, p.tx + p.w / 2 + offset, 1.054, p.ty + p.h / 2, motion ? t : 0, gravity, true);
+      }
       k.halo(on ? 0x5a2c68 : 0x40120e, 0, 0.95, 0, 3.4, 1.2);
       break;
     case 'station':
