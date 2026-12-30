@@ -1,4 +1,4 @@
-import { looseStep } from '../core/gravity';
+import { looseStep, resetDrift } from '../core/gravity';
 import Phaser from 'phaser';
 import { DEPTH, sortDepth, TILE } from '../config';
 import { audio } from './AudioManager';
@@ -177,25 +177,46 @@ export class CombatSystem {
     return best;
   }
 
-  pickUp(c: Corpse) {
+  pickUp(c: Corpse, p = this.w.player) {
+    if (p.carrying || p.dead || !p.active || c.carried || !this.corpses.includes(c)) return false;
+    p.body = c;
+    p.carrying = 'body';
     c.carried = true;
+    resetDrift(c.sprite);
     c.sprite.setVisible(false);
+    return true;
   }
 
-  deliver(c: Corpse) {
+  private release(c: Corpse, p: GameScene['player']) {
+    if (!c.carried || p.body !== c || p.carrying !== 'body') return false;
+    p.carrying = null;
+    p.body = null;
+    c.carried = false;
+    return true;
+  }
+
+  deliver(c: Corpse, p = this.w.player) {
     const i = this.corpses.indexOf(c);
-    if (i >= 0) this.corpses.splice(i, 1);
+    if (i < 0 || !this.release(c, p)) return false;
+    this.corpses.splice(i, 1);
     c.sprite.destroy();
     this.w.stats.bodiesRecovered++;
     this.w.announce('bodyDelivered');
     audio.sfx('ok');
+    return true;
   }
 
-  dropAt(c: Corpse, x: number, y: number) {
-    c.carried = false;
+  dropAt(c: Corpse, x: number, y: number, p = this.w.player) {
+    if (!this.release(c, p)) return false;
+    if (this.w.map.isSolidPx(x, y)) { x = p.x; y = p.y; }
+    c.covered = true;
     c.x = x; c.y = y;
     c.room = this.w.map.roomAtPx(x, y);
+    resetDrift(c.sprite, this.w.ship.zeroG ? p.floatOff + TILE * .74 : 0);
+    const yaw = Math.atan2(p.aim.x, p.aim.y) + Math.PI / 2;
+    c.sprite.setTexture('fx_bodybag').setOrigin(.5, .8).setRotation(yaw);
     c.sprite.setVisible(true).setPosition(x, y - 2).setDepth(sortDepth(y) - 0.002);
+    return true;
   }
 
   /** penalización de limpieza de los cuerpos sin retirar en una sala */

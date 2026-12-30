@@ -96,7 +96,6 @@ function flames(k: Parts, x: number, z: number, t: number, id: number) {
 /** Objetos sueltos: modelo, color de sus luces y altura de apoyo. */
 const loose: Record<string, [string, number, number]> = {
   fx_trap: ['trampa', red, 0],
-  fx_bag: ['bolsa', amber, 0],
   fx_bodybag: ['bolsa_cuerpo', amber, 0],
   fx_icecoat: ['bloque_hielo', 0xbdf1ff, 0.02],
   fx_foamcoat: ['espuma_bulto', 0xffffff, 0],
@@ -133,9 +132,9 @@ export function buildCast(
     const s = Math.min(1.05, 0.24 + 0.53 * Math.sqrt(d.amount));
     const col = hex(residue.colors[0]);
     k.origin(dx, 0, dz, d.id * 2.4, s);
-    k.shade(0, 0, 1.42, 1.08);
+    if (residue.solid || w.ship.zeroG) k.shade(0, 0, 1.42, 1.08);
     if (w.ship.zeroG) k.origin(dx, 0.32 + 0.12 * Math.sin(t * 2 + d.id), dz, d.id * 2.4, s, 0.3 * Math.sin(t + d.id));
-    k.model('r_' + d.type, trim, d.electrified ? cyan : hex(residue.colors[1] ?? residue.colors[0]), 0, 0.004, 0);
+    if (d.type !== 'agua' || !w.ship.gravity) k.model('r_' + d.type, trim, d.electrified ? cyan : hex(residue.colors[1] ?? residue.colors[0]), 0, 0.004, 0);
     if (d.electrified)
       for (let i = 0; i < 3; i++) {
         const a = Math.floor(t * 9 + i * 3) * 2.4 + i;
@@ -181,7 +180,6 @@ export function buildCast(
       k.motes.add(Mote.Streak, bx + Math.cos(a) * r, 0.75 + Math.sin(a) * r * 0.55, bz + 0.05 + (1 - u) * 0.9, 0.02, 0.22 * (1 - u) + 0.05, 0xcfeaff, 0.6 * Math.sin(Math.PI * u), 0.6, a + quarter);
     }
   }
-  const puddles = new Set<number>();
   // Tanto el anfitrión como los invitados reciben los mismos identificadores de actor y fotogramas.
   for (const obj of w.children.list) {
     if (obj.type === 'ParticleEmitter') {
@@ -238,18 +236,14 @@ export function buildCast(
       const [name, light, y] = loose[key];
       if (!k.inView(x, 0.4 + height, z, 1.2)) continue;
       const coat = key.endsWith('coat');
-      k.origin(x, y + height, z, coat ? 0 : x * 3 + z, 1, height * 0.4 * Math.sin(t + x));
+      // La orientación que tenía al soltarlo se conserva aunque derive en ingravidez.
+      const yaw = key === 'fx_bodybag' ? go.rotation : coat ? 0 : x * 3 + z;
+      k.origin(x, y + height, z, yaw, 1, height * 0.4 * Math.sin(t + x));
       k.model(name, dark, light, 0, 0, 0);
       if (key === 'fx_sock') k.halo(amber, 0, 0.12, 0, 0.54, 0.51);
       if (key === 'fx_trap') k.part('plane', 'glow', red, 0, 0.1, 0, 0.7, 0.7, 1, -quarter);
       if (coat) k.motes.add(Mote.Smoke, x, 0.35 + height, z, 1.2, 0.7, 0xe2f6ff, 0.22);
       k.origin();
-    } else if (key === 'fx_wet') {
-      const key = Math.round(x * 5) + Math.round(z * 5) * 512;
-      if (puddles.has(key)) continue;
-      puddles.add(key);
-      const size = Math.sqrt(go.alpha);
-      k.part('splash', 'water', 0x7197a1, x, 0.019, z, size * 0.88, 0.013, size * 0.69, 0, x + z);
     } else if (key === 'emote') {
       // El bocadillo sale de la cabeza y se balancea un poco para llamar la atención.
       const bob = 0.03 * Math.sin(t * 4 + x);

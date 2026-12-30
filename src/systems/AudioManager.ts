@@ -52,8 +52,8 @@ export class Mix {
     this.paused = paused;
     this.focus.gain.setTargetAtTime(paused ? 0.38 : 1, this.c.currentTime, 0.15);
   }
-  cue(name: string, pan = 0, gain = 1) {
-    if (!this.foley.play(name, pan, gain)) return;
+  cue(name: string, pan = 0, gain = 1, source?: import('./audio/Foley').Source) {
+    if (!this.foley.play(name, pan, gain, source)) return;
     if (name === 'alarm' || name === 'chime' || name === 'death' || name === 'explosion') {
       const at = this.c.currentTime;
       const g = this.duck.gain;
@@ -81,6 +81,7 @@ class AudioManager {
         const c: AudioContext = new AC();
         this.mixer = new Mix(c, this.vol);
         this.ctx = c;
+        Score.prepare(c);
       } catch {
         return;
       }
@@ -92,8 +93,8 @@ class AudioManager {
     Object.assign(this.vol, v);
     this.mixer?.levels(this.vol);
   }
-  sfx(name: string, pan = 0, gain = 1) {
-    if (this.ctx?.state === 'running' && this.vol.sfx * this.vol.master > 0) this.mixer?.cue(name, pan, gain);
+  sfx(name: string, pan = 0, gain = 1, source?: import('./audio/Foley').Source) {
+    if (this.ctx?.state === 'running' && this.vol.sfx * this.vol.master > 0) this.mixer?.cue(name, pan, gain, source);
   }
   loop(name: LoopName, level: number, side = 0) {
     this.mixer?.foley.loop(name, level, side);

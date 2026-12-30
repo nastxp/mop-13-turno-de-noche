@@ -572,7 +572,7 @@ export class Creature extends Actor {
             if (!w.ship.zeroG) this.vx = this.vy = 0;
             this.windupT = this.species === 'rata' ? .117 : .205;
             this.moving = false;
-            if (dp < 95) audio.sfx(this.species === 'rata' ? 'skitter' : 'stalk',0,.64);
+            w.soundAt(this.species === 'rata' ? 'skitter' : 'stalk', this.x, this.y, .84, this.species === 'rata' ? .22 : .91);
           }
         } else if (dist < 42) {
           this.steer(n.x,n.y,sp,dt);
@@ -586,7 +586,7 @@ export class Creature extends Actor {
           this.windupT = 0;
           this.lungeT = 0;
           this.acting = true;
-          audio.sfx('bite');
+          w.soundAt('bite', this.x, this.y);
           w.fx.splash(tgt.x, tgt.y - 6, 0xff4d5a);
           if (w.players.includes(tgt as Player)) (tgt as Player).hurt(Math.round(atk.dmg * big), atk.verb);
           else (tgt as Crew).damage(atk.crew * big, this.species === 'invasor' ? 'combate' : 'mordisco');

@@ -273,7 +273,6 @@ export class IsoView {
         anchors.set(a.emote, { x: (bed.tx + bed.w / 2) * TILE, y: (bed.ty + bed.h / 2) * TILE - bed.h * 8 + 5, sleep: true, d: 10 + front / 200 + 0.006 });
       } else anchors.set(a.emote, { ...f, down: !!(a.isDown || a.ko || a.dead) });
       if (a.toolSprite) toolOwner.set(a.toolSprite, a);
-      if (a.bagSprite) anchors.set(a.bagSprite, f);
       if (a.cup) anchors.set(a.cup, f);
     }
     for (const obj of w.children.list as any[]) {
@@ -493,7 +492,7 @@ export class IsoView {
     for (const a of actors) {
       if (!a?.sprite?.visible || sleepers.has(a)) continue;
       const down = !!(a.isDown || a.ko || a.dead), creature = a.sp !== undefined;
-      movers.push({ go: a.sprite, x: a.x, y: a.y, d: a.sprite.depth, h: down ? 8 : creature ? 12 : 22, hw: down ? 12 : 8, att: [a.toolSprite, a.bagSprite, a.emote, a.cup, a.coat] });
+      movers.push({ go: a.sprite, x: a.x, y: a.y, d: a.sprite.depth, h: down ? 8 : creature ? 12 : 22, hw: down ? 12 : 8, att: [a.toolSprite, a.emote, a.cup, a.coat] });
     }
     this.placeMovers(props, movers);
     // tripulantes congelados: encerrados en un bloque de hielo

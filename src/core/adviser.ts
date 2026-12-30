@@ -26,10 +26,24 @@ export class Adviser {
   private next = 0;
   private active?: AbortController;
   private errors = 0;
+  private notice = '';
   used = 0;
   accepted = 0;
   get enabled() {
     return !!this.#pass && this.errors < 2 && this.used < 8;
+  }
+  status(now: number, applied: number) {
+    if (this.active) return 'Consultando al piloto';
+    const tally = applied === 1 ? ' · 1 decisión aplicada' : applied ? ' · ' + applied + ' decisiones aplicadas' : '';
+    if (!this.enabled) {
+      if (this.notice) return 'IA local · ' + this.notice + tally;
+      return this.used >= 8 ? 'IA local · Límite del turno' + tally : 'IA local';
+    }
+    if (this.notice) return 'IA local · ' + this.notice + ' · Reintento automático' + tally;
+    if (applied) return 'IA asistida' + tally;
+    if (this.accepted) return 'Piloto conectado · Propuesta pendiente o caducada';
+    if (now < this.next) return 'Piloto en pausa · ' + Math.ceil(this.next - now) + ' s';
+    return 'IA local activa · El piloto interviene cuando hay varias opciones';
   }
   optIn(pass: string) {
     if (validPass(pass)) this.#pass = pass;
@@ -58,6 +72,8 @@ export class Adviser {
         body: JSON.stringify({ pass: this.#pass, frame }),
       });
       if (!r.ok) {
+        this.notice = r.status === 401 ? 'Pase incorrecto' : r.status === 429 ? 'Límite del servidor'
+          : r.status === 503 ? 'Piloto sin servicio' : 'Piloto no disponible';
         if ([401, 403, 404, 429, 503].includes(r.status)) this.close();
         throw Error('Sin servicio');
       }
@@ -71,8 +87,10 @@ export class Adviser {
       )
         throw Error('Orden inválida');
       this.accepted++;
+      this.notice = '';
       return { choice: result.choice, tone: result.tone };
     } catch {
+      if (!this.notice) this.notice = 'Sin respuesta del piloto';
       this.errors++;
       return null;
     } finally {

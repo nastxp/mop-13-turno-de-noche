@@ -4,7 +4,6 @@ import type { Crew } from '../entities/Crew';
 import type { Player } from '../entities/Player';
 import type { Move, Offer } from '../core/adviser';
 import { twin } from '../core/twinDoors';
-import { audio } from './AudioManager';
 
 export interface Option {
   actor: Crew | Creature;
@@ -18,6 +17,7 @@ export interface Option {
 
 type Point = { x: number; y: number };
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+const lastDodge = new WeakMap<Creature, number>();
 export function visible(w: GameScene, a: Point, b: Point) {
   const count = Math.ceil(distance(a, b) / 4);
   for (let i = 1; i < count; i++)
@@ -80,6 +80,17 @@ export function opportunities(w: GameScene, vacuum: number, spray: number, waiti
         },
       });
       continue;
+    }
+    const pressure = w.emerg.pressure;
+    if (pressure && pressure.pipe.room === room && c.sayCd <= 0 && ['cientifica', 'robot', 'ingeniero'].includes(c.prof)) {
+      const p = players.find(p => w.map.roomAtPx(p.x, p.y) === room && visible(w, c, p));
+      if (p) {
+        const line = pressure.pipe.frozenT > w.t ? 'El hielo nos da tiempo. Repara la tubería.'
+          : w.watch.knows(c) ? 'Te cubro. Usa el pulverizador de frío en la fuga.'
+          : c.prof === 'robot' ? 'Riesgo eléctrico. Aplica frío a la tubería.' : '¡Congela el escape antes de que alcance el panel!';
+        out.push({ actor: c, target: p, offer: offer('avisar', p), priority: 87,
+          caption: c.name + ' · ' + line, run() { c.say(line, true); return true; } });
+      }
     }
     if (waiting || w.emerg.roomThreat(room) > 0 || c.fear > 30) continue;
     for (const p of players) {
@@ -155,7 +166,7 @@ export function opportunities(w: GameScene, vacuum: number, spray: number, waiti
       // Una salida lateral transitable. Nunca cambiar la posición ni alterar el daño del ataque.
       // En los pasillos estrechos basta con apartarse una casilla.
       sidestep: for (const stride of [31, 16])
-        for (const side of [left, -left]) {
+        for (const side of lastDodge.get(f) === left ? [-left, left] : [left, -left]) {
           const tx = Math.floor((f.x + nx * offset - ny * side * stride) / 16);
           const ty = Math.floor((f.y + ny * offset + nx * side * stride) / 16);
           const tile = w.map.tileCenter(tx, ty);
@@ -164,6 +175,7 @@ export function opportunities(w: GameScene, vacuum: number, spray: number, waiti
             w.map.roomAtPx(tile.x, tile.y) !== room ||
             !visible(w, f, tile) ||
             w.emerg.fireAt(tx, ty) ||
+            w.dirt.near(tile.x, tile.y, 13).some(d => d.electrified) ||
             w.traps.some((t) => !t.caught && distance(t, tile) < 23)
           )
             continue;
@@ -183,7 +195,8 @@ export function opportunities(w: GameScene, vacuum: number, spray: number, waiti
               : 'Movimiento lateral en ' + w.map.room(room).name + '.',
             run() {
               if (!f.sidestepping(tx, ty)) return false;
-              audio.sfx(rat ? 'skitter' : 'stalk', 0, 0.52);
+              lastDodge.set(f, side);
+              w.soundAt(rat ? 'skitter' : 'stalk', f.x, f.y, .7, rat ? .23 : .87);
               return true;
             },
           });

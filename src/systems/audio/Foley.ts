@@ -2,6 +2,7 @@ import { Rng } from '../../core/Rng';
 import type { RoomId } from '../../types';
 
 export type LoopName = 'spray' | 'vacuum' | 'fire' | 'leak' | 'alarmHum' | 'air' | 'motor';
+export type Source = { right: number; height: number; front: number; blocked: boolean };
 type Loop = { gain: GainNode; pan: StereoPannerNode; sources: AudioScheduledSourceNode[]; level: number };
 const mix: Record<LoopName, number> = {
   spray: 0.093,
@@ -173,16 +174,32 @@ export class Foley {
     this.last.clear();
   }
 
-  play(name: string, side = 0, amplitude = 1) {
+  play(name: string, side = 0, amplitude = 1, at?: Source) {
     const c = this.c,
       now = c.currentTime;
     if (now - (this.last.get(name) ?? -Infinity) < (gaps[name] ?? 0.054)) return false;
     this.last.set(name, now);
     if (name === 'step' || name === 'squelch') side = (this.foot *= -1) * 0.172;
     if (name === 'mop') side = (this.rack *= -1) * 0.257;
-    const panner = c.createStereoPanner();
-    panner.pan.value = Math.min(0.94, Math.max(-0.94, side));
-    panner.connect(this.filter);
+    let panner: PannerNode | StereoPannerNode;
+    if (at && c.createPanner) {
+      panner = c.createPanner();
+      panner.panningModel = 'HRTF';
+      panner.distanceModel = 'inverse';
+      panner.refDistance = 1.45;
+      panner.rolloffFactor = .63;
+      panner.setPosition(at.right, at.height, -at.front);
+    } else {
+      panner = c.createStereoPanner();
+      panner.pan.value = Math.min(0.94, Math.max(-0.94, side));
+    }
+    if (at?.blocked) {
+      const wall = c.createBiquadFilter();
+      wall.type = 'lowpass';
+      wall.frequency.value = 980;
+      amplitude *= .43;
+      panner.connect(wall).connect(this.filter);
+    } else panner.connect(this.filter);
     const pitch = this.rng.range(0.936, 1.065);
     const envelope = (src: AudioNode, volume: number, duration: number, delay: number, attack = 0.004) => {
       const g = c.createGain(),

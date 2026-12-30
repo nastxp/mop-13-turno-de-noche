@@ -45,6 +45,7 @@ export class EmergencySystem {
   blackoutT = 0;
   stormT = 0;
   partyT = 0;
+  pressure?: { pipe: Fixture; panel: Fixture; left: number; warned: boolean };
   private tick = 0;
   private breachId = 1;
   private fireRooms = new Set<RoomId>();
@@ -57,7 +58,8 @@ export class EmergencySystem {
   // ───────── paneles, tuberías, inodoros ─────────
 
   breakPanel(f: Fixture, cause: string, byPlayer: boolean) {
-    if (f.broken || f.kind !== 'panel') return;
+    // El plazo de la válvula protege de tiradas aleatorias durante la cuenta atrás.
+    if (f.broken || f.kind !== 'panel' || this.pressure?.panel === f) return;
     const w = this.w;
     f.broken = true;
     f.sprite?.setFrame(f.isGravity ? 3 : 1);
@@ -94,6 +96,7 @@ export class EmergencySystem {
       }
     } else {
       f.leaking = false;
+      f.frozenT = 0;
       f.patched = true;
       f.sprite?.setFrame(2);
     }
@@ -122,10 +125,62 @@ export class EmergencySystem {
     f.leaking = true;
     f.patched = false;
     f.leakT = 0;
+    f.frozenT = 0;
     f.sprite?.setFrame(1);
     this.w.stats.emergencies++;
     this.w.announce('leak', {}, { room: f.room });
     return true;
+  }
+
+  /** Una avería anunciada con dos respuestas posibles. La cuadrilla puede repartirse el trabajo. */
+  surge() {
+    const w = this.w;
+    if (this.pressure || w.ship.zeroG || w.rules.has('zen') || w.netRole === 'client') return false;
+    const rooms = w.map.rooms.filter(r => r.pipe && !r.pipe.leaking && r.panel && !r.panel.broken && !r.panel.isGravity);
+    if (!rooms.length) return false;
+    const { pipe, panel, name } = w.rng.pick(rooms);
+    if (!pipe || !panel || !this.startLeak(pipe)) return false;
+    this.pressure = { pipe, panel, left: 36, warned: false };
+    w.ui.message('Sobrepresión en ' + name + ' · 36 s para reparar. El criopulverizador detiene la cuenta.', 2);
+    w.soundAt('break', pipe.tx * TILE + 8, pipe.ty * TILE + 18, .8, 1);
+    return true;
+  }
+
+  private updatePressure(dt: number) {
+    const q = this.pressure;
+    if (!q) return;
+    const w = this.w, { pipe, panel } = q;
+    if (panel.broken) {
+      this.pressure = undefined;
+      return;
+    }
+    if (!pipe.leaking) {
+      this.pressure = undefined;
+      panel.graceT = Math.max(panel.graceT, 45);
+      w.ship.integrity = Math.min(100, w.ship.integrity + 3);
+      w.ui.toast('Presión estable · Casco reforzado y panel aislado del agua durante 45 s', 'task');
+      audio.sfx('chime');
+      return;
+    }
+    if (pipe.frozenT > w.t || w.ship.zeroG) return;
+    q.left -= dt;
+    if (q.left <= 0) {
+      this.pressure = undefined;
+      if (w.minPlayerHp() < 35 || w.ship.integrity <= 35 || w.watch.data.pace === 'respiro') {
+        w.ui.toast('La válvula de seguridad ha protegido el panel. La fuga sigue abierta.', 'task');
+      } else {
+        this.breakPanel(panel, 'sobrepresión', false);
+      }
+    } else if (q.left <= 10 && !q.warned) {
+      q.warned = true;
+      w.ui.message(ROOM_NAMES[pipe.room] + ' · Quedan 10 s para aislar la fuga', 2);
+    }
+  }
+
+  musicPressure() {
+    const q = this.pressure;
+    const urgency = q && q.pipe.frozenT <= this.w.t && !this.w.ship.zeroG ? .48 * (1 - q.left / 36) : 0;
+    return Math.min(1, this.threatLoad() / 4 + (this.w.bosses.active ? .4 : 0) + urgency);
   }
 
   clogToilet(p: Prop, by?: Crew) {
@@ -408,7 +463,14 @@ export class EmergencySystem {
         out.push({ id: `panel:${f.id}`, icon: f.isGravity ? 'gravity' : 'panel', title: f.isGravity ? 'Gravedad desactivada' : 'Cortocircuito', room: f.room, x: c.x, y: c.y - 8, sev: f.isGravity ? 3 : 2,
           risk: wetNear ? '¡Charcos electrificados cerca!' : f.isGravity ? 'Todo flota. Repara el panel del puente.' : 'Chispas: con aceite cerca, incendio.' });
       }
-      if (f.leaking) out.push({ id: `pipe:${f.id}`, icon: 'pipe', title: 'Tubería con fugas', room: f.room, x: c.x, y: c.y - 8, sev: 1, risk: 'El agua conduce la electricidad.' });
+      if (f.leaking) {
+        const q = this.pressure?.pipe === f ? this.pressure : undefined;
+        const paused = f.frozenT > this.w.t || this.w.ship.zeroG;
+        out.push({ id: `pipe:${f.id}`, icon: 'pipe', room: f.room, x: c.x, y: c.y - 8,
+          title: q ? paused ? 'Presión en pausa' : 'Sobrepresión' : 'Tubería con fugas',
+          timer: q?.left, sev: q ? 2 : 1,
+          risk: q ? 'Repara la fuga para salvar el panel. Congelar la tubería te da tiempo.' : 'El agua conduce la electricidad.' });
+      }
     }
     for (const p of w.map.props) {
       if (p.kind !== 'toilet' || !p.state.clog) continue;
@@ -465,6 +527,7 @@ export class EmergencySystem {
 
   update(dt: number) {
     const w = this.w;
+    this.updatePressure(dt);
     this.tick -= dt;
     const logic = this.tick <= 0;
     if (logic) this.tick = 0.25;
@@ -540,7 +603,7 @@ export class EmergencySystem {
               if (RESIDUES[d.type].flammable && Math.random() < 0.05) { this.ignite(Math.floor(d.x / TILE), Math.floor(d.y / TILE), 0.4, 'las chispas'); break; }
             }
           }
-        } else if (logic && (f.graceT -= 0.25) <= 0) {
+        } else if (logic && this.pressure?.panel !== f && (f.graceT -= 0.25) <= 0) {
           const wetHit = w.dirt.near(c.x, c.y - 4, 13).some((d) => RESIDUES[d.type].conductive && d.amount > 0.3);
           if (wetHit && Math.random() < 0.025) this.breakPanel(f, 'el agua llegó al panel', false);
         }

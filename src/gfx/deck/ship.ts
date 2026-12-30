@@ -17,6 +17,23 @@ const faces = [
   { bit: Face.North, x: 0, z: -1, turn: Math.PI },
 ];
 
+// Las fijaciones y la topología de un turno no cambian al abrir una puerta.
+const topology = new WeakMap<ShipMap, { fitted: Set<number>; lows: Float64Array; run: Set<number> }>();
+function structure(map: ShipMap) {
+  let state = topology.get(map);
+  if (!state) {
+    state = {
+      fitted: new Set(map.fixtures.map(f => map.idx(f.tx, f.ty))),
+      lows: new Float64Array(map.w * map.h),
+      run: new Set(),
+    };
+    topology.set(map, state);
+  }
+  state.run.clear();
+  state.lows.fill(-1);
+  return state;
+}
+
 /** Distancia al hueco de una puerta lateral: menos de 1 dentro de él. */
 function sideDoor(d: Door, px: number, pz: number) {
   const first = d.tiles[0],
@@ -53,7 +70,7 @@ export function bulkhead(
   if (!pov) k.model(`tapa_${ship}_${n % 4 === 1 ? 'b' : 'a'}`, hull.wall, led, x, h, z);
   if (low > 0.98) return;
   for (const f of faces) {
-    if (!(open & f.bit) || (!pov && f.bit === Face.North)) continue;
+    if (!(open & f.bit) || (!pov && f.bit === Face.North) || (pov && !k.faces(x, z, f.x, f.z))) continue;
     k.model(`muro${pov ? 'alto' : ''}_${ship}_${variant(n + f.x, plain)}`, hull.wall, led, x, -sunk, z, f.turn);
     k.part('plane', 'glow', glow, x + f.x * 0.76, 0.019, z + f.z * 0.76, 1.3, 1, 1, -quarter, f.turn);
     const y = (pov ? 1.94 : 1.4) - sunk;
@@ -86,27 +103,25 @@ export function buildDeck(
   echo: RoomId | null,
   motion: boolean,
   gravity: boolean,
+  clock: number,
 ) {
   const hull = fleet[ship];
   const led = power ? hull.lamp : red;
   const near = (x: number, z: number) => Math.abs(x - px) < span && Math.abs(z - pz) < (pov ? span : 11);
-  const fitted = new Set(map.fixtures.map((f) => map.idx(f.tx, f.ty)));
+  const { fitted, run, lows } = structure(map);
   // En cubierta se bajan los mamparos que quedan por delante de una sala o del pasillo.
   // Los laterales siguen en pie: solo baja el tramo que taparía al conserje al cruzar su puerta.
   const crossing = pov ? undefined : map.doors.find((d) => d.orient === 'v' && k.animation.near(d, sideDoor(d, px, pz)));
-  const run = new Set<number>();
   if (crossing) {
     const { tx, ty } = crossing.tiles[crossing.tiles.length - 1];
     for (let z = ty + 1; map.tile(tx, z) === Tile.Wall; z++) run.add(map.idx(tx, z));
   }
   const floor = (x: number, z: number) => map.tile(x, z) === Tile.Floor;
   const sliced = (x: number, z: number) => !pov && ((z + 0.5 > pz && floor(x, z - 1)) || run.has(map.idx(x, z)));
-  const lows = new Map<number, number>();
   const lowAt = (x: number, z: number) => {
     const i = map.idx(x, z);
-    let low = lows.get(i);
-    if (low === undefined) lows.set(i, (low = pov ? 0 : k.animation.sink(map, i, sliced(x, z))));
-    return low;
+    if (lows[i] < 0) lows[i] = pov ? 0 : k.animation.sink(map, i, sliced(x, z));
+    return lows[i];
   };
   // Una cara también queda a la vista junto a un mamparo más bajo o en la jamba de una puerta lateral.
   const seen = (x: number, z: number) => floor(x, z) || (map.tile(x, z) === Tile.Wall && lowAt(x, z) > 0.01);
@@ -270,7 +285,7 @@ export function buildDeck(
     const x = f.tx + 0.5,
       z = f.ty + 0.5;
     if (!near(x, z) || !k.inView(x, 0.9, z + 0.6, 1.2)) continue;
-    fixture(k, f, x, !pov && z > pz ? 0.25 : 0.92, z + 0.62, t, motion, gravity);
+    fixture(k, f, x, !pov && z > pz ? 0.25 : 0.92, z + 0.62, t, motion, gravity, clock);
   }
   for (const p of map.props) {
     const x = p.tx + p.w / 2,
@@ -286,11 +301,11 @@ export function buildDeck(
 }
 
 /** Cuadros eléctricos y tuberías: chispas, chorro a presión, hielo o parche según su estado. */
-function fixture(k: Parts, f: Fixture, x: number, y: number, z: number, t: number, motion: boolean, gravity: boolean) {
+function fixture(k: Parts, f: Fixture, x: number, y: number, z: number, t: number, motion: boolean, gravity: boolean, time: number) {
   const state = Number(f.sprite?.frame.name || 0);
   const panel = f.kind === 'panel';
   const bad = f.broken || f.leaking;
-  const frozen = !panel && state === 3;
+  const frozen = !panel && f.leaking && (state === 3 || (f.frozenT > 0 && f.frozenT > time));
   const flicker = bad && motion ? Math.max(0, Math.sin(t * 21 + f.id) * Math.sin(t * 7.3)) : 1;
   k.model(panel ? 'averia_panel' : 'averia_tubo', steel, bad && !frozen ? red : f.isGravity ? 0xb58cff : cyan, x, y, z);
   if (frozen) k.model('bloque_hielo', trim, cyan, x, y - 0.24, z + 0.05, 0, 0.62, 0.62, 0.42);
@@ -298,13 +313,23 @@ function fixture(k: Parts, f: Fixture, x: number, y: number, z: number, t: numbe
   if (!bad || frozen || f.patched) return;
   k.halo(red, x, y + 0.23, z + 0.27, 1.12, 1.12);
   if (panel) {
-    // Descargas breves: nacen en el cuadro y caen describiendo un arco.
+    // Chapa abierta y conductores expuestos. El mismo daño en ambas cámaras y en cada réplica.
+    const side = f.id % 2 ? 1 : -1;
+    const droop = gravity ? .25 : motion ? .08 * Math.sin(t * 1.7 + f.id) : 0;
+    k.part('box', 'alloy', dark, x + .18 * side, y + .02, z + .14, .26, .21, .045, 0, -.18 * side, -.13 * side);
+    k.part('box', 'alloy', steel, x + .31 * side, y + .04, z + .22, .16, .225, .03, -.2, -1.02 * side, .11 * side);
+    for (let i = 0; i < 3; i++) {
+      const tilt = .32 * (i - 1) - droop;
+      k.part('box', 'alloy', i === 1 ? amber : red, x + .15 * side, y + tilt * .16, z + .21 + i * .019,
+        .205, .019, .018, 0, .35 * side, tilt * side);
+    }
+    // Chispas con impulso inicial y aceleración solo si hay gravedad.
     for (let i = 0; i < 7; i++) {
       const u = (t * 1.5 + i * 0.37 + f.id * 0.13) % 1;
       const cycle = Math.floor(t * 1.5 + i * 0.37 + f.id * 0.13);
       const a = Math.sin(cycle * 12.9 + i * 4.1);
       if (Math.sin(cycle * 7.7 + i) < -0.2) continue;
-      k.motes.add(Mote.Streak, x + a * 0.36 * u, y + 0.1 + 0.42 * u - 1.35 * u * u, z + 0.14 + 0.32 * u, 0.018, 0.1 * (1 - u) + 0.02, 0xffc862, 1 - u, 1, a * (0.5 + u * 1.6));
+      k.motes.add(Mote.Streak, x + a * 0.36 * u, y + 0.1 + 0.42 * u - (gravity ? 1.35 * u * u : 0), z + 0.14 + 0.32 * u, 0.018, 0.1 * (1 - u) + 0.02, 0xffc862, 1 - u, 1, a * (0.5 + u * 1.6));
     }
     k.motes.add(Mote.Star, x + 0.08 * Math.sin(f.id), y + 0.06, z + 0.2, 0.75, 0.75, 0xa9e6ff, 0.85 * flicker, 1, t * 3);
     k.motes.add(Mote.Smoke, x, y + 0.45 + 0.05 * Math.sin(t), z + 0.16, 0.42, 0.55, 0x4a5258, 0.35);

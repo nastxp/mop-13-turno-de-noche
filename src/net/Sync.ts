@@ -111,9 +111,13 @@ export class HostSync {
         return w.netLocal(() => orig.apply(fx, args));
       };
     }
-    this.hook(audio, 'sfx', (orig) => (name: string, pan?: number, gain?: number) => {
+    this.hook(w, 'soundAt', (orig) => (name: string, x: number, y: number, gain = 1, height = .55) => {
+      this.push({ e: 'source', n: name, x: r1(x), y: r1(y), g: gain, z: height });
+      this.quiet(() => orig(name, x, y, gain, height));
+    });
+    this.hook(audio, 'sfx', (orig) => (name: string, pan?: number, gain?: number, source?: unknown) => {
       if (!SKIP_SFX.has(name)) this.push({ e: 'sfx', n: name, o: w.fxOwner || undefined });
-      return orig(name, pan, gain);
+      return orig(name, pan, gain, source);
     });
     this.hook(ui, 'message', (orig) => (text: string, sev = 1) => { this.push({ e: 'msg', t: text, s: sev }); return orig(text, sev); });
     this.hook(ui, 'toast', (orig) => (text: string, ic = 'task') => { this.push({ e: 'toast', t: text, i: ic }); return orig(text, ic); });
@@ -125,11 +129,11 @@ export class HostSync {
     this.hook(ui.labels, 'hide', (orig) => (id: string) => { if (id === 'art') this.push({ e: 'hide', id }); return orig(id); });
     this.offs.push(bus.on('dirt:add', (d: Dirt) => {
       this.dirtAdds.push(this.netDirt(d));
-      this.dirtLast.set(d.id, [d.x, d.y, d.amount, d.vx, d.vy, w.t]);
+      this.dirtLast.set(d.id, [d.x, d.y, d.amount, d.vx, d.vy, w.t, Number(d.electrified)]);
     }));
     this.offs.push(bus.on('dirt:removed', (d: Dirt) => { this.dirtRemoves.push(d.id); this.dirtLast.delete(d.id); }));
     s.onUp = (from, d) => this.onUp(from, d);
-    for (const d of w.dirt.list) this.dirtLast.set(d.id, [d.x, d.y, d.amount, d.vx, d.vy, w.t]);
+    for (const d of w.dirt.list) this.dirtLast.set(d.id, [d.x, d.y, d.amount, d.vx, d.vy, w.t, Number(d.electrified)]);
     // todos los invitados conectados (re)empiezan el turno con esta configuración
     this.sendStart('all');
   }
@@ -185,7 +189,7 @@ export class HostSync {
   shake(i: number, d: number) { this.push({ e: 'shake', i, d }); }
 
   private netDirt(d: Dirt): NetDirt {
-    return { id: d.id, type: d.type, x: r1(d.x), y: r1(d.y), a: r2(d.amount), fr: Number(d.sprite.frame.name) || 0, an: d.sprite.angle, fl: d.sprite.flipX ? 1 : 0, art: d.art ? 1 : 0, vx: r1(d.vx), vy: r1(d.vy) };
+    return { id: d.id, type: d.type, x: r1(d.x), y: r1(d.y), a: r2(d.amount), fr: Number(d.sprite.frame.name) || 0, an: d.sprite.angle, fl: d.sprite.flipX ? 1 : 0, art: d.art ? 1 : 0, live: d.electrified ? 1 : 0, vx: r1(d.vx), vy: r1(d.vy) };
   }
 
   // ───────── mensajes de los invitados ─────────
@@ -292,9 +296,9 @@ export class HostSync {
       if (!l) continue;
       const age = w.t - l[5];
       const px = zero ? l[0] + l[3] * age : l[0], py = zero ? l[1] + l[4] * age : l[1];
-      if (Math.abs(d.amount - l[2]) > 0.03 || Math.hypot(d.x - px, d.y - py) > (zero ? 4 : 0.6) || Math.abs(d.vx - l[3]) > 3 || Math.abs(d.vy - l[4]) > 3) {
-        out.push([d.id, r1(d.x), r1(d.y), r2(d.amount), r1(d.vx), r1(d.vy)]);
-        this.dirtLast.set(d.id, [d.x, d.y, d.amount, d.vx, d.vy, w.t]);
+      if (Number(d.electrified) !== l[6] || Math.abs(d.amount - l[2]) > 0.03 || Math.hypot(d.x - px, d.y - py) > (zero ? 4 : 0.6) || Math.abs(d.vx - l[3]) > 3 || Math.abs(d.vy - l[4]) > 3) {
+        out.push([d.id, r1(d.x), r1(d.y), r2(d.amount), r1(d.vx), r1(d.vy), Number(d.electrified)]);
+        this.dirtLast.set(d.id, [d.x, d.y, d.amount, d.vx, d.vy, w.t, Number(d.electrified)]);
       }
     }
     return out;
@@ -319,11 +323,12 @@ export class HostSync {
       sh: [r1(sh.power), r1(sh.oxygen), r1(sh.integrity), r1(sh.morale), sh.gravity ? 1 : 0, r1(sh.hygiene)],
       fi, br,
       fx: w.map.fixtures.map((f) => (f.broken ? 1 : 0) | (f.leaking ? 2 : 0)).join(''),
+      pipe: w.map.fixtures.map(f => f.patched ? 1 : f.leaking && f.frozenT > w.t ? 2 : 0).join(''),
       dl: w.map.doors.map((d) => (d.locked ? 1 : 0)).join(''),
       th: rooms.map((r, i) => (w.emerg.roomThreat(r.id) > 0 ? i : -1)).filter((i) => i >= 0),
       li,
       bo: r1(Math.max(0, w.emerg.blackoutT)),
-      sound: [r2(Math.min(1, w.emerg.threatLoad() / 4 + (w.bosses.active ? 0.4 : 0))), w.emerg.partyT > 0 ? 1 : 0],
+      sound: [r2(w.emerg.musicPressure()), w.emerg.partyT > 0 ? 1 : 0],
       door: w.map.doors.map((d) => r2(d.open)),
     };
   }
@@ -469,7 +474,7 @@ export class ClientSync {
     if (!full) {
       for (const n of (d.da ?? []) as NetDirt[]) w.dirt.netAdd(n);
       for (const id of (d.dr ?? []) as number[]) w.dirt.netRemove(id);
-      for (const u of (d.du ?? []) as number[][]) w.dirt.netUpdate(u[0], u[1], u[2], u[3], u[4], u[5]);
+      for (const u of (d.du ?? []) as number[][]) w.dirt.netUpdate(u[0], u[1], u[2], u[3], u[4], u[5], u[6] === 1);
     }
     this.applyWorld(d.w);
     this.applyPlayers(d.pl ?? []);
@@ -546,7 +551,10 @@ export class ClientSync {
 
   private setPos(m: Mirror, x: number, y: number) {
     const now = performance.now() / 1000;
-    if (!m.at) { m.go.setPosition(x, y); m.tx = x; m.ty = y; m.at = now; return; }
+    if (!m.at || (!m.go.visible && m.go.texture?.key === 'fx_bodybag')) {
+      // Tras soltar un cuerpo no interpolar desde el sitio donde se recogió.
+      m.go.setPosition(x, y); m.tx = x; m.ty = y; m.vx = m.vy = 0; m.at = now; return;
+    }
     const dt = Math.max(0.04, now - m.at);
     let vx = (x - m.tx) / dt, vy = (y - m.ty) / dt;
     if (Math.hypot(vx, vy) > 420 || Math.hypot(x - m.go.x, y - m.go.y) > 40) { vx = 0; vy = 0; m.go.setPosition(x, y); }
@@ -568,7 +576,13 @@ export class ClientSync {
     }
     w.emerg.breaches = (wd.br as number[][]).map((b) => ({ id: b[0], x: b[1], y: b[2], tx: Math.floor(b[1] / TILE), ty: Math.floor(b[2] / TILE), room: rooms[b[3]]?.id ?? 'pasillo', seal: b[4], sealed: !!b[5], sprite: null as any, t: 0 } as Breach));
     const fx = String(wd.fx ?? '');
-    w.map.fixtures.forEach((f, i) => { const v = Number(fx[i] ?? 0); f.broken = !!(v & 1); f.leaking = !!(v & 2); });
+    w.map.fixtures.forEach((f, i) => {
+      const v = Number(fx[i] ?? 0);
+      f.broken = !!(v & 1);
+      f.leaking = !!(v & 2);
+      f.patched = wd.pipe?.[i] === '1';
+      f.frozenT = wd.pipe?.[i] === '2' ? w.t + 1 : 0;
+    });
     const dl = String(wd.dl ?? '');
     w.map.doors.forEach((d, i) => {
       d.locked = dl[i] === '1';
@@ -596,7 +610,13 @@ export class ClientSync {
       const pid = st.p as number;
       present.add(pid);
       this.names.set(pid, st.n);
-      if (pid === this.myPid) { w.player.restId = st.bed; continue; }
+      if (pid === this.myPid) {
+        // La visibilidad en el suelo y la carga cambian en la misma instantánea.
+        w.player.carrying = st.car ?? null;
+        if (w.player.carrying !== 'body') w.player.body = null;
+        w.player.restId = st.bed;
+        continue;
+      }
       let r = this.replicas.get(pid);
       if (!r) {
         r = w.addReplica(pid, st.n, this.s.peers.get(pid)?.look);
@@ -604,6 +624,7 @@ export class ClientSync {
         this.replicas.set(pid, r);
       }
       r.net = st as NetPlayerState;
+      r.carrying = r.net.car ?? null;
     }
     for (const [pid, r] of this.replicas) if (!present.has(pid)) { w.removeReplica(r); this.replicas.delete(pid); }
   }
@@ -633,8 +654,7 @@ export class ClientSync {
       p.available = m.av;
       if (!p.available.includes(p.tool)) p.setTool(p.available[0], true);
     }
-    p.carrying = m.car ?? null;
-    p.body = m.cn ? ({ name: m.cn } as any) : null;
+    p.body = p.carrying === 'body' && m.cn ? ({ name: m.cn } as any) : null;
     if (m.inv > p.invertT) p.invertT = m.inv;
     p.hasSuper = !!m.sup;
     this.prompt = m.pr ?? null;
@@ -676,6 +696,7 @@ export class ClientSync {
         break;
       }
       case 'sfx': if (!ev.o) audio.sfx(ev.n); break;
+      case 'source': w.soundAt(ev.n, ev.x, ev.y, ev.g, ev.z); break;
       case 'msg': ui.message(ev.t, ev.s); break;
       case 'toast': ui.toast(ev.t, ev.i); break;
       case 'flash': ui.flash(ev.c); break;

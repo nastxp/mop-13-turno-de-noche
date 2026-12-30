@@ -53,6 +53,12 @@ export function coast(
 
 const drifting = new WeakMap<object, Velocity & { phase: number }>();
 
+/** Un objeto recogido deja de tener una trayectoria propia. */
+export function resetDrift(sprite: object, height = 0) {
+  drifting.delete(sprite);
+  setLift(sprite, height);
+}
+
 /** Objetos sin Actor. La posición que se ve también es la de captura o recogida. */
 export function looseStep(
   w: GameScene,

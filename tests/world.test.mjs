@@ -13,6 +13,8 @@ after(() => vite.close());
 const { readArchive, signalSlot, progress, archiveShift, unlocked, rhythm, readWatch, kit } =
   await vite.ssrLoadModule('/src/core/watch.ts');
 const { Adviser } = await vite.ssrLoadModule('/src/core/adviser.ts');
+const { Wetness } = await vite.ssrLoadModule('/src/gfx/deck/wetness.ts');
+
 const { ShipMap } = await vite.ssrLoadModule('/src/world/ShipMap.ts');
 const { Navigation } = await vite.ssrLoadModule('/src/world/Navigation.ts');
 const { Rng } = await vite.ssrLoadModule('/src/core/Rng.ts');
@@ -50,22 +52,25 @@ test('Un solo reflejo respeta el plano de la nave, las fugas, el hielo y la grav
   const w = { map, player, ship: { gravity: true }, dirt: { list: [] }, cleaning: { wet: [] }, t: 4 };
   const water = () => {
     mirror.update(w, w.t);
-    return plane.material.uniforms.uWater.value.filter(v => v.z > 0);
+    const { data, width } = plane.material.uniforms.uWater.value.image;
+    const i = 2 * (Math.floor(player.y / 16 * 12) * width + Math.floor(player.x / 16 * 12));
+    return [data[i], data[i + 1]];
   };
-  assert.equal(water()[0].w, 1);
+  const flow = water();
+  assert.ok(flow[0] === 255 && flow[1] > 220);
   pipe.frozenT = 6;
-  assert.equal(water().length, 0);
+  assert.deepEqual(water(), [0, 0]);
   w.t = 7;
-  assert.equal(water().length, 1);
+  assert.deepEqual(water(), flow);
   pipe.patched = true;
-  assert.equal(water().length, 0);
+  assert.deepEqual(water(), [0, 0]);
   w.cleaning.wet = Array.from({ length: 60 }, () => ({ ...player, t: 2 }));
-  assert.deepEqual(water().map(v => v.w), [-0.5]);
+  assert.deepEqual(water(), [127, 0]);
   w.cleaning.wet.length = 0;
   w.dirt.list = [{ ...player, type: 'agua', amount: 1 }];
-  assert.equal(water()[0].w, 0);
+  assert.deepEqual(water(), [255, 0]);
   w.ship.gravity = false;
-  assert.equal(water().length, 0);
+  assert.deepEqual(water(), [0, 0]);
   mirror.dispose();
   assert.equal(scene.children.length, 0);
 });
@@ -495,4 +500,54 @@ test('Turno vivo · sin peticiones por defecto, cadencia, máximo de ocho y cier
   c.close();
   assert.equal(await waiting, null);
   assert.equal(c.enabled, false);
+});
+
+test('La cubierta conserva charcos, traza cruces sin sumar capas y limpia la huella al secarse', () => {
+  const field = new Wetness(30, 8);
+  const stamp = () => {
+    for (let x = 0; x < 24; x++) field.add(x + .5, 2.5, .55, .8);
+  };
+  stamp();
+  assert.equal(field.finish(), true);
+  const first = field.pixels.slice();
+  for (let x = 0; x < 24; x++) assert.ok(first[2 * (30 * field.width + 12 * x + 6)] > 180);
+  stamp();
+  assert.equal(field.finish(), false);
+  stamp();
+  field.add(5.5, 2.5, .55, .5);
+  field.finish();
+  assert.deepEqual(field.pixels, first);
+  field.add(.04, .09, 1, 1, true);
+  field.finish();
+  assert.ok(field.pixels[1] > 220);
+  assert.ok(!field.pixels[2 * field.width - 1]);
+  assert.equal(field.finish(), true);
+  assert.ok(field.pixels.every(x => !x));
+  assert.equal(field.finish(), false);
+});
+
+test('El piloto distingue la espera inicial y la caída del servicio', async t => {
+  const a = new Adviser();
+  a.optIn('prueba-chatarra-1234');
+  assert.match(a.status(0, 0), /varias opciones/);
+  t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 503 }));
+  const answer = a.choose(1, { actions: [{}, {}] });
+  assert.match(a.status(1, 0), /Consultando/);
+  assert.equal(await answer, null);
+  assert.match(a.status(2, 0), /IA local · Piloto sin servicio/);
+});
+
+test('La cadencia excluye las pausas, mantiene dos cámaras independientes y limita la memoria', async () => {
+  const { Cadence } = await vite.ssrLoadModule('/src/core/cadence.ts');
+  const deck = new Cadence(), pov = new Cadence();
+  for (let i = 0; i <= 20; i++) deck.draw(i * 20);
+  assert.deepEqual(deck.stats(), { count: 20, fps: 50, p95: 20, slow: 0 });
+  assert.equal(pov.stats(), undefined);
+  deck.suspend();
+  deck.draw(9000);
+  assert.equal(deck.stats().slow, 0);
+  deck.draw(9080);
+  assert.equal(deck.stats().slow, 1);
+  for (let i = 1; i <= 240; i++) deck.draw(9080 + i * 25);
+  assert.deepEqual(deck.stats(), { count: 240, fps: 40, p95: 25, slow: 0 });
 });

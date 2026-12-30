@@ -41,7 +41,7 @@ export interface Surface {
 export type RemoveReason = 'player' | 'creature' | 'fire' | 'space' | 'other';
 
 /** residuo tal y como viaja por la red (alta en el invitado) */
-export interface NetDirt { id: number; type: ResidueId; x: number; y: number; a: number; fr: number; an: number; fl: 0 | 1; art?: 0 | 1; vx?: number; vy?: number }
+export interface NetDirt { id: number; type: ResidueId; x: number; y: number; a: number; fr: number; an: number; fl: 0 | 1; art?: 0 | 1; live?: 0 | 1; vx?: number; vy?: number }
 
 const MAX_DIRT = 460;
 
@@ -149,13 +149,15 @@ export class ContaminationSystem {
   netAdd(n: NetDirt) {
     if (this.byId.has(n.id)) return;
     const d = this.create(n.id, n.type, n.x, n.y, n.a, n.fr, n.an, !!n.fl, !!n.art);
+    d.electrified = n.live === 1;
     d.vx = n.vx ?? 0; d.vy = n.vy ?? 0;
   }
 
   /** INVITADO: cambio de cantidad, posición o deriva */
-  netUpdate(id: number, x: number, y: number, a: number, vx: number, vy: number) {
+  netUpdate(id: number, x: number, y: number, a: number, vx: number, vy: number, live = false) {
     const d = this.byId.get(id);
     if (!d) return;
+    d.electrified = live;
     d.amount = a; d.vx = vx; d.vy = vy;
     if (Math.abs(d.x - x) > 0.5 || Math.abs(d.y - y) > 0.5) {
       d.x = x; d.y = y;

@@ -14,23 +14,7 @@ export const cyan = 0x8df8ff,
   red = 0xff3622;
 export const quarter = Math.PI / 2;
 
-// Borde irregular y menisco bajo. Una sola malla por charco evita los cortes
-// de brillo que producen varias elipses superpuestas.
-function splash() {
-  const geo = new T.SphereGeometry(0.5, 48, 10);
-  const pos = geo.getAttribute('position');
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i),
-      z = pos.getZ(i),
-      a = Math.atan2(z, x);
-    const r = 1 + 0.168 * Math.sin(a * 3) + 0.089 * Math.cos(a * 5) + 0.1 * Math.sin(a * 7) + 0.043 * Math.sin(a * 12);
-    pos.setXYZ(i, x * r, Math.tanh(pos.getY(i) * 5) * 0.5, z * r);
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
 const shapes = () => ({
-  splash: splash(),
   seal: new T.TorusGeometry(0.45, 0.048, 8, 32),
   box: new T.BoxGeometry(),
   bevel: new RoundedBoxGeometry(1, 1, 1, 1, 0.095),
@@ -67,6 +51,8 @@ export class Parts {
   private materials = surfaces();
   readonly telemetry = this.materials.telemetry;
   private batches = new Map<string, T.InstancedMesh>();
+  private changed = new Set<T.InstancedMesh>();
+  private mainCamera?: T.Camera;
   private transform = new T.Object3D();
   private root = new T.Object3D();
   private tint = new T.Color();
@@ -84,6 +70,8 @@ export class Parts {
   begin(camera: T.Camera, volumes: T.Box3[], focusX = camera.position.x, focusZ = camera.position.z) {
     // Solo la cámara principal dibuja el suelo y los efectos ópticos.
     camera.layers.enable(1);
+    this.mainCamera = camera;
+    this.changed.clear();
     this.volumes = volumes;
     this.eye.set(focusX, 1, focusZ);
     this.view.setFromProjectionMatrix(this.clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
@@ -113,6 +101,12 @@ export class Parts {
   /** Distancia al foco del juego, independiente de la altura de la cámara de cubierta. */
   far(x: number, y: number, z: number, reach = 10) {
     return (this.eye.x - x) ** 2 + (this.eye.y - y) ** 2 + (this.eye.z - z) ** 2 > reach * reach;
+  }
+
+  /** El ojo virtual del reflejo conserva X y Z. El núcleo opaco tapa la cara opuesta en las dos pasadas. */
+  faces(x: number, z: number, nx: number, nz: number) {
+    const eye = this.mainCamera!.position;
+    return (eye.x - x) * nx + (eye.z - z) * nz > -0.5;
   }
 
   /** Añade una copia de un modelo de Blender, con su color principal y el de sus luces. */
@@ -164,7 +158,9 @@ export class Parts {
     if (!this.view.intersectsSphere(this.bound)) return;
     if (this.volumes.length && !this.volumes.some((box) => box.distanceToPoint(this.bound.center) < 0.05)) return;
     const c = this.bound.center;
-    const far = this.far(c.x, c.y, c.z, 5);
+    // Los LED y los cristales del mamparo no cambian de malla en mitad del encuadre.
+    const fixed = name === 'aplique' || name === 'plafon' || name.startsWith('tapa_');
+    const far = !fixed && this.far(c.x, c.y, c.z, name.startsWith('muro') ? 7.5 : 5);
     if (solid.opaque) this.copy(name, far ? (solid.opaqueFar ?? solid.opaque) : solid.opaque, false, far, color, light);
     if (solid.glass) this.copy(name, far ? (solid.glassFar ?? solid.glass) : solid.glass, true, far, color, light);
   }
@@ -183,9 +179,22 @@ export class Parts {
       batch = new T.InstancedMesh(geo, this.finishes.material(this.palette, glass), n);
       batch.count = 0;
       batch.frustumCulled = false;
-      batch.castShadow = !glass && !/^(suelo|canal|techo)_/.test(name);
+      // La caja de cada mamparo ya proyecta su silueta. No repetir sus miles de tornillos en la sombra.
+      batch.castShadow = !glass && !/^(suelo|canal|techo|muroalto|muro|tapa)_/.test(name);
       batch.receiveShadow = !glass;
-      if (name.startsWith('suelo_')) batch.layers.set(1);
+      if (name.startsWith('suelo_') || name.startsWith('tapa_')) batch.layers.set(1);
+      const proxy = !far && (glass ? library.solid(name)?.glassFar : library.solid(name)?.opaqueFar);
+      if (proxy && proxy.index && proxy.getAttribute('position') === geometry.getAttribute('position')) {
+        // Los dos índices de Blender usan los mismos vértices. Solo se reduce el trabajo en
+        // la sombra y en la imagen desenfocada del metal. La vista principal conserva su malla.
+        const restore = () => { geo.index = geometry.index; };
+        batch.onBeforeShadow = () => { geo.index = proxy.index; };
+        batch.onAfterShadow = restore;
+        batch.onBeforeRender = (_r, _s, camera) => {
+          geo.index = camera === this.mainCamera ? geometry.index : proxy.index;
+        };
+        batch.onAfterRender = restore;
+      }
       batch.instanceMatrix.setUsage(T.DynamicDrawUsage);
       batch.setColorAt(0, this.tint);
       if (glass) batch.renderOrder = 2;
@@ -200,10 +209,33 @@ export class Parts {
       this.batches.set(key, batch);
       this.scene.add(batch);
     }
+    this.instance(batch, color, light);
+  }
+
+  /** Compara en la misma precisión de los atributos para no reenviar lotes inmóviles. */
+  private instance(batch: T.InstancedMesh, color: number, light?: number) {
     const i = batch.count++;
-    batch.setMatrixAt(i, this.transform.matrix);
-    batch.setColorAt(i, this.tint.setHex(color));
-    this.tint.setHex(light).toArray(batch.geometry.getAttribute('aSecond').array, i * 3);
+    const m = this.transform.matrix.elements;
+    const previous = batch.instanceMatrix.array;
+    let update = false;
+    for (let j = 0; j < 16; ++j) {
+      if (previous[i * 16 + j] === Math.fround(m[j])) continue;
+      batch.setMatrixAt(i, this.transform.matrix);
+      update = true;
+      break;
+    }
+    if (this.tintAt(batch.instanceColor!, i, color)) update = true;
+    if (light !== undefined && this.tintAt(batch.geometry.getAttribute('aSecond') as T.BufferAttribute, i, light))
+      update = true;
+    if (update) this.changed.add(batch);
+  }
+
+  private tintAt(attribute: T.BufferAttribute, i: number, hex: number) {
+    const c = this.tint.setHex(hex);
+    if (attribute.getX(i) === Math.fround(c.r) && attribute.getY(i) === Math.fround(c.g) &&
+        attribute.getZ(i) === Math.fround(c.b)) return false;
+    attribute.setXYZ(i, c.r, c.g, c.b);
+    return true;
   }
 
   /** Suelta los datos por copia, no los vértices que comparten otros lotes. */
@@ -231,9 +263,11 @@ export class Parts {
       batch = new T.InstancedMesh(this.geo[shape], this.materials.material(material), n);
       batch.count = 0;
       batch.frustumCulled = false;
-      batch.castShadow = shape !== 'plane' && !['light', 'glow', 'shadow', 'water'].includes(material);
+      batch.castShadow = shape !== 'plane' && !['light', 'glow', 'shadow'].includes(material);
       batch.receiveShadow = material !== 'light';
-      if (['shadow', 'glow', 'water', 'stencil'].includes(material)) batch.layers.set(1);
+      if (['shadow', 'glow', 'stencil'].includes(material)) batch.layers.set(1);
+      if (material === 'shadow') batch.renderOrder = -3;
+      if (material === 'glow') batch.renderOrder = 4;
       batch.instanceMatrix.setUsage(T.DynamicDrawUsage);
       batch.setColorAt(0, this.tint);
       if (prev) {
@@ -246,8 +280,7 @@ export class Parts {
       this.batches.set(key, batch);
       this.scene.add(batch);
     }
-    batch.setMatrixAt(batch.count, p.matrix);
-    batch.setColorAt(batch.count++, this.tint.setHex(color));
+    this.instance(batch, color);
   }
 
   part(
@@ -282,7 +315,7 @@ export class Parts {
   finish() {
     this.batches.forEach((b) => {
       b.visible = b.count > 0;
-      if (!b.visible) return;
+      if (!b.visible || !this.changed.has(b)) return;
       b.instanceMatrix.clearUpdateRanges();
       b.instanceMatrix.addUpdateRange(0, b.count * 16);
       b.instanceColor!.clearUpdateRanges();

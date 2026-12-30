@@ -11,9 +11,15 @@ import { buildCast } from './crew';
 import { Atmosphere } from './atmosphere';
 import { DeckReflection } from './reflection';
 import { library, Paint } from './models';
+import { deadline } from './cargo';
+import { prepareSuit } from './people';
+import { Cadence } from '../../core/cadence';
 
 const clamp = T.MathUtils.clamp;
 const floor = new T.Plane(new T.Vector3(0, 1, 0), 0);
+const solar = new T.Vector3(-4, 9, -2.6);
+const lightAxes = new T.Matrix4().lookAt(solar, new T.Vector3(), new T.Vector3(0, 1, 0));
+const toLight = lightAxes.clone().invert();
 
 /** Vista local. Las distancias de Three se miden en casillas, las de la simulación en píxeles. */
 export class DeckView {
@@ -50,11 +56,21 @@ export class DeckView {
   private dirty = true;
   private pending: WebGLSync | null = null;
   private elapsed = 0;
+  private cadence = { deck: new Cadence(), pov: new Cadence() };
+
+  pauseStats() {
+    const { deck, pov } = this.cadence;
+    deck.suspend();
+    pov.suspend();
+    return { deck: deck.stats(), pov: pov.stats(), compressed: !!(this.parts.finishes.grain instanceof T.CompressedArrayTexture) };
+  }
   private rooms = new Map<string, T.Box3>();
   pov: boolean;
   /** Aviso para quien entra en una partida empezada antes de tener todos los modelos. */
   private loading: HTMLElement | null = null;
   private retry = 0;
+  private preparation?: Promise<void>;
+  stage: 'cargo' | 'light' | 'deck' | 'ready' = 'cargo';
 
   static open(world: GameScene): DeckView | null {
     if (world.view !== 'deck' && world.view !== 'pov') return null;
@@ -79,7 +95,7 @@ export class DeckView {
     this.reflection = new DeckReflection(this.scene, world.map, this.camera, renderer);
     this.pov = world.view === 'pov';
     this.parts.repaint({ [Paint.Edge]: this.hull.edge, [Paint.Stripe]: this.hull.stripe });
-    library.prefetch(world.shipStyle);
+    library.prefetch(world.shipStyle, renderer);
     for (const r of world.map.rooms) {
       this.rooms.set(
         r.id,
@@ -171,12 +187,18 @@ export class DeckView {
       { signal },
     );
     window.addEventListener('blur', () => this.unlock(), { signal });
+    document.addEventListener('visibilitychange', () => {
+      this.cadence.deck.suspend();
+      this.cadence.pov.suspend();
+    }, { signal });
     document.body.classList.toggle('first-person', this.pov);
     this.resize();
   }
 
   toggle() {
     this.unlock();
+    this.cadence.deck.suspend();
+    this.cadence.pov.suspend();
     this.pov = !this.pov;
     this.turnH = this.turnV = 0;
     this.follow.set(this.world.player.x / 16, this.world.player.y / 16);
@@ -192,6 +214,9 @@ export class DeckView {
     this.h = Math.max(1, this.world.scale.height);
     (this.scene.fog as T.FogExp2).density = (this.pov ? 0.114 : 0.036) * this.hull.fog;
     this.camera.aspect = this.w / this.h;
+    // La cámara alta nunca se acerca al suelo. Aprovechar su rango de profundidad
+    // separa la pintura, las gotas y el metal incluso con un búfer de 16 bits.
+    this.camera.near = this.pov ? 0.065 : 0.65;
     this.camera.fov = this.pov ? (this.w < this.h ? 82 : 72) : 43;
     this.camera.updateProjectionMatrix();
     const scale = Math.min(
@@ -291,16 +316,65 @@ export class DeckView {
     this.loading.textContent = `Cargando la nave · ${Math.round(library.progress(shipStyle) * 100)} %`;
   }
 
+  /** El briefing y el botón de fichar comparten la misma preparación y el mismo contexto WebGL. */
+  prepare() {
+    return this.preparation ??= this.prime().catch(error => {
+      this.preparation = undefined;
+      this.stage = 'cargo';
+      throw error;
+    });
+  }
+
+  private async prime() {
+    await library.ready(this.world.shipStyle);
+    const signal = this.controller.signal;
+    if (signal.aborted) return;
+    this.stage = 'light';
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    if (signal.aborted) return;
+    const other = prepareSuit(this.parts, saves.data.look.uniform, saves.data.look.hat, this.pov);
+    this.render('prepare');
+    const gpu = this.renderer;
+    const gl = gpu.getContext() as WebGL2RenderingContext;
+    if (gl.isContextLost()) throw new Error('WebGL interrumpido');
+    gpu.initTexture(this.parts.finishes.grain);
+    gpu.initRenderTarget(this.reflection.surface.getRenderTarget());
+    // Un controlador sin compilación paralela puede terminar el trabajo al pintar.
+    this.scene.add(other);
+    try {
+      if (gpu.extensions.has('KHR_parallel_shader_compile'))
+        await deadline(gpu.compileAsync(this.scene, this.camera), 5000).catch(() => {});
+      else gpu.compile(this.scene, this.camera);
+    } finally { other.removeFromParent(); }
+    if (signal.aborted) return;
+    this.stage = 'deck';
+    gpu.render(this.scene, this.camera);
+    const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (fence) {
+      gl.flush();
+      const end = performance.now() + 5000;
+      while (!signal.aborted && performance.now() < end && gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED)
+        await new Promise<void>(resolve => setTimeout(resolve, 16));
+      if (!signal.aborted) gl.deleteSync(fence);
+    }
+    if (signal.aborted) return;
+    if (gl.isContextLost()) throw new Error('WebGL interrumpido');
+    this.stage = 'ready';
+  }
+
   /** Una actualización explícita debe reflejar también cambios de posición o de gravedad fuera del bucle. */
-  render(mode: 'frame' | 'immediate' = 'immediate') {
+  render(mode: 'frame' | 'immediate' | 'prepare' = 'immediate') {
     const w = this.world;
+    const cadence = this.pov ? this.cadence.pov : this.cadence.deck;
+    if (mode === 'frame' && (w.ui.modal || w.sys.isPaused())) cadence.suspend();
+    if (mode === 'frame' && !w.started && this.stage !== 'ready') return;
     this.waitForModels();
     if (this.w !== w.scale.width || this.h !== w.scale.height) this.resize();
     if (w.ui.modal && document.pointerLockElement === w.game.canvas) this.unlock();
     if (this.parts.refresh()) this.dirty = true;
-    if (!this.dirty && (!w.started || w.over || w.sys.isPaused())) return;
+    if (mode === 'frame' && !this.dirty && (!w.started || w.over || w.sys.isPaused())) return;
     const gl = this.renderer.getContext() as WebGL2RenderingContext;
-    if (document.hidden || gl.isContextLost()) return;
+    if ((mode === 'frame' && document.hidden) || gl.isContextLost()) return;
     const playing = w.started && !w.over && !w.sys.isPaused();
     this.elapsed = playing ? Math.min(this.elapsed + w.game.loop.delta / 1000, 0.05) : 0;
     // Si la GPU sigue con el fotograma anterior, Phaser puede procesar la entrada
@@ -394,8 +468,13 @@ export class DeckView {
       this.bounce.color.setHex(0xff6420);
       this.bounce.intensity = fx ? 6.4 + Math.sin(t * 17) + 0.7 * Math.sin(t * 29) : 6;
     }
-    this.sun.position.set(x - 4, 9, z - 2.6);
-    this.sun.target.position.set(x, 0, z);
+    // Centrar en texeles completos en el espacio del sol. La misma esquina
+    // de la nave conserva su muestra de sombra cuando la cámara avanza.
+    const shadow = this.sun.shadow;
+    const unit = (shadow.camera.right - shadow.camera.left) / shadow.mapSize.x;
+    const anchor = this.sun.target.position.set(x, 0, z).applyMatrix4(toLight);
+    anchor.multiplyScalar(1 / unit).round().multiplyScalar(unit).applyMatrix4(lightAxes);
+    this.sun.position.copy(anchor).add(solar);
     this.sun.intensity = 1.48 * level * this.hull.brightness;
     this.fill.intensity = 0.085 + level * 0.29;
     this.rim.position.set(x + 1.24, 2.1, z - 1.42);
@@ -415,13 +494,15 @@ export class DeckView {
     const k = this.parts;
     k.begin(cam, this.visibleRooms(room), x, z);
     const echo = w.watch?.enabled && w.started && !w.over ? w.watch.data.signal : null;
-    buildDeck(k, w.shipStyle, w.map, x, z, span, power, t, this.pov, w.pairs, echo, fx, w.ship.gravity);
+    buildDeck(k, w.shipStyle, w.map, x, z, span, power, t, this.pov, w.pairs, echo, fx, w.ship.gravity, w.t);
     buildCast(k, w, this.pov ? cam.position.x : x, this.pov ? cam.position.z : z, span, this.pov, this.yaw, pose);
     this.atmosphere.update(k, w, room, x, z, this.pov, level, fx);
     k.finish();
     this.reflection.update(w, fx ? t : 0);
+    if (mode === 'prepare') return;
     this.renderer.render(this.scene, cam);
     if (playing) this.pending = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (mode === 'frame' && playing && !w.ui.modal && !this.loading) cadence.draw(performance.now());
   }
 
   destroy() {

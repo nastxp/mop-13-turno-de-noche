@@ -1,11 +1,14 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { cargo, deadline, unpack } from './cargo';
 import type { ShipStyle } from '../../data/fleet';
 
 /** Modelos creados en Blender (art/blender). Cada archivo se descarga y prepara una sola vez. */
 const urls = import.meta.glob('./models/*.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 const grainUrl = new URL('./models/grano.webp', import.meta.url).href;
+const compressedUrl = new URL('./models/grano.ktx2', import.meta.url).href;
 const fileOf = (name: string) => urls['./models/' + name + '.glb'];
 
 /** Geometría de una pieza fija, con su versión lejana y su cristal si lo tiene. */
@@ -34,12 +37,41 @@ export class Skinned {
     const key = names.join() + far + (only?.source ?? '');
     let geo = this.outfits.get(key);
     if (!geo) {
-      const parts = names.map((n) => this.garments.get(n + (far ? '~' : '')) ?? this.garments.get(n)).filter((g) => !!g);
+      const armored = names[0] === 'cuerpo_eclipse';
+      const parts = names.map(n => n === 'cuerpo_eclipse' ? 'cuerpo' : n)
+        .map((n) => this.garments.get(n + (far ? '~' : '')) ?? this.garments.get(n)).filter((g) => !!g);
       if (!parts.length) return undefined;
       geo = merge(parts, only && new Set(this.bones.flatMap((b, i) => (only.test(b.name) ? [i] : []))));
+      if (armored) eclipse(geo);
       this.outfits.set(key, geo);
     }
     return geo;
+  }
+}
+
+/** Corte reforzado de Eclipse. Remodela la copia ya cosida, conservando el esqueleto,
+ * el agarre de los guantes, las suelas y el ajuste del gorro. No se dibuja un traje debajo. */
+function eclipse(geo: T.BufferGeometry) {
+  const pos = geo.getAttribute('position'), surface = geo.getAttribute('_surf');
+  const normal = geo.getAttribute('normal'), n = new T.Vector3();
+  const smooth = T.MathUtils.smoothstep;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i), side = Math.abs(x);
+    const shoulder = smooth(y, .76, .99) * (1 - smooth(y, 1.06, 1.16));
+    const guards = smooth(y, .11, .26) * (1 - smooth(y, .51, .65));
+    const visor = smooth(y, 1.15, 1.27) * (1 - smooth(y, 1.41, 1.51));
+    const sleeve = smooth(side, .28, .36) * (1 - smooth(side, .45, .51));
+    const width = 1 + .19 * shoulder + .11 * guards + .085 * visor + .036 * sleeve;
+    const depth = 1 + .12 * shoulder + .17 * guards + .17 * sleeve + .055 * visor;
+    pos.setXYZ(i, x * width, y, z * depth);
+    n.fromBufferAttribute(normal, i);
+    n.set(n.x / width, n.y, n.z / depth).normalize();
+    normal.setXYZ(i, n.x, n.y, n.z);
+    const tag = Math.round(surface.getW(i) * 256);
+    if ((tag >> 4) !== 1 || shoulder + guards + sleeve < .28) continue;
+    surface.setX(i, .29);
+    surface.setY(i, .69);
+    surface.setW(i, (2 * 16 + (tag & 15)) / 256);
   }
 }
 
@@ -88,21 +120,40 @@ function merge(parts: T.BufferGeometry[], only?: Set<number>) {
   let base = 0;
   const bones = geo.getAttribute('skinIndex'),
     weights = geo.getAttribute('skinWeight');
-  /** Peso de los huesos pedidos en un vértice. Solo se usa para los brazos en primera persona. */
-  const share = (v: number) => {
-    let sum = 0;
-    for (let c = 0; c < 4; c++) if (only!.has(bones.getComponent(v, c))) sum += weights.getComponent(v, c);
-    return sum;
-  };
+  // El mismo vértice puede participar en decenas de triángulos. Calcular su peso una sola vez.
+  const share = only && new Float32Array(total);
+  if (only && share) {
+    for (let v = 0; v < total; ++v)
+      for (let c = 0; c < 4; c++) if (only.has(bones.getComponent(v, c))) share[v] += weights.getComponent(v, c);
+  }
   for (const p of parts) {
     const src = p.index!;
     for (let i = 0; i < src.count; i += 3) {
       const a = src.getX(i) + base,
         b = src.getX(i + 1) + base,
         c = src.getX(i + 2) + base;
-      if (!only || share(a) + share(b) + share(c) > 1.6) index.push(a, b, c);
+      if (!share || share[a] + share[b] + share[c] > 1.6) index.push(a, b, c);
     }
     base += p.getAttribute('position').count;
+  }
+  if (only) {
+    // Recortar también los atributos. La vista de brazos no conserva otro cuerpo entero en la GPU.
+    const remap = new Int32Array(total).fill(-1);
+    let used = 0;
+    for (let i = 0; i < index.length; i++) {
+      const v = index[i];
+      if (remap[v] < 0) remap[v] = used++;
+      index[i] = remap[v];
+    }
+    for (const [name, attribute] of Object.entries(geo.attributes)) {
+      const { array, itemSize, normalized } = attribute;
+      const out = new (array.constructor as Uint8ArrayConstructor)(used * itemSize);
+      for (let v = 0; v < total; ++v) {
+        if (remap[v] < 0) continue;
+        for (let c = 0; c < itemSize; ++c) out[remap[v] * itemSize + c] = array[v * itemSize + c];
+      }
+      geo.setAttribute(name, new T.BufferAttribute(out, itemSize, normalized));
+    }
   }
   geo.setIndex(index);
   return geo;
@@ -132,13 +183,29 @@ function bake(mesh: T.Mesh, shared: Map<object, T.BufferGeometry>) {
   return geo;
 }
 
+let workers: boolean | undefined;
 async function loadFile(name: string) {
+  if (workers === undefined) {
+    workers = false;
+    try {
+      MeshoptDecoder.useWorkers(navigator.hardwareConcurrency >= 6 ? 2 : 1);
+      workers = true;
+    } catch { /* navegadores sin Worker o con políticas restrictivas */ }
+  }
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
   const url = fileOf(name);
   if (!url) throw new Error('Falta el modelo ' + name);
-  const gltf = await loader.loadAsync(url, (e) => {
-    if (e.total) progress.set(name, Math.min(0.99, e.loaded / e.total));
+  const gltf = await cargo(name, url, async (bytes) => {
+    progress.set(name, 0.6);
+    if (workers) {
+      try { return await deadline(loader.parseAsync(bytes, ''), 6500); }
+      catch {
+        workers = false;
+        try { MeshoptDecoder.useWorkers(0); } catch { /* ya está cerrado */ }
+      }
+    }
+    return loader.parseAsync(bytes, '');
   });
   gltf.scene.updateMatrixWorld(true);
   const shared = new Map<object, T.BufferGeometry>();
@@ -177,7 +244,7 @@ function request(name: string): Promise<void> {
   let job = pending.get(name);
   if (!job) {
     progress.set(name, 0);
-    job = loadFile(name).catch((error) => {
+    job = unpack(() => loadFile(name)).catch((error) => {
       pending.delete(name);
       throw error;
     });
@@ -186,13 +253,21 @@ function request(name: string): Promise<void> {
   return job;
 }
 
-const forShip = (ship: ShipStyle) => [...common, 'nave_' + ship, ...fauna];
+const manifests = new Map<ShipStyle, string[]>();
+function forShip(ship: ShipStyle) {
+  let list = manifests.get(ship);
+  if (!list) {
+    list = ['nave_' + ship, ...common, ...fauna];
+    manifests.set(ship, list);
+  }
+  return list;
+}
 
 export const library = {
   /** Descarga anticipada desde la portada. Un fallo se reintenta al empezar el turno. */
-  prefetch(ship: ShipStyle) {
+  prefetch(ship: ShipStyle, renderer?: T.WebGLRenderer) {
     for (const name of forShip(ship)) request(name).catch(() => {});
-    grain().catch(() => {});
+    if (renderer) grain(renderer).catch(() => {});
   },
   async ready(ship: ShipStyle) {
     await Promise.all([...forShip(ship).map(request), grain()]);
@@ -200,7 +275,7 @@ export const library = {
   isReady: (ship: ShipStyle) => forShip(ship).every((n) => progress.get(n) === 1) && grainReady,
   progress(ship: ShipStyle) {
     const names = forShip(ship);
-    return names.reduce((n, name) => n + (progress.get(name) ?? 0), 0) / names.length;
+    return names.reduce((n, name) => n + (progress.get(name) ?? 0), Number(grainReady)) / (names.length + 1);
   },
   get version() {
     return version;
@@ -214,32 +289,48 @@ export const library = {
 
 let grainJob: Promise<void> | null = null;
 let grainReady = false;
+let compressed: T.CompressedArrayTexture | undefined;
 let grainPixels: Uint8Array<ArrayBuffer> | null = null;
 const SIZE = 512,
   LAYERS = 8;
 
-/** Las ocho capas de microrrelieve llegan en una tira vertical. */
-function grain() {
-  grainJob ??= new Promise<void>((resolve, reject) => {
-    const image = new Image();
-    image.onload = () => {
-      const c = document.createElement('canvas');
-      c.width = SIZE;
-      c.height = SIZE * LAYERS;
-      const g = c.getContext('2d', { willReadFrequently: true })!;
-      g.drawImage(image, 0, 0);
-      grainPixels = new Uint8Array(g.getImageData(0, 0, SIZE, SIZE * LAYERS).data.buffer as ArrayBuffer);
-      grainReady = true;
-      version++;
-      resolve();
-    };
-    image.onerror = () => {
-      grainJob = null;
-      reject(new Error('No se pudo cargar el grano de los materiales'));
-    };
+/** Ocho capas con pirámide de mipmaps. Una textura por contexto, sin crear un segundo lienzo WebGL. */
+async function transcode(renderer: T.WebGLRenderer) {
+  const loader = new KTX2Loader().setWorkerLimit(1).detectSupport(renderer);
+  try {
+    const texture = await deadline(cargo('grano', compressedUrl, bytes =>
+      new Promise<T.CompressedTexture>((resolve, reject) => loader.parse(bytes, resolve, reject))), 8000);
+    if (!(texture instanceof T.CompressedArrayTexture) || texture.image.width !== SIZE ||
+        texture.image.height !== SIZE || texture.image.depth !== LAYERS || texture.mipmaps.length !== 10 ||
+        Number(texture.format) === T.RGBAFormat) throw new Error('Formato de textura no acelerado');
+    compressed = texture;
+  } finally { loader.dispose(); }
+}
+
+function grain(renderer?: T.WebGLRenderer) {
+  const accelerated = renderer && ['WEBGL_compressed_texture_etc', 'WEBGL_compressed_texture_s3tc',
+    'WEBGL_compressed_texture_astc', 'EXT_texture_compression_bptc'].some(ext => renderer.extensions.has(ext));
+  return grainJob ??= (renderer && accelerated ? transcode(renderer).catch(webp) : webp()).then(() => {
+    grainReady = true;
+    version++;
+  }).catch(error => { grainJob = null; throw error; });
+}
+
+async function webp() {
+  const image = new Image();
+  await deadline(new Promise<void>((resolve, reject) => {
+    image.onload = () => resolve();
+    image.onerror = () => reject(new Error('No se pudo cargar el grano de los materiales'));
     image.src = grainUrl;
-  });
-  return grainJob;
+  }), 15000);
+  const c = document.createElement('canvas');
+  c.width = SIZE;
+  c.height = SIZE * LAYERS;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  if (!g) throw new Error('Memoria insuficiente para las texturas');
+  g.drawImage(image, 0, 0);
+  grainPixels = new Uint8Array(g.getImageData(0, 0, SIZE, SIZE * LAYERS).data.buffer as ArrayBuffer);
+  c.width = c.height = 0;
 }
 
 /** Zonas recoloreables. Los números coinciden con PAINT en art/blender/kit.py. */
@@ -307,8 +398,21 @@ mat3 grainFrame(vec3 eye, vec3 n, vec2 st) {
 }
 `;
 
+// Patrón de filtrado constante para superficies duras. El giro por píxel de pantalla
+// del filtro PCF hace centellear los bordes metálicos finos al desplazar la cámara.
+const shadowFilter = T.ShaderChunk.shadowmap_pars_fragment.replace(
+  /interleavedGradientNoise\( gl_FragCoord\.xy \)/g, '0.381966',
+);
+
+// Luces con un radio físico mínimo, para que el punto móvil no queme el metal al rozarlo.
+const areaLight = T.ShaderChunk.lights_pars_begin.replace(
+  'max( pow( lightDistance, decayExponent ), 0.01 )',
+  '( pow( lightDistance, decayExponent ) + 0.16 )',
+);
+
 export class Finish {
-  readonly grain: T.DataArrayTexture;
+  grain: T.DataArrayTexture | T.CompressedArrayTexture;
+  private sampler: { value: T.Texture };
   private cache = new Map<string, T.MeshStandardMaterial>();
   private seen = -1;
   readonly rim = new T.Color(0x000000);
@@ -318,13 +422,23 @@ export class Finish {
   constructor() {
     this.grain = new T.DataArrayTexture(new Uint8Array(4 * LAYERS).fill(128), 1, 1, LAYERS);
     this.grain.wrapS = this.grain.wrapT = T.RepeatWrapping;
+    this.sampler = { value: this.grain };
     this.refresh();
   }
 
   /** Devuelve true cuando llega un modelo o el grano y hay que volver a dibujar. */
   refresh() {
     if (this.seen === version) return false;
-    if (grainPixels && this.grain.image.width === 1) {
+    if (compressed && this.grain.image.width === 1) {
+      this.grain.dispose();
+      this.grain = compressed.clone();
+      this.grain.wrapS = this.grain.wrapT = T.RepeatWrapping;
+      this.grain.minFilter = T.LinearMipmapLinearFilter;
+      this.grain.magFilter = T.LinearFilter;
+      this.grain.anisotropy = 8;
+      this.grain.needsUpdate = true;
+      this.sampler.value = this.grain;
+    } else if (grainPixels && this.grain.image.width === 1 && this.grain instanceof T.DataArrayTexture) {
       this.grain.dispose();
       this.grain.image = { data: grainPixels, width: SIZE, height: SIZE, depth: LAYERS };
       this.grain.minFilter = T.LinearMipmapLinearFilter;
@@ -353,7 +467,7 @@ export class Finish {
     }
     m.onBeforeCompile = (shader) => {
       shader.uniforms.uPaint = { value: paint };
-      shader.uniforms.uGrain = { value: this.grain };
+      shader.uniforms.uGrain = this.sampler;
       shader.uniforms.uGlow = { value: 2.6 };
       shader.uniforms.uRim = { value: this.rim };
       shader.uniforms.uHaze = { value: this.haze };
@@ -362,6 +476,8 @@ export class Finish {
         .replace('#include <common>', '#include <common>\n' + vertexHead)
         .replace('#include <color_vertex>', '#include <color_vertex>\n' + vertexBody);
       let f = shader.fragmentShader
+        .replace('#include <shadowmap_pars_fragment>', shadowFilter)
+        .replace('#include <lights_pars_begin>', areaLight)
         .replace('#include <common>', '#include <common>\n' + fragmentHead)
         .replace(
           '#include <color_fragment>',
@@ -381,7 +497,11 @@ export class Finish {
           `if (vLayer != 0) {
             vec3 bump = vec3((grainTexel.rg * 2.0 - 1.0) * vec2(0.85, 0.85), 1.0);
             normal = normalize(grainFrame(-vViewPosition, normal, vGrainUv) * bump);
-          }`,
+          }
+          // Filtrar los brillos subpíxel en biseles y microrrelieve.
+          vec3 gx = dFdx(normal), gy = dFdy(normal);
+          float variance = min(.085, .16 * (dot(gx, gx) + dot(gy, gy)));
+          roughnessFactor = min(1., sqrt(roughnessFactor * roughnessFactor + variance));`,
         )
         .replace(
           '#include <emissivemap_fragment>',

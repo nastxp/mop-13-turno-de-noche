@@ -147,13 +147,6 @@ export function surfaces() {
     // Piezas auxiliares sin modelo propio: zócalos, rótulos, remates y señales.
     alloy: new T.MeshStandardMaterial({ metalness: 0.62, roughness: 0.46 }),
     paint: new T.MeshStandardMaterial({ metalness: 0.2, roughness: 0.58 }),
-    water: new T.MeshStandardMaterial({
-      roughness: 0.083,
-      metalness: 0.61,
-      transparent: true,
-      opacity: 0.43,
-      depthWrite: false,
-    }),
     light: new T.MeshBasicMaterial({ toneMapped: false }),
     stencil: new T.MeshStandardMaterial({
       map: markings('stencil'),

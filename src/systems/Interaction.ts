@@ -56,9 +56,7 @@ export class Interaction {
         const c = m.tileCenter(pr.spots[0]?.tx ?? pr.tx, pr.spots[0]?.ty ?? pr.ty + pr.h);
         if (pr.kind === 'medPod') out.push({ id: `pod:${pr.id}`, x: c.x, y: c.y, label: `Depositar a ${body.name} en la cápsula médica`, dur: 1, prio: 4, range: 26,
           act: () => {
-            w.combat.deliver(body);
-            p.carrying = null;
-            p.body = null;
+            if (!w.combat.deliver(body, p)) return;
             bus.emit('body:delivered', body);
             w.fx.sparkle(c.x, c.y - 10, 10);
           } });
@@ -66,7 +64,7 @@ export class Interaction {
           act: () => { w.announce('bodyChute'); w.floatText(c.x, c.y - 20, 'Protocolo: NO', 'bad'); audio.sfx('error'); } });
       }
       out.push({ id: 'drop-body', x: p.x, y: p.y, label: 'Soltar el cuerpo', dur: 0.4, prio: -3, range: 999,
-        act: () => { w.combat.dropAt(body, p.x + p.aim.x * 8, p.y + 4); p.carrying = null; p.body = null; audio.sfx('pickup'); } });
+        act: () => { if (w.combat.dropAt(body, p.x + p.aim.x * 8, p.y + p.aim.y * 8, p)) audio.sfx('pickup'); } });
       return out;
     }
 
@@ -178,7 +176,11 @@ export class Interaction {
       for (const c of w.combat.corpses) {
         if (c.carried) continue;
         out.push({ id: `corpse:${c.id}`, x: c.x, y: c.y, label: `Recoger el cuerpo de ${c.name}`, dur: 1.2, prio: 2, range: 18,
-          act: () => { w.combat.pickUp(c); p.carrying = 'body'; p.body = c; audio.sfx('pickup'); p.say('Lo siento, compañero. A la enfermería.', true); } });
+          act: () => {
+            if (!w.combat.pickUp(c, p)) return;
+            audio.sfx('pickup');
+            p.say('Lo siento, compañero. A la enfermería.', true);
+          } });
       }
     }
     // secretos y gadgets

@@ -90,8 +90,38 @@ function instrument(c: BaseAudioContext, voice: Voice) {
   return buffer;
 }
 
+// El banco sigue al contexto de audio. Reintentar el turno reutiliza las muestras.
+const banks = new WeakMap<BaseAudioContext, Map<Voice, AudioBuffer>>();
+function bankFor(c: BaseAudioContext) {
+  let bank = banks.get(c);
+  if (!bank) {
+    bank = new Map<Voice, AudioBuffer>();
+    banks.set(c, bank);
+  }
+  return bank;
+}
+
 export class Score {
-  private bank = new Map<Voice, AudioBuffer>();
+  private bank: Map<Voice, AudioBuffer>;
+
+  /** Una voz por intervalo libre tras el primer gesto, sin iniciar la reproducción. */
+  static prepare(c: AudioContext) {
+    const bank = bankFor(c);
+    const queue: Voice[] = ['sub', 'keys', 'kick', 'hat', 'glass', 'rim'];
+    const next = () => {
+      if (!queue.length || c.state === 'closed') return;
+      const run = () => {
+        if (c.state === 'closed') return;
+        const voice = queue.shift()!;
+        if (!bank.has(voice)) bank.set(voice, instrument(c, voice));
+        next();
+      };
+      if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 350 });
+      else setTimeout(run, 32);
+    };
+    next();
+  }
+
   private out: GainNode;
   private padWave: PeriodicWave;
   private active = new Set<AudioScheduledSourceNode>();
@@ -106,6 +136,7 @@ export class Score {
     private c: BaseAudioContext,
     bus: AudioNode,
   ) {
+    this.bank = bankFor(c);
     this.out = c.createGain();
     this.out.connect(bus);
     this.padWave = c.createPeriodicWave(new Float32Array(7), new Float32Array([0, 1, 0.28, 0.13, 0.06, 0.025, 0.016]));

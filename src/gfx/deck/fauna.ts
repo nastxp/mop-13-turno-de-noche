@@ -23,14 +23,14 @@ const species: Record<string, { file: string; parts: string[]; gait: number }> =
 type Tones = Record<ShipStyle, [number, number, number]>;
 const tones: Record<string, Tones> = {
   rata: {
-    aurora: [0x9aa2c4, 0x4a5488, 0xff5a72],
-    fragua: [0x8a6a52, 0x4a342a, 0xff3a1c],
-    nexo: [0x5d8486, 0x27484e, 0x6dffc4],
+    aurora: [0x676978, 0x392937, 0xff361b],
+    fragua: [0x795243, 0x332427, 0xff5d13],
+    nexo: [0x466064, 0x232531, 0x9dff41],
   },
   invasor: {
-    aurora: [0x4f62ae, 0xaebdf0, 0x7af6ff],
-    fragua: [0x6e3338, 0xb4583c, 0xff6a1e],
-    nexo: [0x28505a, 0x6fb09a, 0x59ffca],
+    aurora: [0x29354d, 0x8d99a5, 0x67efff],
+    fragua: [0x48252a, 0xae6249, 0xff6512],
+    nexo: [0x193742, 0x688877, 0x59ffca],
   },
   insecto: {
     aurora: [0x5e6fba, 0xb7ecff, 0x9af0ff],
@@ -139,6 +139,21 @@ export function drawCreature(k: Parts, id: object, key: string, p: Pose, size: n
   take('amenaza', wrap(a.t / 1.5), a.threat);
   take('reposo', wrap(a.t / 3 + rig.seed), 1);
   rig.settle();
+  // El cráneo anticipa el giro y luego se fija en la presa. El ataque conserva
+  // los tiempos de la simulación incluso si se está interpolando una réplica.
+  if ((key === 'rata' || key === 'invasor') && !(flags & (Hunt.Frozen | Hunt.Dead | Hunt.Stunned))) {
+    const rat = key === 'rata';
+    const alert = (1 - a.leap) * (1 - a.bite) * (1 - a.coil);
+    const sniff = Math.pow(Math.max(0, Math.sin(a.t * 3.6 + rig.seed * 8)), 4) * alert;
+    const scan = (1 - a.threat) * alert * Math.sin(a.t * (rat ? 7.3 : 2.4));
+    rig.twist('cabeza', rat ? sniff * .18 : -.12 * a.coil, scan * .21, rat ? 0 : .16 * sniff);
+    rig.twist('mandibula', -(rat ? .09 : .21) * (a.coil + .4 * a.threat), 0, 0);
+    if (rat) {
+      rig.twist('oreja_L', .32 * sniff, 0, -.18 * a.threat);
+      rig.twist('oreja_R', -.18 * sniff, 0, .18 * a.threat);
+      rig.twist('cola1', 0, .17 * Math.sin(a.t * 6.7) * alert, 0);
+    } else rig.twist('cuello', .16 * a.coil, -.13 * scan, -.08 * sniff);
+  }
   const tilt = lifted * Math.sin(k.animation.time * 1.81 + p.x + 0.62 * p.z);
   const spin = a.skid * 0.45 + a.slump * 0.12;
   rig.place(

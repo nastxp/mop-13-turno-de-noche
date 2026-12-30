@@ -34,6 +34,8 @@ for (const dep of ['phaser', 'three', '@fontsource/barlow', '@fontsource/chakra-
   cpSync(join(root, 'node_modules', dep, name), join(licenses, basename(dep) + '.txt'));
 }
 
+cpSync(join(root, 'src/gfx/deck/models/basis-LICENSE.txt'), join(licenses, 'basis.txt'));
+
 // El despliegue aislado no necesita ni src/ ni las dependencias de desarrollo.
 const files = {};
 function record(dir) {

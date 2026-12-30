@@ -29,6 +29,8 @@ En **Vista** elige **Cubierta 3D** para ver al conserje desde arriba o **POV · 
 
 Las dos cámaras comparten **un único nivel gráfico**. La lona de la estación reacciona a la ventilación y a la gravedad. Una fuga se refleja en las baldosas, la fregona deja marcas que se secan y las pantallas indican el oxígeno y la energía reales del turno. [Ver la comparación y las pruebas gráficas](docs/GRAFICOS.md).
 
+El hangar prepara los modelos, las luces y la primera imagen mientras lees el parte. Al volver, el navegador puede reutilizar la nave guardada. Abre **Pausa → Rendimiento** para comparar la fluidez de las dos cámaras en tu equipo. [Cómo se hizo y cómo repetir las mediciones](docs/RENDIMIENTO.md).
+
 Vistas exportadas del motor con la semilla `ORBITA`, la interfaz oculta y el encuadre ajustado para comparar las cámaras. [Ver el laboratorio](docs/img/laboratorio.webp) · [Tripulación reunida para comparar los trajes](docs/img/equipo.webp) · [Revisión técnica, pruebas y mejoras pendientes](docs/REVISION.md)
 
 ### Fauna del turno de noche
@@ -147,6 +149,7 @@ Acércate a una avería y pulsa **E** (teclado o pantalla táctil) o **A** (mand
 | Inodoro | Bombea tres bares o purga dos hasta la presión marcada y descarga. |
 | Cortocircuito o generador | Gira los contactos hasta que la corriente llegue de IN a OUT y alimente todas las piezas. |
 | Fuga | Alinea los tres volantes hacia arriba. Cada giro también mueve el volante contiguo a la derecha. |
+| Golpe de ariete | Tienes 36 s para reparar la tubería antes de que falle el cuadro. El criopulverizador detiene la cuenta durante 40 s. Puedes confiar la reparación al equipo y secar el suelo. |
 | Brecha | Aprieta los pernos por parejas opuestas siguiendo la luz del parche. |
 | Reactor | Combina los módulos para sumar la potencia indicada en MW. |
 

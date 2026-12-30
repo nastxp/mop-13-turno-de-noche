@@ -247,6 +247,11 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .card h3 { font-family: var(--px); font-size: 12px; color: var(--cyan); margin: 18px 0 8px; font-weight: normal; }
 .card p, .card li { font-size: 17px; line-height: 1.1; margin: 6px 0; }
 .card .row-btns { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+.brief .launch-status { margin-top: 10px; color: #b7d5d9; display: flex; gap: 12px; align-items: center; font: 500 14px Barlow, sans-serif; font-variant-numeric: tabular-nums; }
+.launch-status progress { flex: 1; min-width: 46px; width: auto; height: 6px; border: 0; border-radius: 2px; overflow: hidden; background: #263d45; accent-color: #69e5d6; }
+.launch-status progress::-webkit-progress-bar { background-color: #263d45; }
+.launch-status progress::-webkit-progress-value { background-color: #69e5d6; }
+.launch-status progress::-moz-progress-bar { background-color: #69e5d6; }
 
 .card.sub-menu { max-width: 594px; }
 .menu-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(204px, 100%), 1fr)); gap: 12px; margin: 14px 0; }
@@ -909,3 +914,8 @@ button { font-weight: 700; font-size: 13px; letter-spacing: .06em; border-width:
   .brief .memo .hdr {gap:6px;font-size:10px;}
   .door-grid .echo-target::after {width:5px;height:5px;right:2px;}
 }
+
+.cadence { margin-top: 16px; text-align: left; color: #b7d5d9; font-size: 15px; font-variant-numeric: tabular-nums; }
+.cadence summary { cursor: pointer; color: #8ce7e1; padding-block: 6px; }
+.cadence ul { padding-left: 18px; margin: 8px 0; }
+.cadence li { margin-bottom: 5px; }

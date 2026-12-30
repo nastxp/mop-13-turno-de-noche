@@ -140,7 +140,8 @@ export class Atmosphere {
     for (let j = 0; j < 3; j++) {
       const x = col + (j === 0 ? 0 : j === 1 ? -4 : 4);
       const available = w.map.roomAtPx(x * 16, row * 16) === room;
-      const fade = 1 - T.MathUtils.smoothstep(Math.abs(px - x), 3.75, 5.95);
+      const fade = (1 - T.MathUtils.smoothstep(Math.abs(px - x), 3.75, 5.95))
+        * (1 - T.MathUtils.smoothstep(Math.abs(pz - row), .87, 1.5));
       const density = (pov ? 0.104 : 0.041) * (power ? level : 0.44) * hull.fog * fade;
       finish.shafts[j].set(x, 1.67, row, available ? density * (1 + 0.055 * Math.cos(x + t * 1.7)) : 0);
       if (!motion || !available || !power || !k.inView(x, 1, row, 1.3)) continue;

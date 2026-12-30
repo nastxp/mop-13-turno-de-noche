@@ -103,6 +103,12 @@ export class ResponseSystem {
       if (busy < (w.emerg.roomFireCount(room) > 5 ? 2 : 1)) this.give(['tecnico', 'mantenimiento'], 'fire', room, room, pos.x, pos.y);
     }
     for (const b of w.emerg.breaches) if (!b.sealed && !this.assignee(b)) this.give(['tecnico'], 'breach', b.room, b, b.x, b.y + 10);
+    // Antes que una incidencia ordinaria, impedir que la fuga alcance el cuadro.
+    const critical = w.emerg.pressure?.pipe;
+    if (critical?.leaking && !this.assignee(critical)) {
+      const point = w.map.tileCenter(critical.spot.tx, critical.spot.ty);
+      this.give(['tecnico', 'mantenimiento'], 'fixture', critical.room, critical, point.x, point.y);
+    }
     for (const f of w.map.fixtures) {
       if (!(f.broken || f.leaking) || this.assignee(f)) continue;
       if (f.isGravity && w.rules.has('gravedad_cero')) continue;

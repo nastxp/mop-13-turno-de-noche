@@ -11,7 +11,7 @@ import type { Crew } from '../entities/Crew';
 import type { Dirt } from './ContaminationSystem';
 import type { GameScene } from '../scenes/GameScene';
 
-interface Wet { x: number; y: number; t: number; sprite: Phaser.GameObjects.Image }
+interface Wet { x: number; y: number; t: number }
 type PKind = 'foam' | 'mist' | 'ice';
 interface Particle { kind: PKind; x: number; y: number; vx: number; vy: number; life: number; sprite: Phaser.GameObjects.Image; npc: Crew | null }
 
@@ -21,6 +21,16 @@ interface PState { wetTimer: number; mopSoundT: number; smearT: number; hitCd: n
 /** Herramientas de limpieza y sus efectos (buenos y malos) sobre el mundo. */
 export class CleaningSystem {
   wet: Wet[] = [];
+  private dry: Wet[] = [];
+
+  /** Un máximo de 60 huellas físicas, sin crear un sprite por pasada de la fregona. */
+  private trail(x: number, y: number) {
+    const sample = this.wet.length === 60 ? this.wet.shift()! : this.dry.pop() ?? { x, y, t: 4 };
+    sample.x = x;
+    sample.y = y;
+    sample.t = 4;
+    this.wet.push(sample);
+  }
   parts: Particle[] = [];
   /** chorros de extintor de la tripulación activos (el anfitrión los envía a los invitados) */
   npcSprays = new Map<Crew, { x: number; y: number; tx: number; ty: number; t: number }>();
@@ -94,9 +104,7 @@ export class CleaningSystem {
       s.wetTimer -= dt;
       if (s.wetTimer <= 0 && tool === 'fregona') {
         s.wetTimer = 0.22;
-        const sprite = w.add.image(head.x, head.y, 'fx_wet').setDepth(DEPTH.wet).setAlpha(0.9).setScale(HD);
-        this.wet.push({ x: head.x, y: head.y, t: 4, sprite });
-        if (this.wet.length > 60) { const o = this.wet.shift(); o?.sprite.destroy(); }
+        this.trail(head.x, head.y);
       }
       s.mopSoundT -= dt;
       if (s.mopSoundT <= 0 && p.isLocal) { s.mopSoundT = 0.28; audio.sfx('mop'); }
@@ -192,9 +200,7 @@ export class CleaningSystem {
     s.wetTimer -= dt;
     if (s.wetTimer <= 0 && !superMop) {
       s.wetTimer = 0.22;
-      const sprite = w.netLocal(() => w.add.image(head.x, head.y, 'fx_wet').setDepth(DEPTH.wet).setAlpha(0.9).setScale(HD));
-      this.wet.push({ x: head.x, y: head.y, t: 4, sprite });
-      if (this.wet.length > 60) { const o = this.wet.shift(); o?.sprite.destroy(); }
+      this.trail(head.x, head.y);
     }
     s.mopSoundT -= dt;
     if (s.mopSoundT <= 0) { s.mopSoundT = 0.28; this.owned(p, () => audio.sfx('mop')); }
@@ -202,7 +208,7 @@ export class CleaningSystem {
       ts.dur = Math.max(0, ts.dur - dt * (cleaned ? 0.2 : 0.08));
       if (ts.dur <= 0 && !ts.broken) { ts.broken = true; w.stats.mopsBroken++; audio.sfx('break'); p.say('¡Se ha partido la fregona! Hay otra en la Estación.', true); }
       for (const f of w.map.fixtures) {
-        if (f.kind !== 'panel' || f.broken) continue;
+        if (f.kind !== 'panel' || f.broken || f.graceT > 0 || f === w.emerg.pressure?.panel) continue;
         const c = w.map.tileCenter(f.spot.tx, f.spot.ty);
         if (Math.hypot(c.x - head.x, c.y - 4 - head.y) < 14) {
           if (w.t - this.warnedPanel > 20) { this.warnedPanel = w.t; p.setEmote('sweat', 1.5); w.floatText(c.x, c.y - 26, '¡Agua cerca del panel!', 'bad'); }
@@ -340,8 +346,10 @@ export class CleaningSystem {
     for (let i = this.wet.length - 1; i >= 0; i--) {
       const p = this.wet[i];
       p.t -= dt;
-      p.sprite.setAlpha(Math.max(0, p.t / 4) * 0.9);
-      if (p.t <= 0) { p.sprite.destroy(); this.wet.splice(i, 1); }
+      if (p.t <= 0) {
+        this.dry.push(p);
+        this.wet.splice(i, 1);
+      }
     }
     const espumaUp = (1 + 0.5 * (w.upg.espuma_xl ?? 0)) * (w.spec === 'emergencias' ? 1.5 : 1);
     const disUp = (1 + 0.5 * (w.upg.desinfectante_plus ?? 0)) * (w.spec === 'sanitario' ? 1.6 : 1) / (w.memoryMoldResist ? 1.3 : 1);
@@ -414,7 +422,7 @@ export class CleaningSystem {
   }
 
   destroyAll() {
-    for (const p of this.wet) p.sprite.destroy();
+    this.dry.length = 0;
     for (const f of this.parts) f.sprite.destroy();
     this.wet = [];
     this.parts = [];

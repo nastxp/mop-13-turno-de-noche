@@ -1257,8 +1257,33 @@ private clearPreview?: () => void;
       <p class="bonus-tip"><b>Puertas gemelas</b> · Limpia dos residuos o el último en cada sala enfrentada. Termina arriba para ganar Turbo o abajo para ganar Agarre. Consulta el mapa.</p>
       <p class="pad-keys">A Interactuar · RT Usar · LT Correr · LB / RB Herramientas · Y Cámara · Menú Pausa</p>
       </details>${pilot(this.scene!)}
-      <div class="row-btns"><button class="primary" data-act="go">Fichar y empezar el turno</button></div></div>`);
+      <div class="row-btns"><button class="primary" data-act="go">Fichar y empezar el turno</button></div>
+      <div class="launch-status" role="status"><span></span><progress max="100"></progress></div></div>`);
     const watch = this.scene!.watch;
+    const { deck, shipStyle } = this.scene!;
+    const status = this.overlay.querySelector<HTMLElement>('.launch-status')!;
+    const label = status.querySelector('span')!;
+    const bar = status.querySelector('progress')!;
+    const prepare = () => {
+      const show = () => {
+        const step = deck?.stage ?? 'cargo';
+        const percent = Math.floor(library.progress(shipStyle) * 100);
+        const text = step === 'cargo' ? 'Modelos y texturas · ' + percent + ' %'
+          : step === 'light' ? 'Preparando luces y materiales'
+          : step === 'deck' ? 'Abriendo la cubierta' : 'Cubierta lista';
+        if (label.textContent !== text) label.textContent = text;
+        if (step === 'cargo' || step === 'ready') bar.value = step === 'ready' ? 100 : percent;
+        else bar.removeAttribute('value');
+      };
+      show();
+      const timer = setInterval(show, 120);
+      return (deck?.prepare() ?? library.ready(shipStyle)).then(show, error => {
+        label.textContent = 'Carga interrumpida · Pulsa Fichar para reintentar';
+        throw error;
+      }).finally(() => clearInterval(timer));
+    };
+    let task: Promise<void> | null = prepare();
+    task.catch(() => { task = null; });
     const clearPilot = bindPilot(this.overlay);
     this.on('[data-rig]',el=>{
       watch.select(el.dataset.rig as Build);
@@ -1282,23 +1307,23 @@ private clearPreview?: () => void;
         clearPilot?.();
         this.close(); onStart();
       };
-      const ship = this.scene!.shipStyle;
-      if (library.isReady(ship)) return begin();
+      if (deck?.stage === 'ready') return begin();
       // Con una conexión lenta el turno espera a los modelos: el reloj no corre mientras tanto.
       const button = this.overlay.querySelector<HTMLButtonElement>('[data-act="go"]')!;
       const text = button.textContent;
-      const show = () => { button.textContent = `Cargando la nave · ${Math.round(library.progress(ship) * 100)} %`; };
       button.disabled = true;
-      show();
-      const timer = setInterval(show, 150);
-      library.ready(ship).then(
+      button.textContent = 'Preparando el turno…';
+      status.scrollIntoView({ block: 'nearest' });
+      (task ??= prepare()).then(
         () => { if (button.isConnected) begin(); },
         () => {
+          task = null;
+          if (!button.isConnected) return;
           button.disabled = false;
           button.textContent = text;
           this.toast('No se han podido descargar los modelos de la nave. Revisa la conexión y vuelve a intentarlo.', 'alarm');
         },
-      ).finally(() => clearInterval(timer));
+      );
     });
   }
 
@@ -1306,6 +1331,11 @@ private clearPreview?: () => void;
     const sc = this.scene;
     if (!sc) return;
     const guest = sc.netRole === 'client';
+    const stats = sc.deck?.pauseStats();
+    const rate = (name: string, values: NonNullable<typeof stats>['deck']) => values
+      ? '<li><b>' + name + '</b> · ' + values.fps.toLocaleString('es-ES') + ' FPS · P95 ' + values.p95 + ' ms · ' +
+        values.slow + ' de ' + values.count + ' intervalos superan 50 ms</li>'
+      : '<li><b>' + name + '</b> · Faltan imágenes para medir</li>';
     this.open('pause', `<div class="card" style="max-width:520px"><h2>PAUSA</h2>
       <p>Semilla de esta nave: <b style="color:var(--yellow)">${esc(sc.cfg.seed)}</b> · Favores restantes: ${sc.favors}</p>
       ${sc.netRole !== 'solo' ? `<p style="color:var(--yellow)">Sala ${esc(mp.session?.code ?? '')}: la nave no se detiene mientras estás en pausa.</p>` : ''}
@@ -1318,7 +1348,11 @@ private clearPreview?: () => void;
         <button data-act="options">Opciones</button>
         ${guest ? '' : '<button data-act="restart">Reiniciar turno</button>'}
         <button data-act="quit">${guest ? 'Salir de la sala' : sc.cfg.duration ? 'Abandonar el turno' : 'Fichar la salida'}</button>
-      </div></div>`);
+      </div>
+      ${stats ? `<details class="cadence"><summary>Rendimiento</summary>
+        <ul>${rate('Cubierta 3D', stats.deck)}${rate('POV', stats.pov)}</ul>
+        <p>Texturas ${stats.compressed ? 'KTX2' : 'WebP'} · Últimos 240 intervalos por cámara como máximo. El 95 % duró lo indicado en P95 o menos. Un valor bajo indica mayor fluidez.</p>
+      </details>` : ''}</div>`);
     this.bindVolume();
     this.bindVoice();
     this.on('[data-act="camera"]', () => { sc.deck?.toggle(); this.close(); sc.setPaused(false); });
@@ -1368,8 +1402,7 @@ private clearPreview?: () => void;
     const panel = root.querySelector<HTMLElement>('[data-watch]');
     const state = sc.watch.snapshot();
     if(panel && state) {
-      const ai = sc.watch.adviser;
-      const label = state.online ? 'IA asistida' : ai.enabled ? 'IA en espera' : ai.used ? 'Modo local de respaldo' : 'IA local';
+      const label = sc.watch.pilotStatus();
       const markup = watchStatus(state,sc.shipStyle,label);
       if (this.panelText.get(panel) !== markup) {
         this.panelText.set(panel, markup);

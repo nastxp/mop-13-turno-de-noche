@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import type { GameScene } from '../../scenes/GameScene';
+import { Wetness } from './wetness';
 import { Tile, type ShipMap } from '../../world/ShipMap';
 
 // El plano termina en cada mamparo, incluidos los que se pliegan al pasar el jugador.
@@ -66,7 +67,8 @@ const shader = {
     color: { value: null },
     uWear: { value: null },
     uTime: { value: 0 },
-    uWater: { value: Array.from({ length: 8 }, () => new T.Vector4(0, 0, 0, 0)) },
+    uWater: { value: null },
+    uGrid: { value: new T.Vector2() },
   },
   vertexShader: /* glsl */ `
     uniform mat4 textureMatrix;
@@ -86,26 +88,20 @@ const shader = {
     varying float vPolish;
     uniform sampler2D tDiffuse;
     uniform sampler2D uWear;
-    uniform vec4 uWater[8];
+    uniform sampler2D uWater;
+    uniform vec2 uGrid;
     uniform float uTime;
     void main() {
       vec3 view = normalize(cameraPosition - vec3(vDeck.x, 0., vDeck.y));
       float fresnel = pow(1. - abs(view.y), 3.);
       vec3 grain = texture2D(uWear, vDeck * vec2(.37, .82)).rgb - .5;
       vec2 stain = texture2D(uWear, vDeck * .019).rg - .5;
-      vec2 ripple = vec2(0.);
-      float wet = 0.;
-      for (int i = 0; i < 8; i++) {
-        vec4 pool = uWater[i];
-        if (pool.z <= 0.) break;
-        vec2 d = vDeck - pool.xy;
-        float r = length(d);
-        float mask = 1. - smoothstep(.56, 1., r / pool.z + stain.x * .21);
-        wet = max(wet, mask * (pool.w < 0. ? -pool.w : 1.));
-        if (pool.w > 0. && mask > 0.) {
-          ripple += d * cos(43. * r - uTime * 14.) * mask * .011;
-        }
-      }
+      vec2 film = texture2D(uWater, (vDeck + stain * .085) * uGrid).rg;
+      float wet = smoothstep(.085, .76, film.r);
+      float rim = smoothstep(.055, .185, film.r) * (1. - smoothstep(.185, .36, film.r));
+      vec2 slope = vec2(dFdx(film.g), dFdy(film.g));
+      // El frente de la onda se aleja del surtidor. El gradiente está acotado también a ras del suelo.
+      vec2 ripple = clamp(slope, vec2(-.04), vec2(.04)) * .34 * sin(film.g * 37. + uTime * 12.) * smoothstep(.05, .3, film.g);
       vec2 edge = abs(fract(vDeck) - .5);
       float plate = 1. - smoothstep(.461, .495, max(edge.x, edge.y));
       vec2 uv = vMirror.xy / vMirror.w;
@@ -117,6 +113,7 @@ const shader = {
              + texture2D(tDiffuse, uv + dy).rgb + texture2D(tDiffuse, uv - dy).rgb) * .17;
       float coverage = 1. - smoothstep(9., 16., distance(cameraPosition.xz, vDeck));
       float coat = mix((.145 + grain.z * .065) * plate, .43, wet);
+      light += vec3(.045, .15, .235) * wet + vec3(.155, .39, .50) * rim;
       gl_FragColor = vec4(light, coverage * mix(vPolish, 1., wet) * min(.68, coat + fresnel * .36 * plate));
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -127,6 +124,8 @@ const shader = {
 export class DeckReflection {
   readonly surface: Reflector;
   private wear = patina();
+  readonly wet: Wetness;
+  private film: T.DataTexture;
   private uniforms: T.ShaderMaterial['uniforms'];
 
   constructor(scene: T.Scene, map: ShipMap, camera: T.Camera, renderer: T.WebGLRenderer) {
@@ -150,6 +149,12 @@ export class DeckReflection {
     material.depthWrite = false;
     this.uniforms = material.uniforms;
     this.uniforms.uWear.value = this.wear;
+    this.wet = new Wetness(map.w, map.h);
+    this.film = new T.DataTexture(this.wet.pixels, this.wet.width, this.wet.height, T.RGFormat);
+    this.film.minFilter = this.film.magFilter = T.LinearFilter;
+    this.film.needsUpdate = true;
+    this.uniforms.uWater.value = this.film;
+    this.uniforms.uGrid.value.set(1 / map.w, 1 / map.h);
     scene.add(floor);
   }
 
@@ -160,31 +165,16 @@ export class DeckReflection {
 
   update(w: GameScene, time: number) {
     this.uniforms.uTime.value = time;
-    const water: T.Vector4[] = this.uniforms.uWater.value;
-    let n = 0;
-    const patch = (x: number, z: number, r: number, leak: number) => {
-      if (n >= water.length || Math.abs(w.player.x / 16 - x) > 10 || Math.abs(w.player.y / 16 - z) > 10) return;
-      water[n++].set(x, z, r, leak);
-    };
     if (w.ship.gravity) {
       for (const f of w.map.fixtures)
         if (f.leaking && !f.patched && f.frozenT <= w.t && Number(f.sprite?.frame.name) !== 3)
-          patch(f.tx + 0.5, f.ty + 2, 1.05, 1);
-      // Los trazos de la fregona se secan con el mismo reloj que la zona resbaladiza.
-      // Se omiten las muestras solapadas para conservar un rastro continuo al girar.
-      const wet = w.cleaning.wet;
-      const start = n;
-      for (let i = wet.length - 1; i >= 0 && n - start < 5; i--) {
-        const a = wet[i],
-          x = a.x / 16,
-          z = a.y / 16;
-        if (a.t <= 0 || (n > start && Math.hypot(water[n - 1].x - x, water[n - 1].y - z) < 0.24)) continue;
-        patch(x, z, 0.49, -Math.min(1, a.t / 4));
-      }
+          this.wet.add(f.tx + 0.5, f.ty + 2, 1.05, 1, true);
+      // Los mismos trazos que consulta la física. Incluye la predicción local del invitado.
+      for (const trail of w.cleaning.wet) this.wet.add(trail.x / 16, trail.y / 16, .55, trail.t / 4);
       for (const d of w.dirt.list)
-        if (d.type === 'agua') patch(d.x / 16, d.y / 16, Math.min(1.06, 0.22 + 0.5 * Math.sqrt(d.amount)), 0);
+        if (d.type === 'agua') this.wet.add(d.x / 16, d.y / 16, Math.min(1.06, 0.22 + 0.5 * Math.sqrt(d.amount)), 1);
     }
-    for (; n < water.length; n++) water[n].z = 0;
+    if (this.wet.finish()) this.film.needsUpdate = true;
   }
 
   dispose() {
@@ -192,5 +182,6 @@ export class DeckReflection {
     this.surface.geometry.dispose();
     this.surface.dispose();
     this.wear.dispose();
+    this.film.dispose();
   }
 }

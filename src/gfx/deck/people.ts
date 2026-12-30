@@ -6,7 +6,7 @@ import type { Prop } from '../../world/ShipMap';
 import { blend } from '../../core/motion';
 import type { Pose } from './motion';
 import type { Rig } from './rig';
-import { Paint, type Palette } from './models';
+import { library, Paint, type Palette } from './models';
 import { Mote } from './effects';
 import { linen } from './ship';
 import { Parts, quarter, amber, cyan, red } from './parts';
@@ -47,17 +47,17 @@ export function heroLook(uniform: string, hat: string) {
     const color = uniformTint(uniform);
     const topping = hats[hat as HatStyle];
     look = {
-      body: ['cuerpo', 'dorsal', 'casco_mop', topping === undefined ? 'cresta' : 'gorro_' + hat],
+      body: [uniform === 'eclipse' ? 'cuerpo_eclipse' : 'cuerpo', 'dorsal', 'casco_mop', topping === undefined ? 'cresta' : 'gorro_' + hat],
       pack: ['mochila'],
       glass: [],
       palette: {
         [Paint.Uniform]: color,
-        [Paint.Accent]: pearl,
+        [Paint.Accent]: uniform === 'eclipse' ? 0x38536b : pearl,
         [Paint.Skin]: 0xe9b08a,
         [Paint.Hair]: 0x4a2f20,
         [Paint.Hat]: topping ?? color,
-        [Paint.Light]: 0x7df0ff,
-        [Paint.Helmet]: color,
+        [Paint.Light]: uniform === 'eclipse' ? 0xffb345 : 0x7df0ff,
+        [Paint.Helmet]: uniform === 'eclipse' ? 0x244057 : color,
       },
     };
     heroes.set(key, look);
@@ -244,6 +244,19 @@ function strands(k: Parts, id: object, tool: string, at: T.Vector3, yaw: number,
 
 type Holder = Pick<Player, 'tool' | 'toolState' | 'carrying' | 'using'>;
 const ARMS = /^(brazo|antebrazo|mano|dedos|yemas|pulgar)/;
+
+/** La primera alternancia de cámara ya encuentra las dos mallas y los dos programas de iluminación. */
+export function prepareSuit(k: Parts, uniform: string, hat: string, pov: boolean) {
+  const suit = library.actor('traje');
+  const look = heroLook(uniform, hat);
+  const body = suit?.outfit([...look.body, ...look.pack], false);
+  const arms = suit?.outfit([look.body[0]], false, ARMS);
+  if (!arms || !body) throw new Error('Falta el traje');
+  const other = new T.SkinnedMesh(pov ? body : arms, k.finishes.material(look.palette, false, !pov));
+  // compile recorre también objetos invisibles. No se dibuja ni se duplica el esqueleto.
+  other.visible = false;
+  return other;
+}
 const pole = { R: V(-0.75, -0.62, -0.3), L: V(0.75, -0.62, -0.3) };
 const forward = V(0, 0, 1);
 const palms = {
@@ -263,7 +276,7 @@ export function janitor(k: Parts, id: object, pose: Pose, look: Look, p: Holder,
   const y = pose.float + (pov ? 0 : 0.22 * Math.sin(Math.abs(pose.roll)));
   const rig = k.rigs.get(id, 'traje');
   if (!rig) return;
-  if (pov) rig.wear(k.finishes, look.palette, ['cuerpo'], [], false, ARMS);
+  if (pov) rig.wear(k.finishes, look.palette, [look.body[0]], [], false, ARMS);
   else rig.wear(k.finishes, look.palette, [...look.body, ...look.pack], look.glass, k.far(x, y + 0.8, z));
   // Dentro del casco los hombros bajan y se adelantan: quedan fuera de cuadro y las manos a la vista.
   const lift = pov ? -0.13 : 0,
@@ -391,7 +404,7 @@ export function flailing(k: Parts, id: object, look: Look, x: number, z: number,
   const rig = k.rigs.get(id, 'traje');
   if (!rig) return;
   const f = slipPose(phase);
-  rig.wear(k.finishes, look.palette, ['cuerpo'], [], false, ARMS);
+  rig.wear(k.finishes, look.palette, [look.body[0]], [], false, ARMS);
   rig.layer('caida', Math.min(0.9999, Math.max(0, phase)), 1);
   rig.settle();
   // La cámara no se desplaza al tumbarse. El cuerpo se corrige para que el casco siga en su sitio.

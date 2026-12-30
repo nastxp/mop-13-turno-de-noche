@@ -118,6 +118,11 @@ export class Watch {
     if (!this.enabled) return;
     return { ...this.state, online: this.w.netRole === 'client' ? this.state.online : this.applied > 0 };
   }
+  pilotStatus() {
+    if (this.w.netRole === 'client') return this.state.online ? 'IA asistida por el anfitrión' : 'IA del anfitrión';
+    if (this.decision) return 'Piloto conectado · Revisando la propuesta';
+    return this.adviser.status(this.w.t, this.applied);
+  }
   sync(raw?: WatchState) {
     const s = readWatch(raw);
     if (this.enabled && this.w.netRole === 'client' && s) this.state = s;

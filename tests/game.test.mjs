@@ -227,6 +227,9 @@ test('Sala local con anfitrión WebSocket e invitado táctil por sondeo HTTP', a
     save: { settings: { view: 'pov', viewSet: true, reduceFx: true } },
   });
   t.after(() => gl.close());
+  // El servidor de pruebas dibuja ambas perspectivas por software en la misma CPU.
+  a.setDefaultTimeout(75000);
+  guest.setDefaultTimeout(75000);
   await click(guest, 'join');
   await guest.locator('.mp-codebig').waitFor();
   await a.waitForFunction(() => __mop.mp.session.size === 2);
@@ -308,6 +311,7 @@ test('Sala local con anfitrión WebSocket e invitado táctil por sondeo HTTP', a
   }
   assert.equal(await panel.count(), 0);
   assert.equal(await a.evaluate((id) => !__mop.scene().map.fixtures.find((f) => f.id === id).leaking, pipe), true);
+  await guest.waitForFunction(id => __mop.scene().map.fixtures.find(f => f.id === id)?.patched, pipe);
   await guest.setViewportSize({ width: 320, height: 640 });
   const use = await guest.locator('[data-t=use]').boundingBox();
   const pause = await guest.locator('[data-t=pause]').boundingBox();
@@ -402,6 +406,8 @@ test('WebGL 2 cambia de cámara en la misma nave y libera el lienzo al salir', {
   await p.waitForFunction(() => Math.abs(__mop.scene().player.aim.y) > 0.03);
   await p.keyboard.up('ArrowLeft');
   await p.keyboard.press('Escape');
+  await p.locator('.cadence summary').click();
+  assert.match(await p.locator('.cadence').innerText(), /Cubierta 3D[\s\S]+POV[\s\S]+Texturas (KTX2|WebP)/);
   await click(p, 'camera');
   assert.equal(await p.evaluate(() => __mop.scene().view), 'deck');
   await quit(p);
@@ -1648,4 +1654,239 @@ test('La portada estática de Hostinger abre la compilación y conserva invitaci
     assert.equal(await p.inputValue('[data-k=code]'), 'ABCDE');
   }
   assert.deepEqual(errors, []);
+});
+
+test('Hangar · caché por versión, primera escena preparada y avería en cadena', { timeout: 205000 }, async t => {
+  const p = await page(t, { touch: true, save: { settings: { ship: 'aurora', reduceFx: true } } });
+  p.setDefaultTimeout(75000);
+  const load = async () => {
+    await p.fill('[data-k=seed]', 'ORBITA');
+    await click(p, 'story');
+    await p.waitForFunction(() => window.__mop.scene().deck?.stage === 'ready');
+    await p.locator('.launch-status').filter({ hasText: 'Cubierta lista' }).waitFor();
+    assert.deepEqual(await p.evaluate(() => {
+      const w = __mop.scene(), d = w.deck;
+      return [w.started, w.t, d.parts.finishes.grain.image.width, d.parts.finishes.grain.image.depth,
+        d.renderer.getContext().getError(), d.renderer.info.programs.length > 0];
+    }), [false, 0, 512, 8, 0, true]);
+  };
+  await load();
+  const packages = await p.evaluate(() => new Promise((resolve, reject) => {
+    const db = indexedDB.open('mop13-hangar', 1);
+    db.onsuccess = () => {
+      const req = db.result.transaction('assets').objectStore('assets').getAllKeys();
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    };
+  }));
+  assert.ok(packages.includes('muebles') && packages.includes('nave_aurora'));
+  assert.ok(!packages.includes('nave_nexo') && !packages.includes('nave_fragua'));
+  const missed = [];
+  await p.route('**/*.glb', r => { missed.push(r.request().url()); return r.abort(); });
+  await p.reload();
+  await p.locator('#boot').waitFor({ state: 'detached' });
+  await load();
+  assert.deepEqual(missed, []);
+  await click(p, 'go');
+  await p.waitForFunction(() => __mop.scene().started);
+  const out = await p.evaluate(() => {
+    const w = __mop.scene(), d = w.deck, e = w.emerg;
+    w.game.loop.sleep();
+    const results = [w.director.triggerById('sobrepresion'), e.surge()];
+    const q = e.pressure;
+    e.freezePipe(q.pipe);
+    e.breakPanel(q.panel, 'agua', false);
+    if (q.panel.broken) throw Error('Se ha adelantado el corte');
+    e.updatePressure(16);
+    results.push(q.left, e.alerts().some(a => a.timer === 36 && a.title === 'Presión en pausa'));
+    w.ship.integrity = 71;
+    e.repairFixture(q.pipe);
+    e.updatePressure(.1);
+    e.updatePressure(.1);
+    results.push(w.ship.integrity, q.panel.graceT, !e.pressure);
+    e.surge();
+    const next = e.pressure;
+    e.updatePressure(36);
+    results.push(next.panel.broken, !e.pressure, w.ship.gravity);
+    e.repairFixture(next.pipe);
+    e.repairFixture(next.panel);
+    e.surge();
+    const last = e.pressure;
+    w.ship.gravity = false;
+    e.updatePressure(38);
+    if (last.left !== 36) throw Error('La fuga seguía avanzando sin gravedad');
+    w.ship.gravity = true;
+    w.ship.integrity = 30;
+    e.updatePressure(38);
+    if (e.pressure || last.panel.broken || !last.pipe.leaking) throw Error('La válvula de seguridad no protegió al equipo');
+    const room = w.map.room('enfermeria');
+    w.player.x = (room.x + 1.5) * 16;
+    w.player.y = (room.y + 2.42) * 16;
+    w.game.loop.delta = 0;
+    w.dirt.add('agua', w.player.x + 9, w.player.y + 10, .96);
+    for (let i = 0; i < 16; ++i) w.cleaning.trail(w.player.x + i, w.player.y + 5);
+    d.render();
+    const version = d.reflection.film.version;
+    w.player.x += .4;
+    d.render();
+    const k = d.parts;
+    const lamps = [...k.batches].filter(([key, b]) => key.startsWith('aplique') && b.visible);
+    results.push(lamps.length > 0, lamps.every(([, b]) => !k.changed.has(b)), version === d.reflection.film.version);
+    w.ship.gravity = false;
+    d.render();
+    results.push(d.reflection.wet.pixels.every(v => !v), d.renderer.getContext().getError());
+    return results;
+  });
+  assert.deepEqual(out, [true, false, 36, true, 74, 45, true, true, true, true, true, true, true, true, 0]);
+});
+
+test('Transporte · una sola carga en manos, suelo, ingravidez y entrega', { timeout: 175000 }, async t => {
+  const page3d = await page(t, { save: { settings: { ship: 'fragua', reduceFx: true } } });
+  page3d.setDefaultTimeout(75000);
+  await page3d.fill('[data-k=seed]', 'ORBITA');
+  await start(page3d);
+  const result = await page3d.evaluate(() => {
+    const w = __mop.scene(), p = w.player, d = w.deck, c = w.crew[0];
+    w.game.loop.sleep();
+    w.game.loop.delta = 0;
+    const counts = [];
+    function inspect(label) {
+      p.updateTool();
+      d.follow.set(p.x / 16, p.y / 16);
+      d.render('prepare');
+      const list = [...d.parts.batches].filter(([, batch]) => batch.visible);
+      const n = name => list.reduce((sum, [key, b]) => sum + (key.startsWith(name + '|') ? b.count : 0), 0);
+      counts.push([label, n('bolsa_cuerpo'), n('bolsa'), n('fregona')]);
+      const bag = list.find(([key]) => key.startsWith('bolsa_cuerpo|'))?.[1];
+      return bag && Array.from(bag.instanceMatrix.array.slice(0, 16));
+    }
+    const act = id => w.interaction.gather().find(v => v.id === id).act();
+    Object.assign(c, { x: p.x, y: p.y });
+    w.combat.killCrew(c, 'prueba');
+    const body = w.combat.corpses.at(-1), id = 'corpse:' + body.id;
+    body.t = 4;
+    w.combat.update(.02);
+    inspect('suelo');
+    const first = w.interaction.gather().find(v => v.id === id);
+    first.act();
+    const rival = { active: true, dead: false, carrying: null, body: null };
+    const locked = !w.combat.pickUp(body, rival) && !w.combat.deliver(body, rival) && !w.combat.dropAt(body, p.x, p.y, rival);
+    p.aim.x = .6;
+    p.aim.y = -.8;
+    const a = inspect('manos');
+    p.x += 11;
+    const b = inspect('paso');
+    d.toggle();
+    inspect('casco');
+    d.toggle();
+    w.ship.gravity = false;
+    const start = [body.x, body.y];
+    w.combat.update(.08);
+    const attached = !body.sprite.visible && body.carried && body.x === start[0] && body.y === start[1];
+    inspect('sin gravedad');
+    act('drop-body');
+    const rotation = body.sprite.rotation, x = body.x, y = body.y;
+    for (let i = 0; i < 6; i++) { w.t += .04; w.combat.update(.04); }
+    inspect('deriva');
+    const free = body.sprite.visible && Math.hypot(body.x - x, body.y - y) > .05 && body.sprite.rotation === rotation;
+    act(id);
+    w.ship.gravity = true;
+    p.vx = 0;
+    p.slipConsequences();
+    const floor = inspect('resbalón');
+    act(id);
+    inspect('recogida');
+    const pod = w.map.props.find(r => r.kind === 'medPod');
+    const deposit = w.interaction.gather().find(r => r.id === 'pod:' + pod.id);
+    Object.assign(p, { x: deposit.x, y: deposit.y });
+    deposit.act();
+    deposit.act();
+    first.act();
+    const complete = !p.carrying && !p.body && !w.combat.corpses.includes(body) && w.stats.bodiesRecovered === 1;
+    Object.assign(p, { x: start[0], y: start[1] });
+    inspect('entrega');
+    p.carrying = 'bag';
+    inspect('basura');
+    p.carrying = null;
+    inspect('herramienta');
+    return { counts, locked, attached, free, complete, same: a.slice(0, 12).every((v, i) => v === b[i]),
+      height: a[13] > .5 && Math.abs(floor[13]) < .02, follows: Math.abs(b[12] - a[12] - 11/16) < .001 };
+  });
+  assert.deepEqual(result, {
+    counts: [
+      ['suelo', 1, 0, 1], ['manos', 1, 0, 0], ['paso', 1, 0, 0], ['casco', 1, 0, 0],
+      ['sin gravedad', 1, 0, 0], ['deriva', 1, 0, 1], ['resbalón', 1, 0, 1], ['recogida', 1, 0, 0],
+      ['entrega', 0, 0, 1], ['basura', 0, 1, 0], ['herramienta', 0, 0, 1],
+    ],
+    locked: true, attached: true, free: true, complete: true, same: true, height: true, follows: true,
+  });
+});
+
+test('Cooperativo · un cuerpo cambia de conserje y de suelo una sola vez', { timeout: 240000 }, async t => {
+  const host = await page(t);
+  host.setDefaultTimeout(75000);
+  await click(host, 'mp');
+  await click(host, 'create');
+  const code = await host.innerText('.mp-codebig');
+  const guest = await page(t, { path: '/?sala=' + code, touch: true, poll: true });
+  guest.setDefaultTimeout(75000);
+  await click(guest, 'join');
+  await guest.locator('.mp-codebig').waitFor();
+  await host.waitForFunction(() => __mop.mp.session.size === 2);
+  await host.locator('[data-mode=historia]').click();
+  // Se dibuja la primera imagen completa de cada navegador. Después se inspeccionan
+  // los lotes bajo demanda para que la CPU deje correr la simulación y el sondeo HTTP.
+  const enter = async p => {
+    await click(p, 'go');
+    await p.waitForFunction(() => __mop.scene().started);
+    await p.evaluate(() => {
+      const d = __mop.scene().deck, render = d.render.bind(d);
+      d.render = mode => { if (mode !== 'frame') render(mode); };
+    });
+  };
+  await Promise.all([enter(host), enter(guest)]);
+  for (const p of [host, guest]) await p.waitForFunction(() => __mop.scene().players.length === 2);
+  const name = await host.evaluate(() => {
+    const w = __mop.scene(), c = w.crew[0];
+    const other = w.players.find(p => p.kind === 'remote');
+    Object.assign(c, { x: other.x, y: other.y });
+    w.combat.killCrew(c, 'prueba');
+    const body = w.combat.corpses.at(-1);
+    body.t = 4;
+    w.combat.update(.01);
+    return body.name;
+  });
+  const check = async (onFloor, holder) => {
+    await guest.waitForFunction(({ onFloor, holder, name }) => {
+      const w = __mop.scene();
+      const floor = w.children.list.filter(o => o.visible && o.texture?.key === 'fx_bodybag').length;
+      return floor === onFloor && w.players.filter(p => p.carrying === 'body').length === 1 - onFloor &&
+        (!holder || w.players.some(p => p.kind === holder && p.carrying === 'body')) &&
+        (holder !== 'local' || w.player.body?.name === name);
+    }, { onFloor, holder, name });
+    for (const browserPage of [host, guest]) {
+      const count = await browserPage.evaluate(() => {
+        const d = __mop.scene().deck;
+        d.render('prepare');
+        let count = 0;
+        for (const [key, b] of d.parts.batches) if (b.visible && key.startsWith('bolsa_cuerpo|')) count += b.count;
+        return count;
+      });
+      assert.equal(count, 1);
+    }
+  };
+  await check(1, null);
+  const handover = (actor, pick) => host.evaluate(({ actor, pick }) => {
+    const w = __mop.scene(), p = w.players.find(p => p.kind === actor);
+    const id = pick ? 'corpse:' + w.combat.corpses.at(-1).id : 'drop-body';
+    w.interactions.get(p).gather().find(v => v.id === id).act();
+  }, { actor, pick });
+  await handover('remote', true);
+  await check(0, 'local');
+  await handover('remote', false);
+  await check(1, null);
+  await handover('local', true);
+  await check(0, 'replica');
+  await handover('local', false);
+  await check(1, null);
 });

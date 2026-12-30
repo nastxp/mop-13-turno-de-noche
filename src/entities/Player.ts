@@ -72,7 +72,6 @@ export class Player extends Actor {
   available: ToolId[] = ['fregona'];
   carrying: 'bag' | 'body' | null = null;
   body: Corpse | null = null;
-  bagSprite: Phaser.GameObjects.Image;
   toolSprite: Phaser.GameObjects.Sprite;
   reticle: Phaser.GameObjects.Image;
   aim = { x: 0, y: 1 };
@@ -130,7 +129,6 @@ export class Player extends Actor {
     this.damageMul = (u.traje_ignifugo ? 0.4 : 1) * (spec === 'emergencias' ? 0.5 : 1);
     this.hp = this.maxHp;
     this.toolSprite = w.add.sprite(x, y, 'tool_fregona', 0).setScale(HD);
-    this.bagSprite = w.add.image(x, y, 'fx_bag').setVisible(false).setScale(HD);
     this.reticle = w.add.image(x, y, 'fx_reticle').setDepth(DEPTH.reticle).setAlpha(0.7).setScale(HD);
     this.available = this.kind === 'replica' ? [...TOOL_ORDER] : opts.available?.length ? [...opts.available] : w.availableTools();
     if (this.kind !== 'local') this.reticle.setVisible(false);
@@ -480,9 +478,7 @@ export class Player extends Actor {
       for (let i = 0; i < 4; i++) w.dirt.add('basura', this.x + (Math.random() - 0.5) * 24, this.y + (Math.random() - 0.5) * 18, 0.7);
       w.playerCaused('Bolsa de basura reventada en un resbalón');
     } else if (this.carrying === 'body' && this.body) {
-      w.combat.dropAt(this.body, this.x + this.vx * 0.2, this.y + 4);
-      this.carrying = null;
-      this.body = null;
+      w.combat.dropAt(this.body, this.x + this.vx * 0.2, this.y + 4, this);
       this.say('Perdón, perdón, perdón…', true);
     }
     for (const f of w.map.fixtures) {
@@ -535,7 +531,6 @@ export class Player extends Actor {
       if (bed) {
         this.restOn(bed);
         ts.setVisible(false);
-        this.bagSprite.setVisible(false);
         this.reticle.setVisible(false);
         return;
       }
@@ -560,12 +555,8 @@ export class Player extends Actor {
     }
     ts.setDepth(sortDepth(this.y) + (behind ? -0.001 : 0.001));
     const carry = this.carrying;
-    if (carry) {
-      const key = carry === 'body' ? 'fx_bodybag' : 'fx_bag';
-      if (this.bagSprite.texture.key !== key) this.bagSprite.setTexture(key);
-    }
-    this.bagSprite.setVisible(!!carry && !this.isDown);
-    this.bagSprite.setPosition(this.x, this.y - (carry === 'body' ? 19 : 20) - this.floatOff).setDepth(sortDepth(this.y) + 0.002);
+    // janitor coloca la carga en las manos. Otra imagen en la lista de Phaser
+    // se convertiría en un segundo objeto suelto en la cubierta.
     this.armsUp = !!carry;
     const showRet = !carry && !this.isDown;
     this.reticle.setVisible(showRet);
@@ -586,7 +577,6 @@ export class Player extends Actor {
   destroy() {
     super.destroy();
     this.toolSprite.destroy();
-    this.bagSprite.destroy();
     this.reticle.destroy();
   }
 }

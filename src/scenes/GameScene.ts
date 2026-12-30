@@ -919,11 +919,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   onPlayerDeath(cause: string, p: Player = this.player) {
+    if (p.carrying === 'body' && p.body) this.combat.dropAt(p.body, p.x, p.y + 4, p);
+    p.carrying = null;
+    p.body = null;
     if (this.netRole === 'host') {
-      // cooperativo: Recursos Humanos envía un conserje de repuesto y el turno sigue
-      if (p.carrying === 'body' && p.body) this.combat.dropAt(p.body, p.x, p.y + 4);
-      p.carrying = null;
-      p.body = null;
+      // En cooperativo el turno sigue con un conserje de repuesto.
       this.respawns.push({ p, at: this.t + 10 });
       ui.message(`${p.name} ha quedado fuera de servicio (${cause}). Recursos Humanos envía un repuesto en 10 s.`, 3);
       return;
@@ -970,7 +970,7 @@ export class GameScene extends Phaser.Scene {
   removeRemote(pid: number) {
     const p = this.players.find((x) => x.netPid === pid && x.kind === 'remote');
     if (!p) return;
-    if (p.carrying === 'body' && p.body) this.combat.dropAt(p.body, p.x, p.y + 4);
+    if (p.carrying === 'body' && p.body) this.combat.dropAt(p.body, p.x, p.y + 4, p);
     this.players.splice(this.players.indexOf(p), 1);
     this.interactions.delete(p);
     this.cleaning.forget(p);
@@ -1399,7 +1399,7 @@ export class GameScene extends Phaser.Scene {
     const p = this.player, room = this.map.roomAtPx(p.x, p.y) ?? 'pasillo';
     const pov = !!this.deck?.pov;
     audio.environment(room, pov, this.emerg.blackoutT > 0 ? 0 : this.ship.power / 100);
-    if (!this.clientSync) audio.setIntensity(this.emerg.threatLoad() / 4 + (this.bosses.active ? 0.4 : 0));
+    if (!this.clientSync) audio.setIntensity(this.emerg.musicPressure());
     const loudness = (x: number, y: number) => 1 / (1 + Math.hypot(x - p.x, y - p.y) / 56);
     let fire = 0, leak = 0, firePan = 0, leakPan = 0;
     for (const f of this.emerg.fires.values()) {
@@ -1411,8 +1411,35 @@ export class GameScene extends Phaser.Scene {
       const v = loudness(b.x, b.y);
       if (v > leak) { leak = v; leakPan = this.panAt(b.x, b.y); }
     }
+    for (const pipe of this.map.fixtures) {
+      if (!pipe.leaking || pipe.frozenT > this.t || pipe.patched) continue;
+      const x = pipe.tx * TILE + 8, y = pipe.ty * TILE + 22;
+      const volume = loudness(x, y) * (pipe.room === room ? .75 : .22);
+      if (volume > leak) { leak = volume; leakPan = this.panAt(x, y); }
+    }
     audio.loop('fire', fire, firePan);
     audio.loop('leak', leak, leakPan);
+  }
+
+  /** Una fuente viaja en coordenadas de la nave. Cada casco calcula sus oídos y sus obstáculos. */
+  soundAt(name: string, x: number, y: number, gain = 1, height = .55) {
+    const p = this.player, dx = (x - p.x) / TILE, dz = (y - p.y) / TILE;
+    const length = Math.hypot(dx, dz);
+    if (!Number.isFinite(length) || length > 14) return;
+    const pov = this.deck?.pov;
+    const count = Math.ceil(2 * length);
+    let blocked = false;
+    for (let i = 1; i < count; ++i) {
+      if (this.map.isSolidPx(p.x + dx * TILE * i / count, p.y + dz * TILE * i / count)) {
+        blocked = true;
+        break;
+      }
+    }
+    audio.sfx(name, this.panAt(x, y), gain, {
+      right: pov ? -dx * p.aim.y + dz * p.aim.x : dx,
+      front: pov ? dx * p.aim.x + dz * p.aim.y : -dz,
+      height: height - 1.3, blocked,
+    });
   }
 
   private panAt(x: number, y: number) {

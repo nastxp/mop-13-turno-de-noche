@@ -149,7 +149,7 @@ export function showroom(canvas: HTMLCanvasElement, model: Exhibit, reduced: boo
     if (ship !== model.ship) {
       ship = model.ship;
       kit.repaint({ [Paint.Edge]: hull.edge, [Paint.Stripe]: hull.stripe });
-      library.prefetch(ship);
+      library.prefetch(ship, renderer);
     }
     kit.begin(camera, []);
     for (let i = -3; i <= 3; i++) {

@@ -162,10 +162,17 @@ export const EVENTS: EventDef[] = [
   },
   // ───────── B. Emergencias técnicas ─────────
   {
+    id: 'sobrepresion', name: 'Golpe de ariete', cat: 'tecnico', sev: 2, weight: 4, cooldown: 165, minTime: 95,
+    incompatible: ['tuberia', 'apagon', 'gravedad'],
+    cond: w => w.ship.gravity && w.ship.integrity > 35 && !w.emerg.pressure && w.emerg.blackoutT <= 0 &&
+      w.map.rooms.some(r => r.pipe && !r.pipe.leaking && r.panel && !r.panel.broken && !r.panel.isGravity),
+    run: w => w.emerg.surge(),
+  },
+  {
     id: 'cortocircuito', name: 'Cortocircuito', cat: 'tecnico', sev: 2, weight: 4, cooldown: 60, minTime: 70,
     mod: (w) => 1 + w.dirt.list.filter((d) => RESIDUES[d.type].conductive).length / 30,
     run: (w) => {
-      const panels = w.map.fixtures.filter((f) => f.kind === 'panel' && !f.broken && !f.isGravity);
+      const panels = w.map.fixtures.filter((f) => f.kind === 'panel' && !f.broken && !f.isGravity && f !== w.emerg.pressure?.panel);
       if (!panels.length) return false;
       w.emerg.breakPanel(w.rng.pick(panels), 'sobrecarga', false);
       return true;
