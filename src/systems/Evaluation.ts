@@ -163,6 +163,7 @@ export function buildReport(w: GameScene, reason: EndReason): Report {
     ? s.residuesRemoved * 10 + w.bonus.best * 15 + w.bonus.completed * 120 + clean * 2 + s.tasksDone * 75 : undefined;
   if (s.covers) stats.push({ label: 'Intervenciones de la tripulación', value: String(s.covers), cls: 'good' });
   if (s.births) stats.push({ label: 'Crías nacidas en la nave', value: String(s.births) });
+  if (s.equipmentCooled) stats.push({label:'Equipos enfriados a tiempo',value:String(s.equipmentCooled),cls:'good'});
   if (s.welds) stats.push({label:'Soldaduras completadas',value:String(s.welds),cls:'good'});
   if (w.bonus.best >= 2) stats.push({ label: 'Mejor racha de limpieza', value: `×${w.bonus.best}`, cls: 'good' });
   if (w.bonus.completed) stats.push({ label: 'Primas triplicadas', value: String(w.bonus.completed), cls: 'good' });

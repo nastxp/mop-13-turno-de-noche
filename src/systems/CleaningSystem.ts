@@ -1,6 +1,6 @@
 import { cleaningReach, cleaningSpeed } from '../core/twinDoors';
 import Phaser from 'phaser';
-import { DEPTH } from '../config';
+import { DEPTH, TILE } from '../config';
 import { audio } from './AudioManager';
 import { bus } from '../core/EventBus';
 import { norm } from '../core/util';
@@ -358,8 +358,14 @@ export class CleaningSystem {
       f.life -= dt;
       const nx = f.x + f.vx * dt, ny = f.y + f.vy * dt;
       let dead = f.life <= 0;
-      if (w.map.isSolidPx(nx, ny + 6)) dead = true;
-      else { f.x = nx; f.y = ny; }
+      if (w.map.isSolidPx(nx, ny + 6)) {
+        if (!dead && !this.visualOnly && f.kind === 'foam') {
+          const tx = Math.floor(nx / TILE), ty = Math.floor((ny + 6) / TILE);
+          const prop = w.map.inb(tx, ty) && w.map.propAt[w.map.idx(tx, ty)];
+          if (prop && prop.state.heat) w.logbook.cool(prop, .32 * espumaUp, !f.npc);
+        }
+        dead = true;
+      } else { f.x = nx; f.y = ny; }
       const damp = f.kind === 'mist' ? 3.2 : 2.2;
       f.vx *= 1 - dt * damp; f.vy *= 1 - dt * damp;
       if (f.kind === 'mist') f.sprite.setPosition(f.x, f.y).setScale(HD * (1 + (0.4 - f.life) * 6)).setAlpha(Math.max(0, f.life * 1.6));

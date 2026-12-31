@@ -23,7 +23,7 @@ export const TOOLS: Record<ToolId, ToolDef> = {
   },
   espuma: {
     id: 'espuma', name: 'Pistola de espuma selladora', key: '2',
-    desc: 'Apaga incendios, sella fugas e inmoviliza alienígenas.',
+    desc: 'Apaga incendios, enfría equipos, sella fugas e inmoviliza alienígenas.',
     capacityLabel: 'Espuma', capacity: 100, durability: 100, refill: true,
     pros: 'Resuelve emergencias a distancia.', cons: 'Deja espuma resbaladiza que habrá que fregar.',
   },

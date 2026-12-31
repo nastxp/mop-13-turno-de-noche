@@ -2279,3 +2279,155 @@ test('Dormitorios · borde del mamparo en móvil y desvío de una persecución',
   assert.deepEqual(rescue, {healthy: true, windup: true, diverted: true, remembered: true,
     expired: true, cooldown: true, escaped: true, blocked: true});
 });
+
+test('Beta 7.2 · enfriar con espuma, soldar, sellar y animar la fauna en móvil', {timeout: 245000}, async t => {
+  const p = await page(t, {touch: true, save: {night: 1, settings: {
+    view:'deck', viewSet:true, ship:'aurora', reduceFx:false, master:0,
+  }}});
+  p.setDefaultTimeout(105000);
+  await p.setViewportSize({width:390,height:644});
+  await p.fill('[data-k=seed]','SALA');
+  await start(p);
+  const state = await p.evaluate(() => {
+    const w=__mop.scene(), h=w.player, l=w.logbook, d=w.deck;
+    w.game.loop.sleep();
+    w.t=40;
+    const eq=[...l.byId.values()].find(e => e.kind==='console');
+    const heat=()=>eq.state.heat ?? 0;
+    const foam=()=>{
+      w.cleaning.emit('foam', eq.tx*16+8, (eq.ty+1)*16-5, 0, -180, null);
+      w.cleaning.update(1/60);
+    };
+    h.x=(eq.tx+eq.w/2)*16;
+    h.y=(eq.ty+2.35)*16;
+    d.follow.set(h.x/16,h.y/16);
+    l.heatAt(eq,4.2);
+    const hot=heat(), packet=l.packet();
+    l.sync(packet);
+    const sent=heat();
+    const before=heat();
+    foam();
+    const cool=heat()<before;
+    const b=w.emerg.startBreach(eq.room);
+    if (!b) throw Error('Se esperaba una superficie libre en el puente');
+    w.emerg.seal(b,.54,true);
+    d.render();
+    for(let i=0; i<17; i++) foam();
+    const saved=!heat() && w.stats.equipmentCooled===1 && !eq.state.burnt;
+    l.heatAt(eq,4);
+    l.cool(eq,5,true);
+    const once=w.stats.equipmentCooled===1;
+    l.heatAt(eq,6);
+    foam();
+    const broken=eq.state.burnt && !heat() && l.drain===3;
+    l.weld(eq);
+    const fixed=!eq.state.burnt && eq.state.weldedAt===w.t && l.packet().rebuilt.includes(eq.id);
+    w.emerg.seal(b,.46,true);
+    l.sync();
+    const reset=!heat() && !eq.state.burnt && eq.state.weldedAt===undefined && l.drain===0;
+    const actors=['rata','invasor','glorp','babosa','insecto'].map((key,i)=>{
+      const c=w.spawnCreature(key,h.x+((i%3)-1)*16,h.y+16+Math.floor(i/3)*14,1,'prueba',true);
+      c.state='chase';
+      c.chaseTarget=h;
+      c.sprite.setVisible(true).setScale(c.displayScale());
+      c.lungeT=.12;
+      c.updateSprite(1/60);
+      return c;
+    });
+    const rigs=d.parts.rigs.people;
+    const render=()=>{
+      d.elapsed=1/30;
+      d.render();
+    };
+    render();
+    const bone=(i,name)=>rigs.get(actors[i].sprite)?.get(actors[i].species)?.bone(name);
+    const jaws=!!bone(0,'cola4') && !!bone(1,'garraL_1') && !!bone(2,'masa') &&
+      !!bone(3,'concha') && !!bone(4,'alaL');
+    const area=bone(2,'masa')?.scale;
+    const beforeLanding=area?.y;
+    for(const c of actors) { c.lungeT=0; c.updateSprite(1/60); }
+    render();
+    const afterLanding=area?.y;
+    const volume=area && area.x*area.y*area.z;
+    const normal=actors[1];
+    normal.damage(1,'player',1,0,h);
+    normal.updateSprite(1/60);
+    render();
+    const ok=actors.every(c=>Number.isFinite(c.x) && Number.isFinite(c.y));
+    return {hot,sent,cool,saved,once,broken,fixed,reset,sealed:b.sealed,jaws,beforeLanding,
+      afterLanding,volume,ok,adaptive:d.adaptive.active,shadow:d.sun.shadow.mapSize.x,
+      error:d.renderer.getContext().getError()};
+  });
+  assert.ok(state.hot>.6 && Math.abs(state.hot-state.sent)<.07, JSON.stringify(state));
+  for (const key of ['cool','saved','once','broken','fixed','reset','sealed','jaws','ok','adaptive'])
+    assert.equal(state[key],true,key+' · '+JSON.stringify(state));
+  assert.ok(state.afterLanding < state.beforeLanding && Math.abs(state.volume-1)<.001, JSON.stringify(state));
+  assert.equal(state.shadow,1536);
+  assert.equal(state.error,0);
+});
+
+test('Punto de fusión · tres equipos accesibles, dos rescates con el chorro y un fallo por tiempo', {timeout: 200000}, async t => {
+  const p = await page(t, {touch:true, save:{settings:{view:'deck',viewSet:true,ship:'aurora',master:0,lightMode:true}}});
+  p.setDefaultTimeout(105000);
+  await p.fill('[data-k=seed]','SALA');
+  await click(p,'modes');
+  await click(p,'challenges');
+  await p.tap('[data-ch=m_fusion]');
+  assert.match(await p.innerText('.brief'), /Enfriar 2 equipos con espuma/);
+  await click(p,'go');
+  await p.waitForFunction(()=>__mop.scene().started);
+  const a = await p.evaluate(()=>{
+    const w=__mop.scene(), h=w.player, l=w.logbook;
+    w.game.loop.sleep();
+    h.setTool('espuma',true);
+    const start = h.toolState.charge;
+    const ids=[], targets=[];
+    const incident = (time,save) => {
+      w.t=time;
+      l.update();
+      const prop=l.surge.prop;
+      ids.push(prop.id);
+      const alert=w.emerg.alerts().find(a=>a.id==='heat:'+prop.id);
+      const from=h.tile();
+      const spot=prop.spots.find(s=>w.nav.findPath(from.tx,from.ty,s.tx,s.ty));
+      targets.push(!!spot && alert?.timer===32 && l.packet().surge[0]===prop.id);
+      if (save) {
+        h.x=spot.tx*16+8;
+        h.y=spot.ty*16+8;
+        const x=(prop.tx+prop.w/2)*16, y=(prop.ty+prop.h/2)*16;
+        const dx=x-h.x, dy=y-h.y;
+        h.facing=Math.abs(dx)>Math.abs(dy) ? (dx>0?'right':'left') : (dy>0?'down':'up');
+        const hand=h.hand();
+        const ux=x-hand.x, uy=y-(hand.y+6), d=Math.hypot(ux,uy);
+        h.aim={x:ux/d,y:uy/d};
+        for(let i=0;i<60 && l.surge;i++){
+          w.cleaning.use(h,1/60);
+          w.cleaning.update(1/60);
+        }
+        w.cleaning.stopLoops();
+      } else {
+        w.t=time+32;
+        l.update();
+      }
+      w.missions.update(1);
+      return {id:prop.id,burnt:!!prop.state.burnt,count:w.stats.equipmentCooled,
+        goal:w.missions.challengeGoal().done,open:!!l.surge};
+    };
+    const first=incident(6,true), missed=incident(56,false);
+    const repair=w.emerg.alerts().find(a=>a.id==='weld:'+missed.id);
+    const cause=w.stats.story.some(s=>s.startsWith('La sobrecarga dañó'));
+    const last=incident(106,true);
+    w.t=148;
+    l.update();
+    return {duration:w.cfg.duration,unique:new Set(ids).size,targets,first,missed,last,
+      correctNotice:cause && repair?.risk.startsWith('Acércate'),
+      used:start-h.toolState.charge,drain:l.drain,extra:!!l.surge};
+  });
+  assert.equal(a.duration,150);
+  assert.equal(a.correctNotice,true);
+  assert.equal(a.unique,3);
+  assert.deepEqual(a.targets,[true,true,true]);
+  assert.ok(a.first.count===1 && !a.first.burnt && !a.first.goal && !a.first.open,JSON.stringify(a));
+  assert.ok(a.missed.burnt && !a.missed.goal && !a.missed.open,JSON.stringify(a));
+  assert.ok(a.used>0 && a.last.goal && a.last.count===2 && !a.last.burnt && !a.extra && a.drain===3,JSON.stringify(a));
+});

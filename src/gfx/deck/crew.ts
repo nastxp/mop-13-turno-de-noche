@@ -1,4 +1,5 @@
 import { drawHull } from './fracture';
+import { drawBreach } from './damage';
 import { cleaningReach } from '../../core/twinDoors';
 import { liftOf } from '../../core/gravity';
 import { cues, sleepingPlace } from '../../core/posture';
@@ -75,23 +76,35 @@ function particles(k: Parts, emitter: Phaser.GameObjects.Particles.ParticleEmitt
   }
 }
 
-function flames(k: Parts, x: number, z: number, t: number, id: number) {
+function flames(k: Parts, x: number, z: number, t: number, id: number, intensity: number, zeroG: boolean, still: boolean) {
+  const scale = .31 + .69*Math.sqrt(Math.min(1.2, Math.max(0, intensity)));
+  if (still) t = 0;
   for (let i = 0; i < 6; i++) {
     const a = i * 2.4 + id,
-      r = i ? 0.27 : 0;
-    const h = (i ? 0.72 : 1.25) + 0.14 * Math.sin(t * 5 + i * 2 + id);
-    k.motes.add(Mote.Flame, x + Math.sin(a) * r, 0.01, z + Math.cos(a) * r * 0.8, i ? 0.62 : 0.95, h, 0xffffff, 0.86, 0.25);
+      r = i ? scale * (zeroG ? .33 : .27) : 0;
+    const h = scale*((i ? .72 : 1.25) + .14 * Math.sin(t*5 + i*2 + id)) * (zeroG ? .68 : 1);
+    k.motes.add(Mote.Flame, x + Math.sin(a)*r, zeroG ? .18*scale : .01, z + Math.cos(a)*r*.8,
+      scale * (i ? .62 : .95), h, 0xffffff, .86, .25);
+  }
+  k.part('plane', 'glow', 0x9c3006, x, .024, z, 2.8*scale, 2.8*scale, 1, -quarter);
+  k.halo(0x5c1c04, x, .6*scale, z+.05, 2*scale, 2.3*scale);
+  if (still) return;
+  if (zeroG) {
+    for (let i=0; i<6; i++) {
+      const u=(t*.32+i/6)%1, a=i*2.4+id;
+      k.motes.add(Mote.Smoke,x+Math.cos(a)*u*.65,.34+u*.36,z+Math.sin(a)*u*.65,
+        .21+u*.52,.24+u*.5,0x41404a,.37*scale*Math.sin(u*Math.PI));
+    }
+    return;
   }
   for (let i = 0; i < 7; i++) {
     const u = (t * 0.55 + i / 7 + id * 0.13) % 1;
-    k.motes.add(Mote.Streak, x + 0.3 * Math.sin(i * 7 + u * 4), 0.3 + u * 1.5, z + 0.2 * Math.cos(i * 5), 0.026, 0.07, 0xffb650, 1 - u, 1, Math.sin(i + u * 6));
+    k.motes.add(Mote.Streak, x + 0.3 * Math.sin(i * 7 + u * 4), scale * (.3 + u * 1.5), z + 0.2 * Math.cos(i * 5), 0.026, 0.07, 0xffb650, 1 - u, 1, Math.sin(i + u * 6));
   }
   for (let i = 0; i < 3; i++) {
     const u = (t * 0.33 + i / 3 + id * 0.21) % 1;
-    k.motes.add(Mote.Smoke, x + 0.16 * Math.sin(i * 4 + u * 3), 0.95 + u * 1.15, z, 0.5 + u * 0.9, 0.55 + u, 0x23262a, 0.5 * Math.sin(Math.PI * u));
+    k.motes.add(Mote.Smoke, x + 0.16 * Math.sin(i * 4 + u * 3), .95*scale + u * 1.15, z, 0.5 + u * 0.9, 0.55 + u, 0x23262a, 0.5 * scale * Math.sin(Math.PI * u));
   }
-  k.part('plane', 'glow', 0x9c3006, x, 0.024, z, 2.8, 2.8, 1, -quarter);
-  k.halo(0x5c1c04, x, 0.6, z + 0.05, 2, 2.3);
 }
 
 /** Objetos sueltos: modelo, color de sus luces y altura de apoyo. */
@@ -160,7 +173,7 @@ export function buildCast(
     const x = fire.tx + 0.5,
       z = fire.ty + 0.5;
     if (!near(x, z)) continue;
-    flames(k, x, z, t, fire.tx * 7 + fire.ty);
+    flames(k, x, z, t, fire.tx * 7 + fire.ty, fire.i, w.ship.zeroG, saves.data.settings.reduceFx);
   }
   drawHull(k, w, near, saves.data.settings.reduceFx, t);
   for (const b of w.emerg.breaches) {
@@ -168,19 +181,7 @@ export function buildCast(
       bz = b.y / 16 + 0.14;
     if (!near(bx, bz)) continue;
     k.origin();
-    if (b.sealed) {
-      k.model('parche', trim, cyan, bx, 0.75, bz);
-      continue;
-    }
-    k.model('brecha', dark, red, bx, 0.75, bz);
-    k.halo(red, bx, 0.8, bz + 0.12, 1.6, 1.6);
-    // El aire de la sala se escapa hacia el agujero.
-    for (let i = 0; i < 18; i++) {
-      const u = (t * 1.4 + i / 18) % 1,
-        a = i * 2.4,
-        r = 1.5 * (1 - u);
-      k.motes.add(Mote.Streak, bx + Math.cos(a) * r, 0.75 + Math.sin(a) * r * 0.55, bz + 0.05 + (1 - u) * 0.9, 0.02, 0.22 * (1 - u) + 0.05, 0xcfeaff, 0.6 * Math.sin(Math.PI * u), 0.6, a + quarter);
-    }
+    drawBreach(k, w, b, bx, bz, t, saves.data.settings.reduceFx);
   }
   // Tanto el anfitrión como los invitados reciben los mismos identificadores de actor y fotogramas.
   for (const obj of w.children.list) {
@@ -233,7 +234,7 @@ export function buildCast(
       const yaw = animal ? cue[1] / 1000 : k.animation.heading(go, x, z, go.flipX ? -quarter : quarter);
       const pose = k.animation.pose(go, x, z, yaw, 23, false, 0, height);
       k.origin();
-      drawCreature(k, go, key, pose, size, animal ? cue[2] : 0, w.shipStyle);
+      drawCreature(k, go, key, pose, size, animal ? cue[2] : 0, w.shipStyle, saves.data.settings.reduceFx);
     } else if (loose[key]) {
       const [name, light, y] = loose[key];
       if (!k.inView(x, 0.4 + height, z, 1.2)) continue;

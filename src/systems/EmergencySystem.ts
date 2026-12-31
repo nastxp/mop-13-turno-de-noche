@@ -474,10 +474,17 @@ export class EmergencySystem {
       sev: q.left <= 12 ? 3 : 2, timer: q.left, timerLabel: 'Rotura en',
       risk: q.scanned ? 'Fisura estabilizada. Aprieta los pernos antes de la rotura.' :
         'Usa el radar en la sala para ganar 10 s. Su eco atrae criaturas. Refuerza la pared con los pernos.' });
+    const hot = w.logbook.surge;
+    if (hot) {
+      const equipment = hot.prop;
+      out.push({id:'heat:'+equipment.id, icon:'panel', title:'Enfriar con espuma · ' + Math.round(100*equipment.state.heat) + ' % de calor',
+        sev:3, room:equipment.room, x:(equipment.tx + equipment.w/2)*TILE, y:(equipment.ty + equipment.h/2)*TILE,
+        timer:Math.max(0,hot.until-w.t), timerLabel:'Fallo en', risk:'Apunta al equipo con espuma (2) y baja el calor al 15 %.'});
+    }
     for (const p of w.logbook.damaged) {
       const spot = p.spots[0];
       out.push({id:'weld:'+p.id, icon:'panel', title:'Soporte dañado · −3 energía', sev:1, room:p.room,
-        x:spot.tx*TILE+8,y:spot.ty*TILE+8,risk:'Apaga el fuego cercano y mantén E para soldar.'});
+        x:spot.tx*TILE+8,y:spot.ty*TILE+8,risk:w.logbook.canWeld(p) ? 'Acércate y mantén E para soldar el soporte.' : 'Apaga el fuego cercano y mantén E para soldar.'});
     }
     const drain = this.breaches.reduce((n,b)=>n+(b.sealed ? 0 : this.flow(b)*0.85),0);
     for (const b of this.breaches) {

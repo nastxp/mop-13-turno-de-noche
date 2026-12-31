@@ -4,9 +4,11 @@
 
 **Trabajo Fin de Máster · Máster de Desarrollo con IA**
 
-**[Beta 7.1 · El coste de la noche](docs/BETA-7.md)**
+**[Beta 7.2 · Punto de fusión](docs/BETA-7.md)**
 
-En la nave Aurora, prueba la semilla `SALA` en Cubierta 3D y camina junto a la ventana de Dormitorios. Esta actualización estabiliza los bordes de los paneles y los carteles, suaviza los cambios de dirección y permite que un compañero distraiga a una criatura para darte tiempo a escapar.
+Prueba **Más modos → Desafíos → Punto de fusión**. Hay tres sobrecargas en dos minutos y medio. Sigue la alerta y apunta la espuma al equipo hasta que el calor baje al 15 %. Enfría dos equipos y termina el turno para superar el desafío. En móvil, la calidad de la escena 3D se adapta a la carga. Puedes cambiar esta opción antes de empezar el turno.
+
+En la nave Aurora, prueba la semilla `SALA` en Cubierta 3D y camina junto a la ventana de Dormitorios. La Beta 7.1 estabilizó los bordes de los paneles y los carteles, suavizó los cambios de dirección y permitió que un compañero distraiga a una criatura para darte tiempo a escapar.
 
 En Historia, elige entre Astillero, Rescate e Investigación antes de fichar. Las reparaciones, los rescates y las capturas cambian el desenlace de la travesía. Si solo tienes tres minutos, entra en Más modos → Desafíos → Fatiga del casco. Puedes probar la [versión de Windows y la preparación para Steam](desktop/README.md) o generar el HTML sin conexión con `npm run build:offline`.
 

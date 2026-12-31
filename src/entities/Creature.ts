@@ -81,6 +81,8 @@ export class Creature extends Actor {
   lungeCd = 0;
   windupT = 0;
   private heading = 0;
+  private recoilUntil = 0;
+  private recoilSide = 0;
   private skidT = 0;
   private readonly rhythm: number;
   spitCd = 0;
@@ -243,7 +245,8 @@ export class Creature extends Actor {
       this.stunned ? Hunt.Stunned | (this.skidT > 0 ? Hunt.Skidding : 0) :
       (target ? Hunt.Threat : 0) | (this.windupT > 0 ? Hunt.Windup : 0) | (this.lungeT > 0 ? Hunt.Pounce : 0)
       | (this.listening ? Hunt.Listening : 0) | (bite ? Hunt.Bite : 0) | (this.state === 'eat' || this.state === 'chew' ? Hunt.Eating : 0);
-    cues.set(this.sprite, ['hunt', Math.round(this.heading*1000), flags]);
+    const hit = this.w.t < this.recoilUntil && this.alive && this.freezeT <= 0 ? Hunt.Impact | this.recoilSide : 0;
+    cues.set(this.sprite, ['hunt', Math.round(this.heading*1000), flags | hit]);
   }
 
   private follow(dt: number, speed: number): boolean {
@@ -290,6 +293,10 @@ export class Creature extends Actor {
     if (!this.alive || this.state === 'hiding' || this.state === 'emerge') return;
     this.hp -= n;
     this.lastHitBy = from;
+    const dx = kx || ky ? kx : by ? this.x - by.x : 0;
+    const dy = kx || ky ? ky : by ? this.y - by.y : 0;
+    this.recoilSide = dx*Math.cos(this.heading) - dy*Math.sin(this.heading) > 0 ? Hunt.FromLeft : 0;
+    this.recoilUntil = this.w.t + .145;
     // reacción breve: un respingo, no un empujón que la aleje de la pelea
     this.stunT = Math.max(this.stunT, this.species === 'babosa' ? 0.1 : 0.2);
     if (kx || ky) { this.vx = kx * 50; this.vy = ky * 50; this.move(kx * 1.5, ky * 1.5); }

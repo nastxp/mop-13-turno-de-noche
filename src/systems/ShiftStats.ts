@@ -39,6 +39,7 @@ export class ShiftStats {
   droneCleaned = 0;
   propsDestroyed = 0;
   welds = 0;
+  equipmentCooled = 0;
   births = 0;
   infections = 0;
   cured = 0;

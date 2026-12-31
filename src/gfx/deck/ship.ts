@@ -7,6 +7,7 @@ import type { RoomId } from '../../types';
 import { Parts, quarter, dark, steel, trim, amber, cyan, red } from './parts';
 import { spray } from './atmosphere';
 import { Mote } from './effects';
+import { heatDamage } from './damage';
 
 /** Caras del mamparo que dan a una casilla transitable. */
 export const Face = { South: 1, North: 2, East: 4, West: 8 } as const;
@@ -309,7 +310,9 @@ export function buildDeck(
     if (p.blocks) k.shade(0, 0, p.w + 1, p.h + 0.95);
     // Los muebles delante del conserje se seccionan a la altura del zócalo.
     const cut = !pov && !isCot(p) && z > pz && z - pz < p.h * 0.5 + 1.86 && Math.abs(x - px) < p.w * 0.5 + 0.61;
-    equipment(k, p, ship, power, t, k.animation.cut(p, cut), gravity, motion);
+    const lowered = k.animation.cut(p, cut);
+    equipment(k, p, ship, power, t, lowered, gravity, motion);
+    if (!p.state.burnt) heatDamage(k, p, clock, t, 1 - .88*lowered, gravity, motion);
   }
   k.origin();
 }

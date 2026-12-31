@@ -2,6 +2,8 @@ import { type ShipStyle } from '../../data/fleet';
 import { Parts, cyan } from './parts';
 import type { Pose } from './motion';
 import { Hunt } from '../../core/posture';
+import { CreatureBalance } from '../../core/creatureMotion';
+import type { Rig } from './rig';
 import { blend } from '../../core/motion';
 import { Paint, type Palette } from './models';
 
@@ -77,6 +79,7 @@ function paletteOf(key: string, ship: ShipStyle) {
 
 /** El paso se calcula por distancia. Respiración, olfateo y temblores usan tiempo local. */
 class Instinct {
+  readonly balance = new CreatureBalance();
   t: number;
   coil = 0;
   leap = 0;
@@ -109,6 +112,74 @@ class Instinct {
     if (!immobile) this.phase = p.stride;
   }
 }
+// Las acciones secundarias se concentran en los huesos visibles de cada especie.
+// La raíz no se desplaza, de modo que la criatura conserva el contacto con el suelo.
+function articulate(rig: Rig, key: string, a: Instinct, flags: number, reduced: boolean) {
+  if (flags & (Hunt.Frozen | Hunt.Dead)) return;
+  const balance = a.balance;
+  const strength = reduced ? .4 : 1;
+  const bank = balance.turn * strength, trail = balance.tail * strength;
+  const land = balance.landing * strength, hit = balance.impact * strength, recoil = balance.recoil * strength;
+  const alive = flags & Hunt.Stunned ? 0 : strength;
+  const t = a.t, breath = Math.sin(t*3.1 + rig.seed*7) * alive;
+  if (key === 'rata') {
+    rig.twist('pecho', .22*land - .24*hit, .19*bank, -.15*bank - .22*recoil);
+    rig.twist('cabeza', -.08*land - .23*hit, .45*bank+.25*recoil, -.095*bank);
+    rig.twist('morro', .067*breath + .08*a.listen, 0, 0);
+    for (let i=0; i<5; ++i) {
+      const sway = Math.sin(t*(3.3 + a.walk*3.4) - i*.83 + rig.seed) * alive;
+      rig.twist('cola'+i, -.05*land + .027*breath, .09*sway - (.13+.029*i)*trail + .075*recoil, 0);
+    }
+  } else if (key === 'invasor') {
+    rig.twist('torax', .27*land - .19*hit, .12*bank, -.23*bank - .18*recoil);
+    rig.twist('abdomen', -.13*land, -.34*trail, .12*recoil);
+    rig.twist('cabeza', -.11*land - .27*hit, .42*bank + .26*recoil, 0);
+    rig.twist('aguijon', -.18*land + .073*breath, -.21*trail, 0);
+    for (const side of ['L','R']) {
+      const sign = side === 'L' ? 1 : -1;
+      const brace = .3*a.coil + .47*land - .23*a.leap;
+      rig.twist('garra'+side+'_1', brace + sign*.14*recoil, 0, sign*(brace*.39 + .12*hit));
+      rig.twist('hoz'+side, -.44*land - .21*a.coil, sign*.15*a.threat, 0);
+    }
+  } else if (key === 'glorp' || key === 'glorp_big') {
+    const squash = .18*land + .11*hit + .025*breath + .085*a.coil - .1*a.leap;
+    const axis = 1 - squash, radial = 1/Math.sqrt(axis);
+    // Compensación de volumen en el cuerpo blando.
+    rig.bone('masa')?.scale.set(radial, axis, radial);
+    rig.twist('masa', .11*land, .21*bank, -.22*trail - .28*recoil);
+    rig.twist('coronilla', -.18*hit, -.14*trail, .15*recoil);
+    rig.twist('boca', .22*land - .32*hit, 0, 0);
+    for (const side of ['L','R']) {
+      const sign = side === 'L' ? 1 : -1;
+      rig.twist('tallo'+side, .16*breath - .28*hit, .24*bank, .31*trail + sign*.2*land);
+      rig.twist('ojo'+side, -.11*breath, .25*bank, 0);
+    }
+  } else if (key === 'babosa') {
+    for (let i=0; i<4; i++) {
+      const wave = Math.sin(t*5 - i*1.17) * a.walk;
+      rig.twist('cuerpo'+i, .034*wave -.045*hit, .07*bank + .076*wave, -.065*recoil);
+    }
+    rig.twist('cabeza', .12*breath - .21*hit, .31*bank, -.13*recoil);
+    rig.twist('concha', -.08*breath, -.21*trail, .16*recoil);
+  } else if (key === 'insecto') {
+    const open = (.28 + .14*Math.sin(t*21))*a.threat*alive + .21*hit;
+    rig.twist('alaL', -.21*hit, open, .16*bank);
+    rig.twist('alaR', -.21*hit, -open, .16*bank);
+    rig.twist('torax', -.22*hit, .24*bank, -.27*recoil - .18*bank);
+  } else if (key === 'reina') {
+    rig.twist('busto', .062*breath, .27*bank, -.18*recoil);
+    rig.twist('sombrero', -.074*breath, -.24*trail, .09*breath);
+    for (let i=0; i<4; i++) {
+      const wave = Math.sin(t*3.1 - i*.85) * alive;
+      rig.twist('zarcillo'+i+'L', .13*wave, -.11*trail, .09*wave);
+      rig.twist('zarcillo'+i+'R', -.11*wave, -.11*trail, .12*wave);
+    }
+  } else {
+    rig.twist('chasis', .09*land - .12*hit, 0, -.09*bank);
+    rig.twist('torre', 0, .32*bank, 0);
+    rig.twist('manguera1', .045*breath, -.27*trail, .15*recoil);
+  }
+}
 const movement = new WeakMap<Pose, Instinct>();
 const wrap = (u: number) => u - Math.floor(u);
 
@@ -116,17 +187,19 @@ const wrap = (u: number) => u - Math.floor(u);
  * Cada organismo conserva su volumen de colisión y las señales de ataque del servidor.
  * Los estados de caza reparten el peso entre clips; el paso avanza con la distancia real.
  */
-export function drawCreature(k: Parts, id: object, key: string, p: Pose, size: number, flags: number, ship: ShipStyle) {
+export function drawCreature(k: Parts, id: object, key: string, p: Pose, size: number, flags: number, ship: ShipStyle, reduced = false) {
   const kind = species[key];
   const lifted = p.float;
   const scale = size * (1 - Math.min(0.38, lifted * 0.52));
   k.shade(p.x, p.z, 1.3 * scale, 1.16 * scale);
   const rig = k.rigs.get(id, kind.file);
   if (!rig) return;
-  rig.wear(k.finishes, paletteOf(key, ship), kind.parts, [], k.far(p.x, p.float + size * 0.4, p.z));
+  const far = k.far(p.x, p.float + size * .4, p.z);
+  rig.wear(k.finishes, paletteOf(key, ship), kind.parts, [], far);
   let a = movement.get(p);
   if (!a) movement.set(p, (a = new Instinct(p)));
   a.update(p, flags, k.animation.dt * (ship === 'nexo' ? 1.21 : ship === 'aurora' ? 0.9 : 1));
+  a.balance.update(flags, k.animation.dt, lifted, p.lookAhead, p.leanSide);
   let left = 1;
   const take = (clip: string, u: number, share: number) => {
     const w = left * Math.max(0, Math.min(1, share));
@@ -162,6 +235,7 @@ export function drawCreature(k: Parts, id: object, key: string, p: Pose, size: n
       rig.twist('aguijon', .25 * a.coil, a.listen * .35 * Math.sin(a.t * 5), 0);
     }
   }
+  if (!far) articulate(rig, key, a, flags, reduced);
   const tilt = lifted * Math.sin(k.animation.time * 1.81 + p.x + 0.62 * p.z);
   const spin = a.skid * 0.45 + a.slump * 0.12;
   rig.place(

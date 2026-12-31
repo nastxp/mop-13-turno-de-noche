@@ -98,4 +98,6 @@ export const Hunt = {
   Eating: 128,
   Skidding: 256,
   Listening: 512,
+  Impact: 1024,
+  FromLeft: 2048,
 } as const;

@@ -1,8 +1,10 @@
 # MOP-13 · Preparación de Steam para Windows x64
 
-La beta portátil 0.7.1 se abre extrayendo la carpeta completa y ejecutando `MOP-13.exe`. Se puede jugar en solitario sin red. La edición de Steam tiene su propio perfil, salas privadas y enlaces nativos. Los comandos del proyecto construyen y revisan archivos locales. Ninguno inicia sesión, cobra, envía contenido a Valve ni cambia una rama pública.
+La beta portátil 0.7.2 se abre extrayendo la carpeta completa y ejecutando `MOP-13.exe`. Se puede jugar en solitario sin red. La edición de Steam tiene su propio perfil, salas privadas y enlaces nativos. Los comandos del proyecto construyen y revisan archivos locales. Ninguno inicia sesión, cobra, envía contenido a Valve ni cambia una rama pública.
 
-### Beta 7.1 · El coste de la noche
+### Beta 7.2 · Punto de fusión
+
+En Más modos → Desafíos → Punto de fusión, elige la espuma (2) y enfría dos equipos antes de que se quemen. Cada sobrecarga dura 32 segundos. El visor de fauna muestra las fases del salto. Las criaturas compensan los giros y los golpes en ambas cámaras.
 
 En Historia, las prioridades y las reparaciones modifican el siguiente turno y los cinco desenlaces de la travesía. Hay un desafío de tres minutos, Fatiga del casco. La opción Modo ligero se aplica al comenzar el próximo turno. La guía de la beta está en [docs/BETA-7.md](../docs/BETA-7.md).
 

@@ -1,7 +1,7 @@
 /** Misiones especiales, campaña y desafíos (Fase 3 y 4). */
 export type MissionRule =
   | 'plaga' | 'banquete' | 'gravedad_cero' | 'epidemia' | 'inspector' | 'moho' | 'rebelion' | 'inundacion'
-  | 'fiesta_total' | 'diplomaticos' | 'invasion' | 'sin_agua' | 'oscuridad' | 'expres' | 'solo_fregona' | 'zen' | 'caos' | 'fatiga';
+  | 'fiesta_total' | 'diplomaticos' | 'invasion' | 'sin_agua' | 'oscuridad' | 'expres' | 'solo_fregona' | 'zen' | 'caos' | 'fatiga' | 'fusion';
 
 export interface MissionDef {
   id: string;
@@ -60,6 +60,11 @@ export const MISSIONS: Record<string, MissionDef> = {
     id: 'fiesta', name: 'Fiesta intergaláctica', rules: ['fiesta_total', 'diplomaticos'], forced: ['fiesta', 'fiesta'],
     desc: 'Una celebración diplomática multiespecie. Lo que pueda salir mal, saldrá mal.',
     memo: 'Hoy se celebra la Fiesta de la Amistad Intergaláctica. Asisten tres especies con costumbres higiénicas incompatibles. Termina con la moral de la tripulación al 60 % o más.',
+  },
+  fusion: {
+    id: 'fusion', name: 'Punto de fusión', rules: ['fusion'], forced: [], duration: 150,
+    desc: 'Tres equipos al límite en dos minutos y medio. Enfría dos con espuma antes de que cedan sus soportes.',
+    memo: 'Sigue la alerta roja. Tienes 32 segundos por equipo. Selecciona la espuma (2) y apunta al metal caliente hasta que salga el aviso de enfriamiento. Si se quema, podrás recuperar energía soldando el soporte, pero perderás esa oportunidad.',
   },
   fatiga: {
     id: 'fatiga', name: 'Fatiga del casco', rules: ['fatiga'], forced: [], duration: 180,

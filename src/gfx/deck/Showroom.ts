@@ -165,14 +165,20 @@ export function showroom(canvas: HTMLCanvasElement, model: Exhibit, reduced: boo
     kit.shade(0, 0, 1.33, 1.28);
     pose.yaw = yaw + (drag === null ? Math.sin(t * 0.61) * 0.12 : 0);
     if (creature) {
+      // Una secuencia breve muestra la anticipación y el apoyo al aterrizar.
+      const cycle = t % 6;
+      const cue = cycle < 1.8 ? Hunt.Listening : cycle < 3.4 ? Hunt.Threat :
+        cycle < 4.04 ? Hunt.Threat | Hunt.Windup : cycle < 4.32 ? Hunt.Pounce :
+        cycle < 4.57 ? Hunt.Bite : 0;
       drawCreature(
         kit,
         pose,
         creature,
         pose,
         creature === 'invasor' ? 1 : 1.38,
-        Math.sin(t * 1.9) > 0.12 ? Hunt.Threat : 0,
+        cue,
         model.ship,
+        reduced,
       );
     } else janitor(kit, pose, pose, heroLook(model.uniform!, model.hat!), holder, false, 0, 0, false);
     kit.finish();

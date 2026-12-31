@@ -24,7 +24,7 @@ export interface SaveData {
   daily?: { day: string; score: number };
   upgrades: Partial<Record<UpgradeId, number>>;
   achievements: string[];
-  settings: { master: number; music: number; sfx: number; reduceFx: boolean; lightMode: boolean; uiScale: number; autoPause: boolean; touch: 'auto' | 'on' | 'off'; ship: ShipStyle; view: 'deck' | 'pov'; viewSet: boolean };
+  settings: { master: number; music: number; sfx: number; reduceFx: boolean; lightMode: boolean; mobileAuto: boolean; uiScale: number; autoPause: boolean; touch: 'auto' | 'on' | 'off'; ship: ShipStyle; view: 'deck' | 'pov'; viewSet: boolean };
   lastSeed: string;
   history: { date: string; mode: string; grade: string; credits: number; night: number }[];
   spec: SpecId | null;
@@ -40,7 +40,7 @@ const KEY = 'mop13-save-v1';
 
 const fresh = (): SaveData => ({
   version: 2, credits: 0, xp: 0, level: 1, night: 1, shifts: 0, bestInfinite: 0, upgrades: {}, achievements: [],
-  settings: { master: 0.8, music: 0.45, sfx: 0.8, reduceFx: false, lightMode: false, uiScale: 1, autoPause: true, touch: 'auto', ship: 'aurora', view: 'deck', viewSet: false },
+  settings: { master: 0.8, music: 0.45, sfx: 0.8, reduceFx: false, lightMode: false, mobileAuto: true, uiScale: 1, autoPause: true, touch: 'auto', ship: 'aurora', view: 'deck', viewSet: false },
   passport: {}, campaign: {}, workbench: {}, contacts: [], routes: {}, lastSeed: '', history: [], spec: null, look: { uniform: 'amarillo', hat: 'cap' },
   secrets: { notes: [], socks: 0, prophecies: 0, conspiracy: [], eternalCleans: 0, lockers: 0 },
   memory: { roomClean: {}, foam: [], disinfect: [], helped: {} },
@@ -54,6 +54,7 @@ function normalize(d: SaveData, defaults: SaveData) {
   const s = d.settings;
   s.view = cameraView(s.view);
   s.lightMode = s.lightMode === true;
+  s.mobileAuto = s.mobileAuto !== false;
   s.ship = shipStyle(s.ship);
   if (!['auto', 'on', 'off'].includes(s.touch)) s.touch = 'auto';
   for (const key of ['master', 'music', 'sfx', 'uiScale'] as const) {

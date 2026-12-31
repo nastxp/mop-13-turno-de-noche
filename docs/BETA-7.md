@@ -1,5 +1,27 @@
 # Beta 7 · El coste de la noche
 
+## Beta 7.2 · Punto de fusión
+
+En **Más modos → Desafíos → Punto de fusión** hay tres sobrecargas en 150 segundos. Cada alerta marca el equipo y los segundos que quedan. Elige la pistola de espuma (2) y apunta al metal caliente. Baja el calor al 15 % o menos en 32 segundos. Para ganar, enfría dos equipos distintos y sobrevive hasta las 06:00. Si el soporte cede, elimina el fuego y mantén E junto al equipo para soldarlo. La soldadura recupera energía y deja un refuerzo visible. El contador solo reconoce intervenciones preventivas.
+
+Los incendios de los demás modos también calientan los equipos. El metal cambia de color y desprende humo antes de romperse. Al cerrar una brecha con espuma, el boquete se estrecha y disminuye la corriente de aire en función del oxígeno y de las puertas bloqueadas. En gravedad cero el humo se dispersa alrededor del foco.
+
+Observa el visor de fauna para ver las fases del salto. En partida, los giros mueven la cola de la rata y el abdomen del Rasgador. Los golpes y aterrizajes afectan a la pose de cada especie. El Glorp se ensancha al comprimirse. La animación conserva las posiciones y colisiones de la simulación.
+
+### Calidad móvil
+
+En móviles táctiles, la calidad automática está activada al empezar el turno. Limita la densidad de la vista 3D, ajusta la resolución del reflejo y utiliza sombras de 1536 × 1536. Tras una caída sostenida de rendimiento, reduce la resolución en dos pasos. Sube de nuevo cuando hay margen suficiente. La interfaz mantiene sus dimensiones CSS. El ajuste se puede desactivar en Opciones. El modo ligero tiene prioridad y prescinde del reflejo.
+
+En Pausa → Rendimiento → Preparar informe local se puede consultar el tamaño real de la escena, el perfil gráfico y el número de ajustes. La medición de referencia con la semilla `SALA` en Chromium táctil simulado, 390 × 644 y densidad 3, dio los siguientes tamaños al entrar en Dormitorios.
+
+| Superficie | Beta 7.1 | Beta 7.2 automática |
+| --- | ---: | ---: |
+| Escena | 1170 × 1932 | 877 × 1449 |
+| Reflejo | 872 × 1440 | 483 × 797 |
+| Sombra | 2048 × 2048 | 1536 × 1536 |
+
+El recuento de píxeles sirve para comparar los tamaños de las superficies. La fluidez y el consumo de batería requieren pruebas en dispositivos físicos.
+
 ## Cambios de la Beta 7.1
 
 - **Dormitorios.** Los paneles, la estructura y la cubierta superior del muro ocupan alturas distintas. El acabado satinado suaviza el brillo de la franja. El cartel espera a que el traje se haya alejado del umbral antes de volver a su sitio.
@@ -46,7 +68,7 @@ En Cubierta 3D el cartel se aparta al cruzar el umbral y el aviso muestra la sal
 Las salas web aceptan hasta cuatro personas. Tras detectar un corte durante un turno, el servidor conserva el puesto durante 25 segundos. El cliente realiza hasta cuatro intentos automáticos, recupera el estado del anfitrión y descarta las pulsaciones antiguas. Mantén abierta la pestaña. Cerrar la partida, reiniciar el servidor o recargar la página puede interrumpir la sesión.
 
 - `npm run deploy:prepare` genera el paquete Node de la carpeta `deploy` y comprueba la entrada de Express. `npm run check:online` contrasta la versión publicada y el servidor de salas.
-- `npm run build:offline` crea `dist-offline/MOP-13-Beta7.1.html`. Ábrelo en un navegador de escritorio con WebGL 2. Incluye modelos, texturas, fuentes y motor. Solo permite jugar en solitario. El guardado depende del almacenamiento local que permita el navegador.
+- `npm run build:offline` crea `dist-offline/MOP-13-Beta7.2.html`. Ábrelo en un navegador de escritorio con WebGL 2. Incluye modelos, texturas, fuentes y motor. Solo permite jugar en solitario. El guardado depende del almacenamiento local que permita el navegador.
 - La [guía de Windows](../desktop/README.md) explica el paquete portátil y el ensayo de Steam. Para publicar en Steam hacen falta el App ID real y el Depot ID de Windows.
 
 ## Pruebas que conviene repetir antes del lanzamiento

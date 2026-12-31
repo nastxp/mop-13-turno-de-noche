@@ -1131,6 +1131,7 @@ private clearPreview?: () => void;
           <option value="auto" ${s.touch === 'auto' ? 'selected' : ''}>Automático</option>
           <option value="on" ${s.touch === 'on' ? 'selected' : ''}>Siempre</option>
           <option value="off" ${s.touch === 'off' ? 'selected' : ''}>Nunca</option></select>
+        <label class="chk"><input type="checkbox" data-k="mobileauto" ${s.mobileAuto ? 'checked' : ''} ${s.lightMode ? 'disabled' : ''}> Ajustar la calidad 3D al rendimiento del móvil desde el próximo turno</label>
         <label class="chk"><input type="checkbox" data-k="lightmode" ${s.lightMode ? 'checked' : ''}> Modo ligero · menos resolución y reflejos desde el próximo turno</label>
         <label class="chk"><input type="checkbox" data-k="autopause" ${s.autoPause ? 'checked' : ''}> Pausar al cambiar de ventana o pestaña</label>
       </div>
@@ -1139,7 +1140,9 @@ private clearPreview?: () => void;
     const ui = this.overlay.querySelector<HTMLInputElement>('[data-k="uiscale"]')!;
     ui.addEventListener('input', () => { s.uiScale = parseFloat(ui.value); saves.save(); this.applySettings(); });
     const lite = this.overlay.querySelector<HTMLInputElement>('[data-k="lightmode"]')!;
-    lite.addEventListener('change', () => { s.lightMode = lite.checked; saves.save(); });
+    const adaptive = this.overlay.querySelector<HTMLInputElement>('[data-k="mobileauto"]')!;
+    adaptive.addEventListener('change', () => { s.mobileAuto = adaptive.checked; saves.save(); });
+    lite.addEventListener('change', () => { s.lightMode = lite.checked; adaptive.disabled = lite.checked; saves.save(); });
     const ts = this.overlay.querySelector<HTMLSelectElement>('[data-k="touchsel"]')!;
     ts.addEventListener('change', () => { s.touch = ts.value as 'auto' | 'on' | 'off'; saves.save(); this.applySettings(); });
     const vs = this.overlay.querySelector<HTMLSelectElement>('[data-k="viewsel"]')!;
@@ -1199,7 +1202,7 @@ private clearPreview?: () => void;
       <h3>HERRAMIENTAS</h3>
       <ul>
         <li><b>Fregona</b>: limpia casi todo. Acláralo en la Estación del conserje. Deja el suelo mojado… también para los alienígenas.</li>
-        <li><b>Espuma</b>: apaga incendios, sella fugas y sella inodoros. Inmoviliza criaturas.</li>
+        <li><b>Espuma</b> apaga incendios, enfría equipos y sella fugas e inodoros. También inmoviliza criaturas.</li>
         <li><b>Aspiradora</b>: sólidos, ratas, insectos y criaturas aturdidas. Los líquidos la averían.</li>
         <li><b>Desinfectante</b> (nivel 2): moho, esporas, mocos y vómito. Cura a los infectados.</li>
         <li><b>Criogenia</b> (nivel 3): congela charcos, tuberías y criaturas. El hielo se derrite.</li>
@@ -1416,7 +1419,7 @@ private clearPreview?: () => void;
           ? data.fps + ' FPS · P95 ' + data.p95 + ' ms · ' + data.slow + '/' + data.count + ' por encima de 50 ms'
           : 'faltan muestras');
         area.value = ['MOP-13 · ' + sc.shipStyle + ' · ' + sc.cfg.mode + ' · ' + sc.netRole,
-          'WebGL 2 · ' + renderer, width + '×' + height + ' px · ' + (sc.deck.lightMode ? 'Ligero · ' : 'Completo · ') + (stats.compressed ? 'KTX2' : 'WebP'),
+          'WebGL 2 · ' + renderer, width + '×' + height + ' px · ' + (sc.deck.lightMode ? 'Ligero · ' : sc.deck.adaptive.status + ' · ') + (stats.compressed ? 'KTX2' : 'WebP'),
           line('Cubierta 3D', stats.deck), line('POV', stats.pov),
           'Memoria JS · ' + ((performance as Performance & {memory?: {usedJSHeapSize: number}}).memory
             ? Math.round((performance as any).memory.usedJSHeapSize / 1048576) + ' MiB' : 'no disponible'),

@@ -10,6 +10,7 @@ import { buildDeck } from './ship';
 import { buildCast } from './crew';
 import { Atmosphere } from './atmosphere';
 import { DeckReflection } from './reflection';
+import { MobileBudget } from './mobile';
 import { library, Paint } from './models';
 import { deadline } from './cargo';
 import { prepareSuit } from './people';
@@ -55,6 +56,8 @@ export class DeckView {
   private controller = new AbortController();
   private dirty = true;
   readonly lightMode = saves.data.settings.lightMode;
+  readonly adaptive = new MobileBudget(!this.lightMode && saves.data.settings.mobileAuto &&
+    navigator.maxTouchPoints > 0 && (matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) <= 1024));
   private notice?: HTMLDivElement;
   private lastCue = 0;
   private sequence() {
@@ -157,7 +160,7 @@ export class DeckView {
     this.scene.background = new T.Color(this.hull.air);
     this.scene.fog = new T.FogExp2(this.hull.air, (this.pov ? 0.114 : 0.036) * this.hull.fog);
     this.sun.castShadow = true;
-    const shadowSize = this.lightMode ? 768 : 2048;
+    const shadowSize = this.lightMode ? 768 : this.adaptive.shadowSize;
     this.sun.shadow.mapSize.set(shadowSize, shadowSize);
     this.reflection.surface.visible = !this.lightMode;
     this.sun.shadow.radius = 2;
@@ -255,6 +258,7 @@ export class DeckView {
   }
 
   private resize() {
+    this.adaptive.reset();
     this.w = Math.max(1, this.world.scale.width);
     this.h = Math.max(1, this.world.scale.height);
     (this.scene.fog as T.FogExp2).density = (this.pov ? 0.114 : 0.036) * this.hull.fog;
@@ -265,14 +269,14 @@ export class DeckView {
     this.camera.fov = this.pov ? (this.w < this.h ? 82 : 72) : 43;
     this.camera.updateProjectionMatrix();
     const scale = Math.min(
-      devicePixelRatio || 1,
+      this.adaptive.ratio(this.w, this.h, devicePixelRatio || 1),
       this.lightMode ? Math.min(1, Math.sqrt(921600 / (this.w * this.h))) : Infinity,
       this.renderer.capabilities.maxTextureSize / Math.max(this.w, this.h),
       Math.sqrt((3840 * 2160) / (this.w * this.h)),
     );
     this.renderer.setPixelRatio(scale);
     this.renderer.setSize(this.w, this.h, false);
-    if (!this.lightMode) this.reflection.resize(this.w * scale, this.h * scale);
+    if (!this.lightMode) this.reflection.resize(this.w * scale, this.h * scale, this.adaptive.reflectionScale);
     this.dirty = true;
   }
 
@@ -412,7 +416,10 @@ export class DeckView {
   render(mode: 'frame' | 'immediate' | 'prepare' = 'immediate') {
     const w = this.world;
     const cadence = this.pov ? this.cadence.pov : this.cadence.deck;
-    if (mode === 'frame' && (w.ui.modal || w.sys.isPaused())) cadence.suspend();
+    if (mode === 'frame' && (w.ui.modal || w.sys.isPaused() || document.hidden)) {
+      cadence.suspend();
+      this.adaptive.reset();
+    }
     const shot = this.sequence();
     if (mode === 'frame' && !w.started && this.stage !== 'ready') return;
     this.waitForModels();
@@ -431,6 +438,10 @@ export class DeckView {
       gl.deleteSync(this.pending);
       this.pending = null;
     }
+    // Contamos imágenes que se van a dibujar, no llamadas omitidas por la GPU.
+    // Reasignar el lienzo aquí evita dejar en blanco el último cuadro al pausar.
+    if (mode === 'frame' && playing && !this.loading && !w.ui.modal && this.adaptive.sample(performance.now()))
+      this.resize();
     this.dirty = false;
     const p = w.player,
       x = p.x / 16,
@@ -518,7 +529,8 @@ export class DeckView {
       closest = dist;
       this.bounce.position.set(f.tx + 0.5, 0.8, f.ty + 0.5);
       this.bounce.color.setHex(0xff6420);
-      this.bounce.intensity = fx ? 6.4 + Math.sin(t * 17) + 0.7 * Math.sin(t * 29) : 6;
+      const flicker = fx ? .41 * Math.sin(t*7.7) + .29 * Math.sin(t*13.4) : 0;
+      this.bounce.intensity = (6.4 + flicker) * Math.min(1.15, .16 + .84*f.i);
     }
     // Centrar en texeles completos en el espacio del sol. La misma esquina
     // de la nave conserva su muestra de sombra cuando la cámara avanza.

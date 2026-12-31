@@ -735,3 +735,81 @@ test('El paso cambia de sentido sin saltar de pie y el cuerpo recupera el equili
   p.legCycle();
   assert.equal(p.backwards, false);
 });
+
+const { MobileBudget } = await vite.ssrLoadModule('/src/gfx/deck/mobile.ts');
+const { CreatureBalance } = await vite.ssrLoadModule('/src/core/creatureMotion.ts');
+const { Hunt } = await vite.ssrLoadModule('/src/core/posture.ts');
+
+test('El ajuste móvil filtra tirones, pausas y giros y se recupera con margen', () => {
+  const full = new MobileBudget(false), adaptive = new MobileBudget(true);
+  assert.equal(full.ratio(390, 644, 3), 3);
+  assert.equal(full.shadowSize, 2048);
+  assert.equal(full.reflectionScale, .75);
+  assert.equal(adaptive.shadowSize, 1536);
+  const start = adaptive.ratio(390, 644, 3);
+  assert.equal(start, 2.25);
+  assert.equal(adaptive.ratio(644, 390, 3), start);
+  assert.ok(adaptive.ratio(1024, 1366, 3) ** 2 * 1024 * 1366 <= 1555201);
+  let t = 1;
+  const draw = (count, dt) => {
+    for (let i=0; i<count; i++) {
+      t += dt;
+      adaptive.sample(t);
+      full.sample(t);
+    }
+  };
+  draw(70, 16);
+  draw(1, 200);
+  draw(22, 16);
+  draw(20, 52);
+  adaptive.reset();
+  draw(1, 3000);
+  draw(20, 52);
+  assert.equal(adaptive.level, 0);
+  draw(30, 52);
+  assert.equal(adaptive.level, 1);
+  draw(90, 52);
+  assert.equal(adaptive.level, 2);
+  assert.equal(full.level, 0);
+  assert.ok(adaptive.ratio(390, 644, 3) < start);
+  assert.equal(adaptive.ratio(390, 644, 1), 1);
+  assert.equal(adaptive.ratio(390, 644, .5), .5);
+  draw(200, 16);
+  assert.equal(adaptive.level, 2);
+  draw(380, 16);
+  assert.equal(adaptive.level, 1);
+  draw(600, 16);
+  assert.equal(adaptive.level, 0);
+  assert.equal(adaptive.ratio(390,644,3), start);
+});
+
+test('El apoyo tras un salto, la inercia de la cola y la respuesta a los golpes siguen a la criatura', () => {
+  const a = new CreatureBalance();
+  const advance = (flags=0, lift=0, turn=0) => a.update(flags,1/60,lift,turn,0);
+  advance(Hunt.Pounce,0,1);
+  assert.ok(a.turn > a.tail && a.tail > 0);
+  assert.equal(a.landing,0);
+  for (let i=0; i<5; i++) advance();
+  assert.ok(a.landing > .7);
+  for (let i=0; i<20; i++) advance();
+  assert.equal(a.landing,0);
+  advance(Hunt.Pounce, .6);
+  advance(0,.6);
+  assert.equal(a.landing,0);
+  advance(Hunt.Stunned | Hunt.Impact | Hunt.FromLeft);
+  assert.ok(a.recoil > 0);
+  advance(Hunt.Frozen);
+  assert.equal(a.impact,0);
+  assert.equal(a.tail,0);
+  advance(Hunt.Impact);
+  assert.ok(a.recoil < 0);
+  advance(Hunt.Dead);
+  assert.equal(a.impact,0);
+  const motion = fps => {
+    const m = new CreatureBalance();
+    m.update(Hunt.Pounce,1/fps,0,0,0);
+    for(let i=0; i<fps/10; i++) m.update(0,1/fps,0,0,0);
+    return m.landing;
+  };
+  assert.ok(Math.abs(motion(30)-motion(120)) < .00001);
+});

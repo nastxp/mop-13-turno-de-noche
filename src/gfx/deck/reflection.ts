@@ -158,8 +158,8 @@ export class DeckReflection {
     scene.add(floor);
   }
 
-  resize(w: number, h: number) {
-    const scale = Math.min(0.75, 1440 / Math.max(w, h));
+  resize(w: number, h: number, quality = .75) {
+    const scale = Math.min(quality, (quality < .75 ? 960 : 1440) / Math.max(w, h));
     this.surface.getRenderTarget().setSize(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)));
   }
 
