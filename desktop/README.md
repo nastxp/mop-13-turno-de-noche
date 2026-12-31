@@ -13,7 +13,7 @@ Escribe `ECO13` y abre Historia para probar los dos rastreos de la caja negra. E
 1. Si solo quieres probar el juego, usa el ZIP portátil. Lee `LEEME.txt`. Sus logros se quedan en el equipo. El cooperativo de esta edición requiere el servidor web de MOP-13.
 2. El titular completa el [alta de Steamworks](https://partner.steamgames.com/doc/gettingstarted/onboarding?l=spanish), la identificación, los datos fiscales y bancarios, los acuerdos y la tasa del producto en la web de Valve. Confirma los plazos del panel antes de anunciar una fecha. La revisión de la ficha y la del juego son procesos distintos.
 3. En Steamworks localiza el **App ID de MOP-13** y el **Depot ID de Windows** que incluye la licencia de pruebas. Los dos números bastan para generar los archivos de compilación. No compartas contraseñas, códigos de Steam Guard, claves de editor ni datos bancarios.
-4. Mientras se tramita el alta, revisa `FICHA.md`, las imágenes de tienda y `VALIDACION.md`. En el ZIP de herramientas, `proyecto/` contiene el código fuente del cliente y los scripts. En GitHub se encuentran en la rama `codex/prototipo-windows`.
+4. Mientras se tramita el alta, revisa `FICHA.md`, las imágenes de tienda y `VALIDACION.md`. El código y los scripts de esta beta están en [la rama principal del proyecto](https://github.com/nastxp/mop-13-turno-de-noche/tree/main). El kit de preparación contiene las imágenes, los logros y la plantilla de ensayo.
 
 ## Construcción desde el código
 
