@@ -122,6 +122,7 @@ class Mood {
   voice = 0;
   alert = 0;
   irritation = 0;
+  cover = 0;
   hurt = 0;
   calm = 0;
   update(work: boolean, panic: boolean, dt: number) {
@@ -146,12 +147,12 @@ function stand(k: Parts, rig: Rig, pose: Pose, working: boolean, scared: boolean
   // Marcha atrás y de lado: la cadera se orienta al paso y el torso sigue mirando al frente.
   const speed = Math.hypot(pose.along, pose.across);
   let way = speed > 0.05 ? Math.atan2(pose.across, pose.along) : 0;
-  const back = Math.abs(way) > 1.75;
+  const phase = wrap(pose.legCycle());
+  const back = pose.backwards;
   if (back) way -= Math.sign(way) * Math.PI;
   const aim = Math.max(-1.05, Math.min(1.05, way)) * run * Math.min(1, speed * 2);
   mood.hips += (aim - mood.hips) * (k.animation.dt ? blend(15, k.animation.dt) : 1);
   const hips = mood.hips * (1 - limp);
-  const phase = wrap((back ? -1 : 1) * (pose.stride / (2 * Math.PI)));
   const idle = wrap(t / 4 + rig.seed);
   const calm = (1 - mood.work) * (1 - mood.panic),
     up = 1 - limp;
@@ -173,7 +174,15 @@ function stand(k: Parts, rig: Rig, pose: Pose, working: boolean, scared: boolean
     rig.twist('pecho', 0, turn * 0.19, 0);
     rig.twist('cabeza', 0, turn * 0.81, -turn * 0.065);
   }
-  if (up > 0.5) rig.twist('espalda', pose.along * 0.07 * run, 0, -pose.across * 0.05 * run);
+  if (up > .5) {
+    const balance = up * (1 - free) * (1 - .55 * mood.work);
+    const pitch = pose.leanForward * balance;
+    const bank = pose.leanSide * balance;
+    rig.twist('espalda', pose.along * .07 * run + pitch * .21, 0, -pose.across * .05 * run - bank * .19);
+    // El casco mira hacia la curva antes que el torso y compensa la frenada.
+    if (Math.abs(bank) + Math.abs(pitch) + Math.abs(pose.lookAhead) > .005)
+      rig.twist('cabeza', -.10 * pitch, .31 * pose.lookAhead * calm * balance, .095 * bank);
+  }
 }
 
 function blink(rig: Rig, t: number, closed: boolean) {
@@ -189,13 +198,20 @@ function express(rig: Rig, m: Mood, flags: number, t: number, dt: number) {
   m.hurt += (Number(!!(flags & Expression.Hurt)) - m.hurt) * f;
   m.irritation += (Number(!!(flags & Expression.Angry)) - m.irritation) * f;
   m.calm += (Number(!!(flags & (Expression.Reassured | Expression.Grateful))) - m.calm) * f;
-  if (m.irritation + m.alert + m.voice + m.calm + m.hurt < .005) return;
+  m.cover += (Number(!!(flags & Expression.Cover)) - m.cover) * f;
+  if (m.irritation + m.alert + m.voice + m.calm + m.hurt + m.cover < .005) return;
   const beat = t + rig.seed * 5, syllable = Math.max(0, .54 + .37 * Math.sin(beat * 24) + .24 * Math.sin(beat * 17));
   const mouth = rig.bone('labios');
   if (mouth) mouth.scale.y *= 1 + m.voice * syllable * 2.45 + m.alert * .47;
   if (m.irritation > .01) {
     rig.twist('cabeza',-.12*m.irritation,Math.sin(beat*7.5)*.11*m.irritation,0);
     rig.twist('brazoR',-.18*m.irritation,0,.24*m.irritation);
+  }
+  if (m.cover > .01) {
+    const signal = m.cover * (1 - m.panic);
+    rig.twist('pecho', .065 * signal, -.18 * signal, .04 * signal);
+    rig.twist('brazoR', -1.08 * signal, 0, -.38 * signal);
+    rig.twist('antebrazoR', -.82 * signal, .23 * signal * Math.sin(beat * 12), 0);
   }
   const brow = -.40*m.irritation + m.alert * .27 + m.hurt * .24 - m.calm * .12;
   rig.twist('cejaL', 0, 0, brow + .18 * m.voice * syllable);
@@ -354,6 +370,11 @@ export function janitor(k: Parts, id: object, pose: Pose, look: Look, p: Holder,
     head.y += 0.17 * fold;
     if (pose.float < 0.035 && fold < 0.45) k.shade(head.x, head.z, 0.81, 0.62);
     const tip = V((pov ? -0.2 : -0.16) + sw * 0.1 + sway * 0.025, (pov ? 1.2 : 1.15) + breathe, (pov ? 0.46 : 0.2) + Math.abs(sw) * 0.05);
+    // La inercia afecta al mango. La base sigue apoyada en el suelo y
+    // las dos manos se resuelven después sobre la posición final del palo.
+    const lag = (1 - fold) * (1 - .7 * use) * (pov ? .35 : 1);
+    tip.x -= lag * (pose.leanSide * .095 + pose.lookAhead * .057);
+    tip.z -= lag * pose.leanForward * .08;
     tip.z += (0.025 - tip.z) * fold;
     const axis = tip.clone().sub(head).normalize();
     const turn = new T.Quaternion().setFromUnitVectors(UP, axis);

@@ -194,6 +194,20 @@ function bake(mesh: T.Mesh, shared: Map<object, T.BufferGeometry>) {
     full.setAttribute('position', new T.BufferAttribute(pos, 3));
     for (const name of ['normal', 'uv', 'color', '_surf'])
       full.setAttribute(name, plain(src.getAttribute(name) as T.BufferAttribute));
+    // Acabado satinado en el reborde estrecho de cada mamparo. Distribuye el
+    // reflejo del foco móvil entre varios píxeles. La textura del panel y el
+    // cristal de la ventana conservan su propio material. Ambas distancias
+    // comparten los atributos y el ajuste se hace una sola vez al cargar.
+    const cap = mesh.name.startsWith('tapa_');
+    const wall = mesh.name.startsWith('muro_');
+    if (cap || wall) {
+      const surface = full.getAttribute('_surf');
+      for (let i = 0; i < p.count; i++) {
+        const height = pos[i * 3 + 1];
+        const rim = cap ? height < 0 || Math.abs(pos[i * 3 + 2]) > .41 : height > 1.53;
+        if (rim) surface.setX(i, Math.max(.72, surface.getX(i)));
+      }
+    }
     full.computeBoundingSphere();
     shared.set(p, full);
   }

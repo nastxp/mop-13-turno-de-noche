@@ -30,7 +30,7 @@ export interface RespTask {
 
 export interface Disease { id: string; t: number; next: number }
 
-interface Memory { kind: 'slip' | 'creature' | 'fire' | 'vomit' | 'death' | 'breach' | 'crack' | 'braced'; x: number; y: number; t: number; room: RoomId | null }
+interface Memory { kind: 'slip' | 'creature' | 'fire' | 'vomit' | 'death' | 'breach' | 'crack' | 'braced' | 'cover' | 'protected'; x: number; y: number; t: number; room: RoomId | null }
 
 /** Tripulante autónomo: necesidades, miedo, memoria, rol en emergencias, enfermedades y (a veces) muerte. */
 export class Crew extends Actor {
@@ -45,6 +45,8 @@ export class Crew extends Actor {
   angerUntil = 0;
   gratefulUntil = 0;
   private comfortAfter = 0;
+  private coverAfter = 0;
+  private coverUntil = 0;
   morale = 70;
   relation = 50;
   sick = 0;
@@ -533,20 +535,59 @@ export class Crew extends Actor {
     }
   }
 
+  /** Un compañero en condiciones de intervenir puede ganar tiempo para que otro escape. */
+  private coverAlly(c: Creature, room: RoomId) {
+    const w = this.w, t = c.chaseTarget;
+    if (!t || t === this || t.hidden || w.t < this.coverAfter || w.ship.zeroG || w.rules.has('zen') ||
+        w.netRole === 'client' || !this.available || this.hidden || this.isGuest || this.prof === 'inspector' ||
+        this.frozenT > 0 || this.foamedT > 0 || this.stunT > 0 || this.slugT > 0 || this.sleepwalkT > 0 ||
+        this.rageT > 0 || this.angerUntil > w.t || this.health < this.healthMax * .65 || this.fear > 30 ||
+        this.helping === w.emerg.hull.current?.id) return;
+    const guard = this.prof === 'seguridad';
+    if (this.state !== 'idle' && this.state !== 'walk' &&
+        !(guard && this.state === 'respond' && this.task?.kind === 'fight' && this.task.target === c)) return;
+    if (!guard && this.prof !== 'robot' && this.bravery < .7 && this.gratefulUntil <= w.t && this.relation < 65) return;
+    const vulnerable = 'health' in t ? t.available && (t.health <= .55 * t.healthMax || t.fear >= 35)
+      : t.active && !t.dead && t.hp <= .50 * t.maxHp;
+    if (!vulnerable || w.map.roomAtPx(c.x, c.y) !== room || w.map.roomAtPx(t.x, t.y) !== room) return;
+    const distance = Math.hypot(c.x - t.x, c.y - t.y);
+    if (distance < 18 || distance > 68 || Math.hypot(this.x - t.x, this.y - t.y) > 60 ||
+        !visible(w, this, t) || !visible(w, c, t) || !c.distract(this)) return;
+    this.coverAfter = w.t + 24;
+    this.coverUntil = w.t + 1.5;
+    this.facing = facingFromVec(c.x - this.x, c.y - this.y, this.facing);
+    this.remember('cover');
+    this.say(t.name + ', ¡sal de ahí! Yo lo distraigo.', true);
+    this.setEmote('alert', 1.2);
+    if ('health' in t) {
+      t.relievedUntil = w.t + 4;
+      t.fear *= .65;
+      t.remember('protected');
+      if (t.state === 'idle' || t.state === 'walk') t.startFlee('creature');
+    }
+    w.stats.covers++;
+    if (w.stats.story.length < 80) w.stats.story.push(this.name + ' distrajo a una criatura para proteger a ' + t.name);
+  }
+
   private perceive() {
     const w = this.w;
     const room = this.room();
     let threat = 0;
     let reason: 'fire' | 'creature' | 'breach' = 'fire';
     const fires = w.emerg.firesNear(this.x, this.y, 70);
+    const breach = room && w.emerg.breachIn(room);
     if (fires) { threat += 22 * fires; reason = 'fire'; }
     for (const c of w.creatures) {
       if (!c.alive || c.hidden) continue;
       const d = Math.hypot(c.x - this.x, c.y - this.y);
-      if (d < 100 && visible(w,this,c)) { threat += (40 * c.size * (100 - d)) / 100 + (c.aggressive ? 30 : 0); reason = 'creature'; }
+      if (d < 100 && visible(w, this, c)) {
+        threat += (40 * c.size * (100 - d)) / 100 + (c.aggressive ? 30 : 0);
+        reason = 'creature';
+        if (room && !fires && !breach && d > 18 && d < 80 && c.state === 'chase') this.coverAlly(c, room);
+      }
     }
     if (w.bosses.active && w.bosses.room === room) { threat += 50; reason = 'creature'; }
-    if (room && w.emerg.breachIn(room)) { threat += 30; reason = 'breach'; }
+    if (breach) { threat += 30; reason = 'breach'; }
     this.noticeHull(room, threat);
     for (const b of w.combat.corpses) if (!b.carried && Math.hypot(b.x - this.x, b.y - this.y) < 50 && visible(w,this,b)) { this.stress += 2; if (this.sayCd <= 0 && w.rng.chance(0.15)) this.sayKey('witness'); }
     if (this.prof === 'seguridad' || this.prof === 'inspector') threat = 0;
@@ -611,6 +652,11 @@ export class Crew extends Actor {
     if (this.sayCd <= 0) {
       for (const m of this.memory) {
         if (w.t - m.t <= 20 || Math.hypot(m.x - this.x, m.y - this.y) >= 26) continue;
+        if (m.kind === 'protected' && !threat && w.t - m.t < 75) {
+          this.say('Aquí me cubrieron la salida. Esta vez voy con cuidado.');
+          this.memory.splice(this.memory.indexOf(m), 1);
+          break;
+        }
         if (m.kind === 'braced' && m.room && !w.emerg.hull.current && !w.emerg.breachIn(m.room)) {
           this.say('La placa sigue en su sitio. Buen trabajo.');
           break;
@@ -934,7 +980,8 @@ export class Crew extends Actor {
     }
     this.updateSprite(dt);
     if (this.available && !this.hidden && this.frozenT <= 0 && this.slugT <= 0 && !cues.has(this.sprite)) {
-      const flags = (this.speakingUntil > w.t ? Expression.Speaking : 0) |
+      const flags = (this.coverUntil > w.t ? Expression.Cover : 0) |
+        (this.speakingUntil > w.t ? Expression.Speaking : 0) |
         (this.fear > 24 || this.state === 'flee' || this.helping === w.emerg.hull.current?.id ? Expression.Alert : 0) |
         (this.health < this.healthMax * .52 || this.disease ? Expression.Hurt : 0) |
         (this.relievedUntil > w.t ? Expression.Reassured : 0) |

@@ -161,6 +161,7 @@ export function buildReport(w: GameScene, reason: EndReason): Report {
   const xp = Math.round(Math.max(10, score * 2) * share);
   const dailyScore = w.cfg.mode === 'diaria' && reason === 'time'
     ? s.residuesRemoved * 10 + w.bonus.best * 15 + w.bonus.completed * 120 + clean * 2 + s.tasksDone * 75 : undefined;
+  if (s.covers) stats.push({ label: 'Intervenciones de la tripulación', value: String(s.covers), cls: 'good' });
   if (s.births) stats.push({ label: 'Crías nacidas en la nave', value: String(s.births) });
   if (s.welds) stats.push({label:'Soldaduras completadas',value:String(s.welds),cls:'good'});
   if (w.bonus.best >= 2) stats.push({ label: 'Mejor racha de limpieza', value: `×${w.bonus.best}`, cls: 'good' });

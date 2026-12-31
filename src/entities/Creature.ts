@@ -127,6 +127,9 @@ export class Creature extends Actor {
   private home?: { x: number; y: number; until: number };
   private fed = 0;
   private broodAfter = 0;
+  private coverTarget: Crew | null = null;
+  private distractedUntil = 0;
+  private nextDistraction = 0;
 
   // Un foco de comida se convierte en territorio. Cortar el suministro evita la siguiente camada.
   private feed(nutrients: number) {
@@ -327,6 +330,7 @@ export class Creature extends Actor {
       }
     }
     if (!this.validTarget(t)) return;
+    this.coverTarget = null;
     const calm = this.rageT <= 0;
     const atk = ATTACK[this.species];
     this.rageT = Math.max(this.rageT, atk.rage + Math.max(this.freezeT, this.foamT));
@@ -415,8 +419,29 @@ export class Creature extends Actor {
     bus.emit('creature:split', this);
   }
 
+  /** El aviso desvía una persecución, nunca un salto en curso ni un jefe. */
+  distract(ally: Crew) {
+    const w = this.w;
+    if (this.state !== 'chase' || !this.aggressive || this.hidden || this.stunned ||
+        this.windupT > 0 || this.lungeT > 0 || this === w.bosses.glorp || w.t < this.nextDistraction ||
+        !this.validTarget(ally) || !visible(w, this, ally)) return false;
+    const { tx, ty } = ally.tile();
+    if (!this.goTo(tx, ty)) return false;
+    this.chaseTarget = this.coverTarget = ally;
+    this.distractedUntil = w.t + 2.8;
+    this.nextDistraction = w.t + 12;
+    this.thinkT = .25;
+    this.setEmote('alert', 1);
+    return true;
+  }
+
   private pickTarget(range: number): Player | Crew | null {
     const w = this.w;
+    if (this.coverTarget) {
+      if (w.t < this.distractedUntil && this.validTarget(this.coverTarget) &&
+          visible(w, this, this.coverTarget)) return this.coverTarget;
+      this.coverTarget = null;
+    }
     if (this.rageT > 0 && this.validTarget(this.rageTarget)) return this.rageTarget;
     let best: Player | Crew | null = null, bd = range;
     // los Rasgadores no consideran al conserje una amenaza… salvo que les dé con la fregona

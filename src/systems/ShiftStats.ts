@@ -12,6 +12,7 @@ export class ShiftStats {
   crewInjured = 0;
   crewSlips = 0;
   crewScared = 0;
+  covers = 0;
   playerSlips = 0;
   vomits = 0;
   foamUsed = 0;

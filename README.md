@@ -4,7 +4,9 @@
 
 **Trabajo Fin de Máster · Máster de Desarrollo con IA**
 
-**[Beta 7 · El coste de la noche](docs/BETA-7.md)**
+**[Beta 7.1 · El coste de la noche](docs/BETA-7.md)**
+
+En la nave Aurora, prueba la semilla `SALA` en Cubierta 3D y camina junto a la ventana de Dormitorios. Esta actualización estabiliza los bordes de los paneles y los carteles, suaviza los cambios de dirección y permite que un compañero distraiga a una criatura para darte tiempo a escapar.
 
 En Historia, elige entre Astillero, Rescate e Investigación antes de fichar. Las reparaciones, los rescates y las capturas cambian el desenlace de la travesía. Si solo tienes tres minutos, entra en Más modos → Desafíos → Fatiga del casco. Puedes probar la [versión de Windows y la preparación para Steam](desktop/README.md) o generar el HTML sin conexión con `npm run build:offline`.
 

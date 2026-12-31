@@ -682,3 +682,56 @@ test('La herramienta se retrae ante un obstáculo y vuelve gradualmente al despe
   for (let i=0;i<60;i++) pose.retract(2,0.016);
   assert.ok(pose.fold < 0.001);
 });
+
+test('El cartel conserva su lado al rozar el umbral y vuelve cuando queda libre', () => {
+  const view = new Animation(), door = {}, other = {};
+  const p = { x: 0, y: 0, active: true, hidden: false, floatOff: 0 };
+  const clear = (x, z = 0, id = door) => {
+    p.x = x * 16;
+    p.y = z * 16;
+    return view.clearance(id, 0, 0, 2, [p]);
+  };
+  assert.equal(clear(1.7), false);
+  assert.equal(clear(1.6), true);
+  assert.equal(clear(1.7, 0, other), false);
+  for (const x of [1.65, 1.61, 1.64, 1.8]) assert.equal(clear(x), true);
+  assert.equal(clear(1.87), false);
+  assert.equal(clear(0, 1.69), false);
+  p.floatOff = 9;
+  assert.equal(clear(0, 1.69), true);
+  p.hidden = true;
+  assert.equal(clear(0), false);
+});
+
+test('El paso cambia de sentido sin saltar de pie y el cuerpo recupera el equilibrio', () => {
+  const p = new Pose(0, 0, 0);
+  const move = (dz, heading = 0, lift = 0) => p.update(0, p.z + dz, heading, 1/60, 0, false, 0, lift);
+  for (let i = 0; i < 6; i++) move(.05);
+  assert.ok(p.leanForward > .1);
+  for (let i = 0; i < 48; i++) move(.05);
+  for (let i = 0; i < 5; i++) move(0);
+  assert.ok(p.leanForward < -.1);
+  for (let i = 0; i < 100; i++) move(0);
+  assert.ok(Math.abs(p.leanForward) < .001);
+  move(0, Math.PI / 2);
+  assert.ok(p.lookAhead > 0);
+  move(.05, 0, .6);
+  assert.equal(p.lookAhead, 0);
+  assert.equal(p.leanForward, 0);
+  move(5);
+  assert.equal(p.leanForward, 0);
+  p.along = 1;
+  p.stride = 1.34;
+  const before = p.legCycle();
+  p.along = -1;
+  p.stride += .07;
+  const after = p.legCycle();
+  assert.ok(Math.abs(after - before + .07 / (2 * Math.PI)) < 1e-8);
+  p.across = 1;
+  p.along = -.14;
+  p.legCycle();
+  assert.equal(p.backwards, true);
+  p.along = 0;
+  p.legCycle();
+  assert.equal(p.backwards, false);
+});

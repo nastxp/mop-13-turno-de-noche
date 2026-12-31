@@ -2195,3 +2195,87 @@ test('Beta 7 · Puente en gravedad cero, ecología, daños, jefes y final guarda
   assert.deepEqual(result.ending,['reserva']);
   assert.ok(result.bonds>0);
 });
+
+test('Dormitorios · borde del mamparo en móvil y desvío de una persecución', {timeout: 165000}, async t => {
+  const p = await page(t, {touch: true, save: {night: 1, settings: {
+    view: 'deck', viewSet: true, ship: 'aurora', reduceFx: false, master: 0,
+  }}});
+  p.setDefaultTimeout(75000);
+  await p.setViewportSize({width: 390, height: 644});
+  await p.fill('[data-k=seed]', 'SALA');
+  await start(p);
+  const frames = await p.evaluate(() => {
+    const w = __mop.scene(), d = w.deck, h = w.player, room = w.map.room('dormitorios');
+    w.game.loop.sleep();
+    w.t = 38;
+    h.y = (room.y + .71) * 16;
+    h.aim = {x: .94, y: .34};
+    const x = room.x + 4.5, z = room.y - .5;
+    return [-.2, 0, .2].map(step => {
+      h.x = (room.x + 4.96 + step) * 16;
+      d.follow.set(h.x/16, h.y/16);
+      d.render();
+      const layers = {};
+      for (const [key, batch] of d.parts.batches) {
+        const a = batch.instanceMatrix.array;
+        for (let i = 0; i < batch.count * 16; i += 16) {
+          if (Math.abs(a[i+12]-x) > .001 || Math.abs(a[i+14]-z) > .001) continue;
+          if (key === 'box/alloy' && Math.abs(a[i] - .998) < .001) layers.core = a[i+13]+a[i+5]/2;
+          if (key.startsWith('tapa_')) layers.rim = a[i+13] - .005;
+          if (key.startsWith('muro_')) layers.wall = a[i+13] + 1.67;
+        }
+      }
+      layers.sign = d.parts.batches.get('plane/DORMITORIOS').instanceMatrix.array[12];
+      return layers;
+    });
+  });
+  for (const f of frames) {
+    assert.ok(f.core > 1.6 && f.wall - f.core > .01 && f.rim - f.wall > .01, JSON.stringify(f));
+    assert.equal(f.sign, frames[0].sign);
+  }
+
+  const rescue = await p.evaluate(() => {
+    const w = __mop.scene(), h = w.player;
+    const guard = w.crew.find(c => c.prof === 'seguridad') ?? w.crew.find(c => c.prof !== 'inspector' && !c.isGuest);
+    Object.assign(guard, {x: 318, y: 216, health: guard.healthMax, state: 'idle', task: null,
+      bravery: 1, relation: 80, fear: 0, hidden: false});
+    Object.assign(h, {x: 302, y: 216, hp: h.maxHp, hidden: false});
+    const c = w.spawnCreature('invasor', 358, 216, 1, 'prueba', true);
+    Object.assign(c, {state: 'chase', hidden: false, chaseTarget: h, rageTarget: h, rageT: 10});
+    guard.perceive();
+    const healthy = c.chaseTarget === h && w.stats.covers === 0;
+    h.hp = .35 * h.maxHp;
+    c.windupT = .1;
+    guard.perceive();
+    const windup = c.chaseTarget === h && w.stats.covers === 0;
+    c.windupT = 0;
+    guard.perceive();
+    const diverted = c.chaseTarget === guard && c.pickTarget(120) === guard && c.path.length > 0;
+    const remembered = guard.memory.some(m => m.kind === 'cover');
+    w.t += 3;
+    const expired = c.pickTarget(120) === h;
+    c.chaseTarget = h;
+    guard.perceive();
+    const cooldown = c.chaseTarget === h && w.stats.covers === 1;
+    const mate = w.crew.find(a => a !== guard);
+    Object.assign(mate, {x: 302, y: 216, health: mate.healthMax * .4, state: 'idle', fear: 40, hidden: false});
+    w.t += 25;
+    guard.fear = 0;
+    c.chaseTarget = mate;
+    guard.perceive();
+    const escaped = c.chaseTarget === guard && mate.fear < 35 &&
+      mate.memory.some(m => m.kind === 'protected') && w.stats.covers === 2;
+    // La puerta se cierra durante la distracción. La pared cancela la
+    // preferencia por el compañero, incluso antes de que venza el tiempo.
+    const door = w.map.room('dormitorios').doors.find(d => d.orient === 'h');
+    const {tx, ty} = door.tiles[0];
+    const x = (tx + .5) * 16;
+    Object.assign(guard, {x, y: (ty + 1.5) * 16});
+    Object.assign(c, {x, y: (ty - .5) * 16});
+    door.locked = true;
+    const blocked = c.pickTarget(120) !== guard && c.coverTarget === null;
+    return {healthy, windup, diverted, remembered, expired, cooldown, escaped, blocked};
+  });
+  assert.deepEqual(rescue, {healthy: true, windup: true, diverted: true, remembered: true,
+    expired: true, cooldown: true, escaped: true, blocked: true});
+});

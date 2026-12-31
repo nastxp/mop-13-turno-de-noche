@@ -66,8 +66,12 @@ export function bulkhead(
   const full = pov ? 2.44 : 1.67;
   const sunk = low * (full - 0.076);
   const h = full - sunk;
-  k.part('box', 'alloy', dark, x, h / 2, z, 0.998, h, 0.968);
-  if (!pov) k.model(`tapa_${ship}_${n % 4 === 1 ? 'b' : 'a'}`, hull.wall, led, x, h, z);
+  // Las caras de Blender llegan a h y el ala superior de la tapa queda
+  // 0,005 por debajo de su origen. Escalonar los tres planos evita que
+  // compartan profundidad al desplazar la cámara, incluso con el muro bajo.
+  const core = h - 0.024;
+  k.part('box', 'alloy', dark, x, core / 2, z, 0.998, core, 0.968);
+  if (!pov) k.model(`tapa_${ship}_${n % 4 === 1 ? 'b' : 'a'}`, hull.wall, led, x, h + 0.020, z);
   if (low > 0.98) return;
   for (const f of faces) {
     if (!(open & f.bit) || (!pov && f.bit === Face.North) || (pov && !k.faces(x, z, f.x, f.z))) continue;
@@ -199,9 +203,7 @@ export function buildDeck(
     // La puerta lateral que se está cruzando se baja con su mamparo para no tapar al conserje.
     // El traje asciende antes de que las botas crucen el marco. Se reserva todo el
     // volumen del umbral, también para los invitados y durante el aterrizaje.
-    const clear = !pov && horizontal && players.some(p => p.active && !p.hidden &&
-      Math.abs(p.x / 16 - x) < width / 2 + 0.62 &&
-      Math.abs(p.y / 16 - z) < 1.20 + Math.min(0.65, p.floatOff / 16));
+    const clear = !pov && horizontal && k.animation.clearance(d, x, z, width, players);
     const front = !pov && (horizontal ? z > pz || clear : d === crossing);
     const height = front ? 0.148 : pov ? 2.19 : 1.55;
     const lamp = d.locked ? red : cyan;

@@ -1,5 +1,13 @@
 # Beta 7 · El coste de la noche
 
+## Cambios de la Beta 7.1
+
+- **Dormitorios.** Los paneles, la estructura y la cubierta superior del muro ocupan alturas distintas. El acabado satinado suaviza el brillo de la franja. El cartel espera a que el traje se haya alejado del umbral antes de volver a su sitio.
+- **Movimiento.** El cuerpo acompaña la aceleración y la frenada, la cabeza anticipa los giros y la fregona sigue el movimiento de las manos. Al retroceder se invierte el ciclo de los pasos desde la posición actual.
+- **Tripulación.** Si te queda la mitad de la salud o menos, un compañero en condiciones de intervenir puede llamar la atención de una criatura que te persigue. También puede proteger a un tripulante herido o asustado. Necesita verte y tener una ruta libre hasta la criatura. Una carga iniciada ya no se puede desviar. Las intervenciones se registran en el informe de turno.
+
+Para comprobar el borde en móvil, elige Aurora, Cubierta 3D y la semilla `SALA` en Historia. Camina en las dos direcciones frente al cuadro eléctrico y cambia de sentido junto al cartel de Dormitorios. Prueba también el cruce en gravedad cero. La prueba automatizada se ejecuta tras compilar con `node --test --test-name-pattern=Dormitorios tests/game.test.mjs`.
+
 ## Una partida de tres minutos
 
 Abre **Más modos → Desafíos → Fatiga del casco**. Localiza la primera fisura, acércate al mamparo y ajusta los pernos. Cierra dos de las tres fisuras y sobrevive hasta el final. Activar el radar con G dentro de la sala concede diez segundos adicionales por fisura. El pulso también atrae a las ratas y a los Rasgadores.
@@ -38,7 +46,7 @@ En Cubierta 3D el cartel se aparta al cruzar el umbral y el aviso muestra la sal
 Las salas web aceptan hasta cuatro personas. Tras detectar un corte durante un turno, el servidor conserva el puesto durante 25 segundos. El cliente realiza hasta cuatro intentos automáticos, recupera el estado del anfitrión y descarta las pulsaciones antiguas. Mantén abierta la pestaña. Cerrar la partida, reiniciar el servidor o recargar la página puede interrumpir la sesión.
 
 - `npm run deploy:prepare` genera el paquete Node de la carpeta `deploy` y comprueba la entrada de Express. `npm run check:online` contrasta la versión publicada y el servidor de salas.
-- `npm run build:offline` crea `dist-offline/MOP-13-Beta7.html`. Ábrelo en un navegador de escritorio con WebGL 2. Incluye modelos, texturas, fuentes y motor. Solo permite jugar en solitario. El guardado depende del almacenamiento local que permita el navegador.
+- `npm run build:offline` crea `dist-offline/MOP-13-Beta7.1.html`. Ábrelo en un navegador de escritorio con WebGL 2. Incluye modelos, texturas, fuentes y motor. Solo permite jugar en solitario. El guardado depende del almacenamiento local que permita el navegador.
 - La [guía de Windows](../desktop/README.md) explica el paquete portátil y el ensayo de Steam. Para publicar en Steam hacen falta el App ID real y el Depot ID de Windows.
 
 ## Pruebas que conviene repetir antes del lanzamiento

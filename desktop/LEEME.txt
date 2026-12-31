@@ -1,5 +1,5 @@
 MOP-13 · TURNO DE NOCHE
-Windows x64 · Beta 7
+Windows x64 · Beta 7.1
 
 1. Extrae la carpeta completa. Abre MOP-13.exe en esa carpeta.
 2. En Nave, elige Aurora, Fragua o Nexo. Arrastra el modelo para inspeccionarlo.
@@ -26,7 +26,11 @@ Q cambia de herramienta. C cambia de cámara. G o el reloj activan el radar.
 M abre el mapa. Tab muestra las tareas. Esc abre la pausa.
 F11 o Alt + Intro alternan la pantalla completa.
 
-Novedades de la Beta 7
+Novedades de la Beta 7.1
+
+- Mejoras en los bordes de los paneles y los carteles junto a las puertas.
+- El cuerpo acompaña los giros y las frenadas. Se conserva el apoyo al retroceder.
+- Un compañero puede distraer a la criatura que persigue a alguien herido.
 En Historia elige Astillero, Rescate o Investigación antes de fichar.
 El desgaste y los soportes quemados pendientes pasan al próximo turno
 de la misma nave. Apaga el fuego y mantén E junto al equipo para soldarlo.

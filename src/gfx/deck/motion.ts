@@ -9,6 +9,29 @@ export class Pose {
   use = 0;
   swing = 0;
   fold = 0;
+  leanForward = 0;
+  leanSide = 0;
+  lookAhead = 0;
+  private sustainedForward = 0;
+  private sustainedSide = 0;
+  private previousStride?: number;
+  private step = 0;
+  backwards = false;
+
+  /** Cambiar de sentido invierte el avance del ciclo sin saltar al pie opuesto.
+   * La pequeña banda lateral conserva el apoyo cuando tiembla la palanca. */
+  legCycle() {
+    const speed = Math.hypot(this.across, this.along);
+    if (speed > .08) {
+      const forward = this.along / speed;
+      if (forward < -.23) this.backwards = true;
+      else if (forward > -.08) this.backwards = false;
+    }
+    const delta = this.previousStride === undefined ? this.stride : this.stride - this.previousStride;
+    this.previousStride = this.stride;
+    this.step += this.backwards ? -delta : delta;
+    return this.step / (2 * Math.PI);
+  }
   /** El equipo se recoge de inmediato ante una pared y se extiende suavemente al salir. */
   retract(clearance: number, dt: number) {
     const target = Math.min(1, Math.max(0, (1.3 - clearance) / 0.97));
@@ -54,6 +77,15 @@ export class Pose {
     const norm = far ? 0 : 1 / Math.max(dt * 3.85, travel, 0.001);
     this.across += ((dx * az - dz * ax) * norm - this.across) * k;
     this.along += ((dz * az + dx * ax) * norm - this.along) * k;
+    // El pecho responde al cambio de velocidad. Las botas conservan su
+    // apoyo y el cuerpo vuelve al centro cuando se estabiliza el paso.
+    const grounded = !far && dt > 0 && !down && elevation < .08;
+    const ease = grounded ? blend(5.5, dt) : 1;
+    this.sustainedForward += (this.along - this.sustainedForward) * ease;
+    this.sustainedSide += (this.across - this.sustainedSide) * ease;
+    this.leanForward = this.along - this.sustainedForward;
+    this.leanSide = this.across - this.sustainedSide;
+    this.lookAhead += ((grounded ? Math.sin(yaw - this.yaw) : 0) - this.lookAhead) * (grounded ? blend(22, dt) : 1);
     this.use += (Number(using) - this.use) * blend(18, dt);
     this.swing += dt * (7.5 + this.use * 3.5);
 
@@ -108,6 +140,20 @@ export class Animation {
     return inside;
   }
   private crossed: object | null = null;
+  private aside = new WeakSet<object>();
+
+  /** Al salir, hace falta dejar un pequeño margen antes de volver a centrar el rótulo.
+   * Cada puerta conserva su estado aunque otros jugadores estén cruzando otra. */
+  clearance(door: object, x: number, z: number, width: number,
+    players: readonly { x: number; y: number; active: boolean; hidden: boolean; floatOff: number }[]) {
+    const margin = this.aside.has(door) ? 0.24 : 0;
+    const occupied = players.some(p => p.active && !p.hidden &&
+      Math.abs(p.x / 16 - x) < width / 2 + 0.62 + margin &&
+      Math.abs(p.y / 16 - z) < 1.20 + Math.min(0.65, p.floatOff / 16) + margin);
+    if (occupied) this.aside.add(door);
+    else this.aside.delete(door);
+    return occupied;
+  }
   private tiles = new WeakMap<object, Map<number, object>>();
   /** Un mamparo se hunde y vuelve a subir con suavidad. */
   sink(map: object, tile: number, low: boolean) {
