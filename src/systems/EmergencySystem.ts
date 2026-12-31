@@ -1,3 +1,6 @@
+import { atmosphericFlow, spread } from '../core/campaign';
+import { visible } from './watchActions';
+import { HullStress } from './HullStress';
 import Phaser from 'phaser';
 import { DEPTH, MAP_W, sortDepth, TILE } from '../config';
 import { audio } from './AudioManager';
@@ -53,7 +56,8 @@ export class EmergencySystem {
   private bigFireT = new Map<RoomId, number>();
   private sparkT = 0;
 
-  constructor(private w: GameScene) {}
+  readonly hull: HullStress;
+  constructor(private w: GameScene) { this.hull = new HullStress(w); }
 
   // ───────── paneles, tuberías, inodoros ─────────
 
@@ -180,7 +184,7 @@ export class EmergencySystem {
   musicPressure() {
     const q = this.pressure;
     const urgency = q && q.pipe.frozenT <= this.w.t && !this.w.ship.zeroG ? .48 * (1 - q.left / 36) : 0;
-    return Math.min(1, this.threatLoad() / 4 + (this.w.bosses.active ? .4 : 0) + urgency);
+    return Math.min(1, this.threatLoad() / 4 + (this.w.bosses.active ? .4 : 0) + urgency + (this.hull.current ? .44 * Math.max(0, 1 - this.hull.current.left / 32) : 0));
   }
 
   clogToilet(p: Prop, by?: Crew) {
@@ -227,7 +231,7 @@ export class EmergencySystem {
 
   ignite(tx: number, ty: number, i = 0.35, source?: string): boolean {
     const m = this.w.map;
-    if (!m.inb(tx, ty)) return false;
+    if (!m.inb(tx, ty) || this.w.ship.oxygen <= 14) return false;
     const t = m.tile(tx, ty);
     if (t !== Tile.Floor && t !== Tile.Door) return false;
     if (m.propAt[m.idx(tx, ty)]) return false;
@@ -248,6 +252,7 @@ export class EmergencySystem {
       this.w.announce('fire', {}, { room });
       audio.sfx('alarm');
       bus.emit('fire:start', room, source);
+      this.w.logbook?.shot('Incendio · ' + ROOM_NAMES[room], 'Cierra las puertas y usa espuma', x,y);
     }
     this.w.stats.maxFireCells = Math.max(this.w.stats.maxFireCells, this.fires.size);
     return true;
@@ -264,6 +269,7 @@ export class EmergencySystem {
     if (!this.fires.has(k)) return;
     this.fires.delete(k);
     this.scorched.set(k, this.w.t + 45);
+    this.hull.burn(k);
     cell.sprite.destroy();
     cell.glow.destroy();
     this.w.dirt.add('hollin', cell.tx * TILE + 8 + (Math.random() - 0.5) * 6, cell.ty * TILE + 10, 0.55);
@@ -297,20 +303,25 @@ export class EmergencySystem {
 
   // ───────── brechas / fugas de oxígeno ─────────
 
-  startBreach(room: RoomId): Breach | null {
+  startBreach(room: RoomId, at?: {tx: number; ty: number}): Breach | null {
     if (this.breaches.some((b) => !b.sealed && b.room === room)) return null;
-    const tiles = this.w.map.wallFaceTiles(room).filter((t) => !this.breaches.some((b) => b.tx === t.tx && b.ty === t.ty));
+    const tiles = this.w.map.wallFaceTiles(room).filter(t =>
+      !this.breaches.some(b => b.tx === t.tx && b.ty === t.ty) &&
+      !this.hull.plates.includes(t.ty * MAP_W + t.tx) &&
+      !(this.hull.current?.tx === t.tx && this.hull.current?.ty === t.ty));
     if (!tiles.length) return null;
-    const t = this.w.rng.pick(tiles);
+    const t = at ? tiles.find(p => p.tx === at.tx && p.ty === at.ty) : this.w.rng.pick(tiles);
+    if (!t) return null;
     const x = t.tx * TILE + 8, y = t.ty * TILE + 10;
     const sprite = this.w.add.sprite(x, y, 'fix_breach', 0).setDepth(DEPTH.wallFix + 0.1).setScale(HD);
     const b: Breach = { id: this.breachId++, room, tx: t.tx, ty: t.ty, x, y: t.ty * TILE + 16, seal: 0, sealed: false, sprite, t: 0 };
     this.breaches.push(b);
-    this.w.stats.emergencies++;
+    if (!at) this.w.stats.emergencies++;
     this.w.shake(0.008, 300);
     audio.sfx('explosion');
     this.w.fx.debris(x, y);
     this.w.announce('breach', {}, { room });
+    this.w.logbook?.shot('Despresurización', ROOM_NAMES[room] + ' · Aísla la sala y sella la rotura', x, y, true);
     bus.emit('breach:start', b);
     return b;
   }
@@ -332,6 +343,11 @@ export class EmergencySystem {
 
   breachIn(room: RoomId) { return this.breaches.some((b) => !b.sealed && b.room === room); }
 
+  private flow(b: Breach) {
+    const doors = this.w.map.room(b.room).doors;
+    return atmosphericFlow(this.w.ship.oxygen, b.seal, b.t, doors.length > 0 && doors.every(d=>d.locked));
+  }
+
   /** Fuerza de succión hacia brechas abiertas en la misma sala. */
   pullAt(x: number, y: number, actor?: Actor): { x: number; y: number } {
     const out = { x: 0, y: 0 };
@@ -348,10 +364,11 @@ export class EmergencySystem {
       const dx = b.x - x, dy = b.y - y;
       const d = Math.hypot(dx, dy);
       if (d > 110 || d < 1) continue;
-      const s = 34 * (1 - d / 110) * (zeroG ? 2.4 : 1) * (1 - b.seal * 0.8);
+      if (!visible(this.w,{x,y},b)) continue;
+      const s = 39 * (1 - d / 110) * (zeroG ? 2.4 : 1) * this.flow(b);
       out.x += (dx / d) * s;
       out.y += (dy / d) * s;
-      if (actor && d < 14 && Math.random() < 0.05 && this.w.players.includes(actor as any)) (actor as any).hurt(1, 'succión');
+
     }
     return out;
   }
@@ -406,6 +423,7 @@ export class EmergencySystem {
   roomThreat(room: RoomId): number {
     if (this.w.clientSync) return this.w.clientSync.isThreat(room) ? 1 : 0;
     let t = this.roomFireCount(room);
+    if (this.hull.current?.room === room) t += 1;
     if (this.breachIn(room)) t += 3;
     for (const c of this.w.creatures) if (c.alive && !c.hidden && this.w.map.roomAtPx(c.x, c.y) === room) t += 2;
     if (room === 'ingenieria' && this.overheating && this.reactorHeat > 80) t += 1;
@@ -419,6 +437,7 @@ export class EmergencySystem {
     const rooms = new Map<RoomId, number>();
     for (const f of this.fires.values()) if (f.room) rooms.set(f.room, (rooms.get(f.room) ?? 0) + 1);
     for (const n of rooms.values()) load += 1.2 + n * 0.06;
+    if (this.hull.current) load += 1.15;
     load += this.breaches.filter((b) => !b.sealed).length * 2.5;
     for (const f of w.map.fixtures) {
       if (f.broken) load += f.isGravity ? 2 : 0.6;
@@ -450,11 +469,21 @@ export class EmergencySystem {
       out.push({ id: `fire:${room}`, icon: 'fire', title: `Incendio (${r.n} focos)`, room, x: r.x, y: r.y, sev: r.n > 6 ? 3 : 2,
         risk: oily ? 'Hay residuos inflamables: se propagará rápido.' : 'Puede extenderse por las puertas. Usa la espuma (2).' });
     }
-    const drain = this.breaches.filter((b) => !b.sealed).length * 0.85;
+    const q = this.hull.current;
+    if (q) out.push({ id: 'fatiga:' + q.id, icon: 'breach', title: 'Fisura del casco', room: q.room, x: q.x, y: q.y,
+      sev: q.left <= 12 ? 3 : 2, timer: q.left, timerLabel: 'Rotura en',
+      risk: q.scanned ? 'Fisura estabilizada. Aprieta los pernos antes de la rotura.' :
+        'Usa el radar en la sala para ganar 10 s. Su eco atrae criaturas. Refuerza la pared con los pernos.' });
+    for (const p of w.logbook.damaged) {
+      const spot = p.spots[0];
+      out.push({id:'weld:'+p.id, icon:'panel', title:'Soporte dañado · −3 energía', sev:1, room:p.room,
+        x:spot.tx*TILE+8,y:spot.ty*TILE+8,risk:'Apaga el fuego cercano y mantén E para soldar.'});
+    }
+    const drain = this.breaches.reduce((n,b)=>n+(b.sealed ? 0 : this.flow(b)*0.85),0);
     for (const b of this.breaches) {
       if (b.sealed) continue;
       out.push({ id: `breach:${b.id}`, icon: 'breach', title: `Fuga de oxígeno · sellado ${Math.round(b.seal * 100)} %`, room: b.room, x: b.x, y: b.y, sev: 3,
-        risk: 'Succiona objetos y personas. Espuma o [E] para parchear.', timer: drain > 0 ? w.ship.oxygen / drain : undefined, timerLabel: 'O₂ agotado en' });
+        risk: 'Succiona objetos y personas. Espuma o [E] para parchear.', timer: drain > 0 ? 2 * w.ship.oxygen / drain : undefined, timerLabel: 'O₂ aprox.' });
     }
     for (const f of w.map.fixtures) {
       const c = w.map.tileCenter(f.spot.tx, f.spot.ty);
@@ -528,6 +557,7 @@ export class EmergencySystem {
   update(dt: number) {
     const w = this.w;
     this.updatePressure(dt);
+    this.hull.update(dt);
     this.tick -= dt;
     const logic = this.tick <= 0;
     if (logic) this.tick = 0.25;
@@ -544,27 +574,34 @@ export class EmergencySystem {
       if (!logic) continue;
       const cx = cell.tx * TILE + 8, cy = cell.ty * TILE + 10;
       const fuel = w.dirt.near(cx, cy, 11).filter((d) => RESIDUES[d.type].flammable);
-      if (fuel.length) {
+      const oxygen = w.ship.oxygen;
+      if (oxygen < 20) cell.i -= 0.2;
+      else if (fuel.length) {
         cell.i = Math.min(1.2, cell.i + 0.1);
         for (const d of fuel) {
           d.amount -= 0.08;
           if (d.amount <= 0) { w.dirt.remove(d, 'fire'); w.dirt.add('hollin', d.x, d.y, 0.5); }
           else w.dirt.refresh(d);
         }
-      } else cell.i = Math.min(1, cell.i + 0.035);
+      } else cell.i = Math.min(1, cell.i + (oxygen < 35 ? -0.035 : 0.035));
       cell.age += 0.25;
       if (cell.age > 30 && !fuel.length) cell.i -= 0.06;
       if (cell.i <= 0) { this.removeFire(cell, false); continue; }
       // propagación
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const nx = cell.tx + dx, ny = cell.ty + dy;
+        if (!w.map.inb(nx,ny)) continue;
+        const prop = w.map.propAt[w.map.idx(nx,ny)];
+        if (prop && oxygen >= 20) w.logbook.heatAt(prop,cell.i * 0.25);
         if (!w.map.isWalkable(nx, ny) || this.fireAt(nx, ny)) continue;
         // las puertas cerradas actúan como cortafuegos
         const door = w.map.doorAt[w.map.idx(nx, ny)];
-        if (door && door.open < 0.5) continue;
+        const from = w.map.doorAt[w.map.idx(cell.tx,cell.ty)];
+        if ((door && (door.locked || door.open < 0.5)) || (from && (from.locked || from.open < 0.5))) continue;
         const flam = w.dirt.near(nx * TILE + 8, ny * TILE + 10, 10).some((d) => RESIDUES[d.type].flammable);
-        const p = 0.016 * cell.i + (flam ? 0.3 : 0);
-        if (Math.random() < p) this.ignite(nx, ny, 0.3);
+        const surface = w.dirt.surfaceAt(nx*TILE+8,ny*TILE+8);
+        const p = spread(w.map.roomAt[w.map.idx(nx,ny)], oxygen, flam, surface.water > .22, cell.i);
+        if (w.rng.chance(p)) this.ignite(nx, ny, 0.3);
       }
       heat += cell.i;
       w.ship.oxygen = Math.max(0, w.ship.oxygen - 0.012 * cell.i);
@@ -650,9 +687,12 @@ export class EmergencySystem {
       b.t += dt;
       b.sprite.setFrame(Math.floor(t * 6) % 2);
       const room = w.map.room(b.room);
-      const locked = room.doors.length > 0 && room.doors.every((d) => d.locked);
-      w.ship.oxygen = Math.max(0, w.ship.oxygen - (locked ? 0.4 : 0.85) * dt);
-      w.dirt.pullToward(b.x, b.y, 110, 30 * (w.ship.zeroG ? 2 : 1), dt, b.room);
+      const flow = this.flow(b);
+      w.ship.oxygen = Math.max(0, w.ship.oxygen - flow * 0.85 * dt);
+      if (flow > .01) w.dirt.pullToward(b.x, b.y, 110, 30 * flow * (w.ship.zeroG ? 2 : 1), dt, b.room);
+      if (flow > .35 && Math.floor(b.t) !== Math.floor(b.t-dt))
+        for (const p of w.players) if (p.active && !p.dead && w.map.roomAtPx(p.x,p.y) === b.room &&
+          Math.hypot(p.x-b.x,p.y-b.y)<14) p.hurt(1,'succión');
       if (Math.random() < dt * 14) w.fx.gasStream(b.x, b.y, room);
     }
 

@@ -36,3 +36,7 @@ __pycache__/
 *.blend1
 /art/blender/grano/
 /art/blender/*.blend
+
+/dist-pc/
+/dist-desktop/
+/dist-offline/

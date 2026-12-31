@@ -1,0 +1,71 @@
+MOP-13 · TURNO DE NOCHE
+Windows x64 · Beta 7
+
+1. Extrae la carpeta completa. Abre MOP-13.exe en esa carpeta.
+2. En Nave, elige Aurora, Fragua o Nexo. Arrastra el modelo para inspeccionarlo.
+3. En Vista, elige Cubierta 3D o POV. Pulsa Historia y ficha para empezar.
+4. Si prefieres una partida corta, entra en Más modos y elige Guardia diaria.
+5. En Más modos, abre el Taller de prácticas para probar las cinco averías.
+
+6. En Mi conserje, abre el Pasaporte de la flota. Con 9 sellos desbloqueas el uniforme Eclipse.
+   Los sellos se conservan al terminar el turno o fichar en Zen e Infinito.
+   El progreso es local. Extrae esta beta en una carpeta nueva.
+
+7. Para probar Turno vivo escribe ECO13 en la semilla antes de entrar en Historia.
+   Con Filtro, limpia al menos un residuo en tres salas distintas.
+   Pulsa M para buscar el eco. Usa G en la sala marcada y sigue el segundo aviso.
+   Si completas el turno, la grabación desbloquea Doble núcleo en esa nave.
+   El piloto privado es opcional. Para jugar en local deja vacío su campo.
+   Nunca introduzcas una clave de API en el juego.
+
+Controles
+WASD para moverte. Mayúsculas para correr. Apunta con el ratón.
+Clic o espacio para usar la herramienta. Pulsa E junto a una avería.
+Mantén E para el resto de interacciones.
+Q cambia de herramienta. C cambia de cámara. G o el reloj activan el radar.
+M abre el mapa. Tab muestra las tareas. Esc abre la pausa.
+F11 o Alt + Intro alternan la pantalla completa.
+
+Novedades de la Beta 7
+En Historia elige Astillero, Rescate o Investigación antes de fichar.
+El desgaste y los soportes quemados pendientes pasan al próximo turno
+de la misma nave. Apaga el fuego y mantén E junto al equipo para soldarlo.
+El primer desenlace se alcanza al terminar la noche 10.
+En Más modos → Desafíos → Fatiga del casco, refuerza dos de las tres
+fisuras en tres minutos. Activa G en la sala para ganar 10 segundos.
+
+Mando con distribución estándar
+Palanca izquierda para moverte, derecha para apuntar o mirar, A para interactuar,
+LT para correr y RT para usar la herramienta. LB y RB cambian de herramienta.
+Y alterna cámara. Vista abre el mapa. Menú abre la pausa.
+Cruceta derecha activa el radar. Cruceta arriba muestra las tareas.
+En los menús, A acepta, B vuelve y LB o RB recorren los controles.
+
+Reparaciones
+Ajusta la presión del inodoro, gira los contactos del circuito, alinea las
+válvulas, fija el parche o regula el reactor. En el panel pulsa un número,
+haz clic en una pieza o elígela con la cruceta y pulsa A. Activar guía marca
+el siguiente paso. Para cancelar pulsa Esc o B. Durante las reparaciones
+el turno continúa. En el taller puedes practicar sin reloj.
+
+Prima de la cuadrilla
+Encadena 4 residuos con menos de 12 segundos entre uno y otro. Deja que pasen
+9 segundos para cobrar 12 CR. Si prefieres arriesgar la prima, pulsa F o B.
+Entrará una plaga y tendrás 45 segundos para retirar 6 residuos más por 36 CR.
+
+El modo individual utiliza los recursos del equipo. Las dos cámaras requieren
+WebGL 2 y aceleración gráfica. En Opciones puedes activar Modo ligero para
+el próximo turno. Reducir efectos atenúa los destellos y los temblores.
+El cooperativo de esta beta necesita el servidor web de MOP-13. Admite hasta
+cuatro conserjes por sala cuando el servidor esté operativo. Para jugar sin voz, cancela
+la solicitud de permiso. El anfitrión elige la nave y decide si arriesgar la prima.
+
+El perfil se guarda en %APPDATA%\MOP-13\Profiles\local.
+Al iniciar por primera vez se importa el progreso compatible del prototipo de PC.
+El juego conserva una copia anterior en progress.json.bak. La partida del
+navegador web es independiente. Los logros de esta beta son locales.
+
+Compilación de prueba independiente de Steam, sin firma del desarrollador.
+Verifica la procedencia antes de ejecutarla. No desactives la protección de Windows.
+Incluye Electron 45.8.1. Las licencias de Electron y Chromium están en la raíz.
+Las de Phaser, Three.js y las fuentes se encuentran en resources/app/licenses.

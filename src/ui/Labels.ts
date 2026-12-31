@@ -80,6 +80,7 @@ export class WorldLabels {
   }
 
   /** proyección mundo → pantalla (vista isométrica); null = vista clásica */
+  helmet: (() => {x: number; y: number}) | null = null;
   projectHeight: ((x: number, y: number, h: number) => { x: number; y: number }) | null = null;
   project: ((x: number, y: number) => { x: number; y: number }) | null = null;
 
@@ -106,6 +107,13 @@ export class WorldLabels {
         const p = this.projectHeight
           ? this.projectHeight(it.x, y + (name ? 27 : up), name || up ? 1.68 : 0)
           : this.project(it.x, y + up);
+        if (id === 'prompt' && this.helmet) {
+          const head = this.helmet();
+          if (Math.abs(head.x - p.x) < 136 && Math.abs(head.y - p.y) < 150) {
+            if (head.y >= 72) p.y = Math.min(p.y, head.y - 14);
+            else { p.x = head.x < innerWidth / 2 ? innerWidth - 105 : 105; p.y = 95; }
+          }
+        }
         sx = Math.round(p.x);
         sy = Math.round(p.y - (this.projectHeight ? 0 : up * zoom));
       } else {

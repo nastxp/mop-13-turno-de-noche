@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { library, Skinned, type Finish, type Palette } from './models';
+import { library, silhouettes, Skinned, type Finish, type Palette } from './models';
 
 /** Grupos de huesos que pueden seguir clips distintos: correr con las piernas y trabajar con los brazos. */
 const enum Zone {
@@ -54,6 +54,7 @@ const v1 = new T.Vector3(),
   v2 = new T.Vector3(),
   v3 = new T.Vector3(),
   v4 = new T.Vector3();
+const twistAngles = new T.Euler(0, 0, 0, 'YXZ');
 const q1 = new T.Quaternion(),
   q2 = new T.Quaternion();
 const m1 = new T.Matrix4(),
@@ -84,6 +85,7 @@ export class Rig {
   private opaque?: T.SkinnedMesh;
   private glass?: T.SkinnedMesh;
   private outfit = '';
+  private colors?: Palette;
 
   constructor(readonly model: Skinned) {
     const { armature } = model;
@@ -128,8 +130,9 @@ export class Rig {
 
   /** Viste al personaje. Solo cambia la malla cuando cambian las prendas o la distancia. */
   wear(finish: Finish, palette: Palette, opaque: string[], glass: string[], far: boolean, only?: RegExp) {
-    const key = opaque.join() + '/' + glass.join() + far + (only?.source ?? '') + JSON.stringify(palette);
-    if (key === this.outfit) return;
+    const key = opaque.join() + '/' + glass.join() + far + (only?.source ?? '');
+    if (key === this.outfit && palette === this.colors) return;
+    this.colors = palette;
     this.outfit = key;
     const set = (mesh: T.SkinnedMesh | undefined, names: string[], clear: boolean) => {
       const geo = names.length ? this.model.outfit(names, far, only) : undefined;
@@ -143,6 +146,20 @@ export class Rig {
         mesh.castShadow = !clear;
         mesh.receiveShadow = !clear;
         mesh.bind(this.skeleton, new T.Matrix4());
+        // La cámara directa tiene la capa 1. Los brazos POV no tienen índice alternativo.
+        const actor = mesh;
+        let saved: T.BufferAttribute | null = null;
+        const simplify = () => {
+          const proxy = silhouettes.get(actor.geometry);
+          if (proxy) { saved = actor.geometry.index; actor.geometry.index = proxy; }
+        };
+        const restore = () => {
+          if (saved) { actor.geometry.index = saved; saved = null; }
+        };
+        actor.onBeforeShadow = simplify;
+        actor.onAfterShadow = restore;
+        actor.onBeforeRender = (_r, _s, camera) => { if (!camera.layers.isEnabled(1)) simplify(); };
+        actor.onAfterRender = restore;
         this.group.add(mesh);
       }
       // Los brazos recortados de POV no deben salir flotando en el reflejo.
@@ -205,7 +222,7 @@ export class Rig {
     const b = this.byName.get(name);
     if (!b) return;
     b.parent!.getWorldQuaternion(q1);
-    q2.setFromEuler(new T.Euler(x, y, z, 'YXZ'));
+    q2.setFromEuler(twistAngles.set(x, y, z));
     // Del espacio del personaje al del hueso padre: p⁻¹ · giro · p
     b.quaternion.premultiply(q1).premultiply(q2).premultiply(q1.invert());
   }

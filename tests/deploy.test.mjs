@@ -143,3 +143,63 @@ test('El empaquetado de Hostinger verifica Express sin abrir puertos ni consulta
   assert.match(marker.build, /^[a-f0-9]{16}$/);
   assert.ok(result.stdout.includes('Express preparado') && result.stdout.includes(marker.build));
 });
+
+test('Cuatro clientes recuperan los puestos de invitado y anfitrión tras cortar el transporte', {timeout: 20000}, async t => {
+  const {createServer} = await import('vite');
+  const {spawn} = await import('node:child_process');
+  const {once} = await import('node:events');
+  const {setTimeout: delay} = await import('node:timers/promises');
+  const vite = await createServer({configFile:false, appType:'custom',server:{middlewareMode:true,hmr:false,watch:null},optimizeDeps:{noDiscovery:true}});
+  const server = spawn(process.execPath,['deploy/server.js'],{env:{...process.env,PORT:'0',HOST:'127.0.0.1'},stdio:['ignore','pipe','inherit']});
+  const clients = [];
+  t.after(async () => {
+    for (const c of clients) c.leave();
+    server.kill();
+    await vite.close();
+    delete globalThis.location;
+    delete globalThis.window;
+  });
+  const [line] = await once(server.stdout,'data');
+  globalThis.window = globalThis;
+  globalThis.location = {href:line.toString().match(/http:\/\/127\.0\.0\.1:\d+/)[0] + '/'};
+  const {NetSession} = await vite.ssrLoadModule('/src/net/Net.ts');
+  for(let i=0;i<5;i++) clients.push(new NetSession());
+  const [host,a,b,c,extra] = clients;
+  const look = {uniform:'base',hat:'none'};
+  const {code} = await host.create('Luna',look);
+  for (const [i,guest] of [a,b,c].entries()) await guest.join(code,'Equipo '+i,look);
+  for (const peer of [host,a,b,c]) peer.inGame(true);
+  await assert.rejects(extra.join(code,'Espera',look), /llena/);
+  await delay(80);
+  const until = async check => {
+    for (let i=0;i<200 && !check();i++) await delay(20);
+    assert.ok(check());
+  };
+  assert.equal(host.size,4);
+  assert.equal([...host.peers.values()].some(p => p.ticket), false);
+  const closed = [];
+  for(const client of clients) client.onClosed = msg => closed.push(msg);
+  for(const client of [b,host]) {
+    const pid = client.pid, previous = client.ticket;
+    const steps = [];
+    client.onRecovery = n => steps.push(n);
+    client.ws.close();
+    await until(()=>steps.at(-1)===0);
+    assert.equal(client.pid,pid);
+    assert.notEqual(client.ticket,previous);
+    assert.equal(client.size,4);
+    assert.equal(client.isHost,client===host);
+    assert.deepEqual(steps,[1,0]);
+    await assert.rejects(extra.request({t:'resume',code,pid,ticket:previous}),/disponible/);
+    const received = [];
+    for(const peer of [a,b,c]) peer.onRx = d => received.push([peer.pid,d.tick]);
+    host.onUp = (from,d) => host.sendTo('all',{tick:d.tick+from});
+    b.sendUp({tick:20});
+    await until(()=>received.length===3);
+    assert.deepEqual(received.sort(),[[2,23],[3,23],[4,23]]);
+  }
+  assert.deepEqual(closed,[]);
+  a.leave();
+  await until(()=>host.size===3);
+  assert.equal((await extra.join(code,'Relevo',look)).peers.length,4);
+});

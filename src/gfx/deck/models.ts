@@ -19,6 +19,9 @@ export interface Solid {
   glassFar?: T.BufferGeometry;
 }
 
+// Los índices alternativos comparten vértices con el traje cosido. Se usan solo fuera de la vista directa.
+export const silhouettes = new WeakMap<T.BufferGeometry, T.BufferAttribute>();
+
 /** Personaje con esqueleto: prendas sueltas que comparten huesos y clips. */
 export class Skinned {
   garments = new Map<string, T.BufferGeometry>();
@@ -43,6 +46,23 @@ export class Skinned {
       if (!parts.length) return undefined;
       geo = merge(parts, only && new Set(this.bones.flatMap((b, i) => (only.test(b.name) ? [i] : []))));
       if (armored) eclipse(geo);
+      if (!far && !only) {
+        const low = names.map(n => n === 'cuerpo_eclipse' ? 'cuerpo' : n)
+          .map(n => this.garments.get(n + '~') ?? this.garments.get(n)).filter(g => !!g);
+        if (low.length === parts.length && low.every((g,i) => g.index && g.attributes.position === parts[i].attributes.position)) {
+          const count = low.reduce((total,g) => total + g.index!.count, 0);
+          if (count < geo.index!.count) {
+            const indices = geo.attributes.position.count > 65535 ? new Uint32Array(count) : new Uint16Array(count);
+            let at = 0, offset = 0;
+            for (const g of low) {
+              const index = g.index!;
+              for (let j = 0; j < index.count; j++) indices[at++] = offset + index.getX(j);
+              offset += g.attributes.position.count;
+            }
+            silhouettes.set(geo, new T.BufferAttribute(indices, 1));
+          }
+        }
+      }
       this.outfits.set(key, geo);
     }
     return geo;

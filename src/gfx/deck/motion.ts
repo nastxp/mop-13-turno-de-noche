@@ -8,6 +8,12 @@ export class Pose {
   along = 0;
   use = 0;
   swing = 0;
+  fold = 0;
+  /** El equipo se recoge de inmediato ante una pared y se extiende suavemente al salir. */
+  retract(clearance: number, dt: number) {
+    const target = Math.min(1, Math.max(0, (1.3 - clearance) / 0.97));
+    this.fold = !dt || target >= this.fold ? target : this.fold + (target - this.fold) * blend(10, dt);
+  }
   get lift() {
     return (1 + Math.cos(2 * this.stride)) * 0.014 * this.weight;
   }

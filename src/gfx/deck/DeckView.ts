@@ -54,9 +54,51 @@ export class DeckView {
   private pitch = -0.245;
   private controller = new AbortController();
   private dirty = true;
+  readonly lightMode = saves.data.settings.lightMode;
+  private notice?: HTMLDivElement;
+  private lastCue = 0;
+  private sequence() {
+    const w = this.world, cue = w.logbook?.cue;
+    const age = cue ? w.t - cue.t : 99;
+    if (!cue || w.ui.modal || w.over || !w.started || age < 0 || age > 2.8) {
+      if (this.notice) this.notice.hidden=true;
+      return 0;
+    }
+    if (!this.notice) {
+      this.notice=document.createElement('div');
+      this.notice.className='emergency-cut';
+      this.notice.setAttribute('role','status');
+      document.body.append(this.notice);
+    }
+    if (this.lastCue !== cue.n) {
+      this.lastCue=cue.n;
+      const title=document.createElement('strong');
+      title.textContent=cue.title;
+      const detail=document.createElement('span');
+      detail.textContent=cue.tag;
+      this.notice.replaceChildren(title,detail);
+    }
+    this.notice.hidden=false;
+    const u = Math.max(0, Math.min(1, age/.38, (2.8-age)/.72));
+    const a = u*u*(3-2*u);
+    this.notice.style.opacity=String(a);
+    if (saves.data.settings.reduceFx || w.inputBlocked || w.player.isDown) return 0;
+    return a;
+  }
   private pending: WebGLSync | null = null;
   private elapsed = 0;
   private cadence = { deck: new Cadence(), pov: new Cadence() };
+
+  /** Solo se consulta al pedir el informe local. Algunos navegadores ocultan el nombre de la GPU. */
+  displayInfo() {
+    const gl = this.renderer.getContext(), canvas = this.renderer.domElement;
+    const debug = gl.getExtension('WEBGL_debug_renderer_info');
+    const renderer = debug && gl.getParameter(debug.UNMASKED_RENDERER_WEBGL);
+    return {
+      renderer: renderer || gl.getParameter(gl.RENDERER) || 'sin identificar',
+      width: canvas.width, height: canvas.height,
+    };
+  }
 
   pauseStats() {
     const { deck, pov } = this.cadence;
@@ -75,10 +117,11 @@ export class DeckView {
   static open(world: GameScene): DeckView | null {
     if (world.view !== 'deck' && world.view !== 'pov') return null;
     const canvas = document.createElement('canvas');
-    const context = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
+    const antialias = !saves.data.settings.lightMode;
+    const context = canvas.getContext('webgl2', { antialias, alpha: false, powerPreference: 'high-performance' });
     if (!context) return null;
     try {
-      const renderer = new T.WebGLRenderer({ canvas, context, antialias: true });
+      const renderer = new T.WebGLRenderer({ canvas, context, antialias });
       return new DeckView(world, renderer);
     } catch (error) {
       console.warn('WebGL 2 no se pudo iniciar', error);
@@ -114,7 +157,9 @@ export class DeckView {
     this.scene.background = new T.Color(this.hull.air);
     this.scene.fog = new T.FogExp2(this.hull.air, (this.pov ? 0.114 : 0.036) * this.hull.fog);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    const shadowSize = this.lightMode ? 768 : 2048;
+    this.sun.shadow.mapSize.set(shadowSize, shadowSize);
+    this.reflection.surface.visible = !this.lightMode;
     this.sun.shadow.radius = 2;
     Object.assign(this.sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 0.1, far: 28 });
     this.sun.shadow.camera.updateProjectionMatrix();
@@ -221,12 +266,13 @@ export class DeckView {
     this.camera.updateProjectionMatrix();
     const scale = Math.min(
       devicePixelRatio || 1,
+      this.lightMode ? Math.min(1, Math.sqrt(921600 / (this.w * this.h))) : Infinity,
       this.renderer.capabilities.maxTextureSize / Math.max(this.w, this.h),
       Math.sqrt((3840 * 2160) / (this.w * this.h)),
     );
     this.renderer.setPixelRatio(scale);
     this.renderer.setSize(this.w, this.h, false);
-    this.reflection.resize(this.w * scale, this.h * scale);
+    if (!this.lightMode) this.reflection.resize(this.w * scale, this.h * scale);
     this.dirty = true;
   }
 
@@ -367,6 +413,7 @@ export class DeckView {
     const w = this.world;
     const cadence = this.pov ? this.cadence.pov : this.cadence.deck;
     if (mode === 'frame' && (w.ui.modal || w.sys.isPaused())) cadence.suspend();
+    const shot = this.sequence();
     if (mode === 'frame' && !w.started && this.stage !== 'ready') return;
     this.waitForModels();
     if (this.w !== w.scale.width || this.h !== w.scale.height) this.resize();
@@ -442,8 +489,13 @@ export class DeckView {
       this.follow.y += (z - this.follow.y) * k;
       this.distance += (this.zoomTarget - this.distance) * (dt && fx ? blend(15, dt) : 1);
       const d = this.distance * Math.max(1, Math.min(1.38, 0.84 / cam.aspect));
-      cam.position.set(this.follow.x, d * 0.736, this.follow.y + d * 0.676);
-      cam.lookAt(this.follow.x, 0.56, this.follow.y);
+      // Plano breve hacia el incidente sin quitar el control ni abandonar al conserje.
+      const cue = w.logbook?.cue;
+      const dx = cue ? clamp(cue.x/16 - x, -2.4,2.4) * .28 * shot : 0;
+      const dz = cue ? clamp(cue.y/16 - z, -1.6,1.6) * .25 * shot : 0;
+      const dolly = d * (1 + shot * .115);
+      cam.position.set(this.follow.x + dx, dolly * .736, this.follow.y + dolly * .676 + dz);
+      cam.lookAt(this.follow.x + dx, .56, this.follow.y + dz);
     }
     cam.updateMatrixWorld();
     const room = w.map.roomAtPx(p.x, p.y) ?? 'pasillo';
@@ -480,6 +532,7 @@ export class DeckView {
     this.rim.position.set(x + 1.24, 2.1, z - 1.42);
     this.rim.intensity = power ? 8.8 * level : 2 * pulse;
     this.rim.color.setHex(power ? this.hull.rim : 0xff2e1d);
+    if (shot) { this.rim.color.lerp(new T.Color(0xff673a),shot); this.rim.intensity += 7*shot; }
     this.spill.position.set(x - 2.66, 1.6, z + 0.7);
     this.spill.intensity = power ? 6.4 : 1.6 * pulse;
     const lampY = this.pov ? cam.position.y : 1.34 + h;
@@ -494,11 +547,11 @@ export class DeckView {
     const k = this.parts;
     k.begin(cam, this.visibleRooms(room), x, z);
     const echo = w.watch?.enabled && w.started && !w.over ? w.watch.data.signal : null;
-    buildDeck(k, w.shipStyle, w.map, x, z, span, power, t, this.pov, w.pairs, echo, fx, w.ship.gravity, w.t);
+    buildDeck(k, w.shipStyle, w.map, x, z, span, power, t, this.pov, w.pairs, echo, fx, w.ship.gravity, w.t, w.players);
     buildCast(k, w, this.pov ? cam.position.x : x, this.pov ? cam.position.z : z, span, this.pov, this.yaw, pose);
     this.atmosphere.update(k, w, room, x, z, this.pov, level, fx);
     k.finish();
-    this.reflection.update(w, fx ? t : 0);
+    if (!this.lightMode) this.reflection.update(w, fx ? t : 0);
     if (mode === 'prepare') return;
     this.renderer.render(this.scene, cam);
     if (playing) this.pending = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
@@ -506,6 +559,7 @@ export class DeckView {
   }
 
   destroy() {
+    this.notice?.remove();
     this.unlock();
     this.controller.abort();
     document.body.classList.remove('first-person');

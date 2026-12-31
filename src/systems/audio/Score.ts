@@ -224,17 +224,20 @@ export class Score {
     const [root, a, b, c, e] = chords[bar % 8];
     const drive = this.dance ? 1 : this.pressure;
     const section = Math.floor(bar / 8) % 4;
+    // Al borde de la rotura se repliegan las teclas y aparece un segundo pulso grave.
+    const danger = this.dance ? 0 : Math.max(0, Math.min(1, (drive - .49) * 3.5));
+    if (danger && (s === 2 || s === 10)) this.note('kick', t, danger * .084, s === 2 ? -.16 : .16);
     if (s === 0) {
       [a, b, c, e].forEach((n, j) => {
         for (const side of [-1, 1])
-          this.swell(n, t + 0.019 * j, 16 * d, side, (0.029 - j * 0.0028) * (1 - drive * 0.29));
+          this.swell(n, t + 0.019 * j, 16 * d, side, (0.029 - j * 0.0028) * (1 - drive * 0.29 - danger * .21));
       });
       this.note('sub', t, 0.135, 0, root, d * (drive > 0.45 ? 3.7 : 11.5));
     }
     if (s % 2 === 0) {
       const phrase = motif[bar % 16][s / 2];
       if (phrase && section !== 3) {
-        this.note('keys', t, 0.104 - drive * 0.022, -0.19, phrase);
+        this.note('keys', t, 0.104 - drive * 0.022 - danger * .042, -0.19, phrase);
         if (s === 0 || section === 1) this.note('glass', t + 0.013, 0.033, 0.52, phrase + 12);
       }
     }

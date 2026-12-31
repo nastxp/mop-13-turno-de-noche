@@ -1,3 +1,4 @@
+import { drawHull } from './fracture';
 import { cleaningReach } from '../../core/twinDoors';
 import { liftOf } from '../../core/gravity';
 import { cues, sleepingPlace } from '../../core/posture';
@@ -161,9 +162,10 @@ export function buildCast(
     if (!near(x, z)) continue;
     flames(k, x, z, t, fire.tx * 7 + fire.ty);
   }
+  drawHull(k, w, near, saves.data.settings.reduceFx, t);
   for (const b of w.emerg.breaches) {
     const bx = b.x / 16,
-      bz = b.y / 16 + 0.62;
+      bz = b.y / 16 + 0.14;
     if (!near(bx, bz)) continue;
     k.origin();
     if (b.sealed) {
@@ -222,7 +224,7 @@ export function buildCast(
       const nearby = !w.player.hidden && !w.player.dead && !down &&
         Math.abs(pose.x - localPose.x) < 3.4 && Math.abs(pose.z - localPose.z) < 3.4 &&
         w.map.roomAtPx(pose.x * 16, pose.z * 16) === w.map.roomAtPx(w.player.x, w.player.y);
-      crewmate(k, go, arch.id, pose, index, tilt, nearby ? localPose : undefined);
+      crewmate(k, go, arch.id, pose, index, tilt, nearby ? localPose : undefined, cue?.[0] === 'mood' ? cue[1] : 0);
     } else if (creatureSize[key]) {
       const cue = cues.get(go);
       const animal = cue?.[0] === 'hunt';
@@ -289,6 +291,18 @@ export function buildCast(
       if (!fps) falling(k, p, pose, look, p.fallPhase, 1, mops);
       else if (!saves.data.settings.reduceFx) flailing(k, p, look, eyeX, eyeZ, heading, p.fallPhase);
       continue;
+    }
+    if (!down) {
+      const px = fps ? eyeX : pose.x, pz = fps ? eyeZ : pose.z;
+      const dx = Math.sin(fps ? heading : pose.yaw), dz = Math.cos(fps ? heading : pose.yaw);
+      let distance = 1.4;
+      for (let i = 1; i <= 12; i++) {
+        const d = i * 0.11;
+        const tx = px + dx * d, tz = pz + dz * d;
+        const blocked = (lateral: number) => !w.map.isWalkable(Math.floor(tx + dz * lateral), Math.floor(tz - dx * lateral));
+        if (blocked(0) || blocked(0.24) || blocked(-0.24)) { distance = d; break; }
+      }
+      pose.retract(distance, k.animation.dt);
     }
     if (!fps) {
       if (pov && Math.hypot(pose.x - eyeX, pose.z - eyeZ) < 0.48) continue;

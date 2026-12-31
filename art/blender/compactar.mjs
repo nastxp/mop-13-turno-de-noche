@@ -4,7 +4,7 @@ import { Logger, NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTMeshoptCompression } from '@gltf-transform/extensions';
 import { dedup, meshopt, prune, quantize, reorder, resample, weld } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
-import { mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -63,8 +63,8 @@ function distant(doc) {
   }
 }
 
-for (const f of readdirSync(to)) if (f.endsWith('.glb')) rmSync(join(to, f));
+// Se permite reconstruir familias sueltas sin eliminar los demás modelos publicados.
 for (const f of readdirSync(from).filter((f) => f.endsWith('.glb'))) {
   const name = f.slice(0, -4);
-  await pack(name);
+  if (process.argv.length <= 2 || process.argv.slice(2).includes(name)) await pack(name);
 }

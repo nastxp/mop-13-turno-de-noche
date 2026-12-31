@@ -62,6 +62,7 @@ export class MissionManager {
     const dur = w.cfg.duration ?? 600;
     const rules = w.rules;
     const mission = w.mission;
+    if (rules.has('fatiga')) this.add({ kind: 'stat', title: 'Reforzar 2 de las 3 fisuras', target: 2, reward: 30, stat: 'cracksRepaired' });
     // las tareas de limpieza nunca deben empezar ya cumplidas
     if (!rules.has('banquete')) {
       w.soilRoom(r1, 70);
@@ -206,7 +207,7 @@ export class MissionManager {
       done: this.tasks.some(t => t.kind === 'survive' && t.done),
     };
     const required = this.tasks.find(t => t.kind === 'boss' || t.kind === 'banquet' ||
-      t.kind === 'morale' || t.stat === 'floatingCollected');
+      t.kind === 'morale' || t.stat === 'floatingCollected' || t.stat === 'cracksRepaired');
     return required ? { title: required.title, done: required.done } : {
       title: 'Completar al menos una tarea con recompensa',
       done: this.tasks.some(t => t.done && t.reward > 0),

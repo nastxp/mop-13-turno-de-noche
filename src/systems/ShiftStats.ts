@@ -37,12 +37,15 @@ export class ShiftStats {
   robotCleaned = 0;
   droneCleaned = 0;
   propsDestroyed = 0;
+  welds = 0;
+  births = 0;
   infections = 0;
   cured = 0;
   curedByPlayer = 0;
   falseAlarms = 0;
   bossesDefeated = 0;
   secretsFound = 0;
+  cracksRepaired = 0;
   floatingCollected = 0;
   playerCaused: string[] = [];
   inspections: { room: RoomId; score: number }[] = [];

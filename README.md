@@ -4,7 +4,11 @@
 
 **Trabajo Fin de Máster · Máster de Desarrollo con IA**
 
-**Beta 6 · [Turno vivo](docs/TURNO-VIVO.md)**. Prueba la semilla `ECO13` en Historia. Elige un módulo al fichar, sigue la señal de la caja negra y descubre qué tripulantes recuerdan que les salvaste. El radar se activa tocando el reloj o con G. Las decisiones locales funcionan sin conectar una API.
+**[Beta 7 · El coste de la noche](docs/BETA-7.md)**
+
+En Historia, elige entre Astillero, Rescate e Investigación antes de fichar. Las reparaciones, los rescates y las capturas cambian el desenlace de la travesía. Si solo tienes tres minutos, entra en Más modos → Desafíos → Fatiga del casco. Puedes probar la [versión de Windows y la preparación para Steam](desktop/README.md) o generar el HTML sin conexión con `npm run build:offline`.
+
+**[Turno vivo](docs/TURNO-VIVO.md)**. Prueba la semilla `ECO13` en Historia. Elige un módulo al fichar, sigue la señal de la caja negra y descubre qué tripulantes recuerdan que les salvaste. El radar se activa tocando el reloj o con G. Las decisiones locales funcionan sin conectar una API.
 
 MOP-13 es un simulador de conserje espacial con humor, dos cámaras 3D, y multijugador cooperativo online. Eres el
 conserje del turno de noche de la nave **USC Desastre**: friegas, recoges, desatascas, capturas fauna alienígena y
@@ -28,6 +32,8 @@ En **Vista** elige **Cubierta 3D** para ver al conserje desde arriba o **POV · 
 | ![Conserje junto a su estación de limpieza](docs/img/cubierta.webp) | ![Vista del pasillo desde el casco](docs/img/pov.webp) |
 
 Las dos cámaras comparten **un único nivel gráfico**. La lona de la estación reacciona a la ventilación y a la gravedad. Una fuga se refleja en las baldosas, la fregona deja marcas que se secan y las pantallas indican el oxígeno y la energía reales del turno. [Ver la comparación y las pruebas gráficas](docs/GRAFICOS.md).
+
+**[Fatiga del casco](docs/FATIGA-DEL-CASCO.md)** se juega en **Más modos → Desafíos** o desde una sala. Refuerza dos de las tres fisuras y sobrevive al turno. El radar te da tiempo extra, pero su eco atrae a la fauna. En la pausa puedes preparar un informe de fluidez local.
 
 El hangar prepara los modelos, las luces y la primera imagen mientras lees el parte. Al volver, el navegador puede reutilizar la nave guardada. Abre **Pausa → Rendimiento** para comparar la fluidez de las dos cámaras en tu equipo. [Cómo se hizo y cómo repetir las mediciones](docs/RENDIMIENTO.md).
 
@@ -135,7 +141,7 @@ En la portada, pulsa **Nave** para inspeccionar la fauna, girar los modelos y em
 - **Turno infinito**: aguantar todo lo posible y batir el récord.
 - **Limpieza zen**: sin emergencias graves.
 - **Modo caos**: todo a la vez.
-- **13 desafíos**: 4 con reglas especiales (*Sin agua*, *A oscuras*, *Turno exprés*, *Solo fregona*) y las 9 misiones de la historia sueltas.
+- **14 desafíos** que incluyen las 9 misiones de la historia, 4 turnos con reglas especiales y [Fatiga del casco](docs/FATIGA-DEL-CASCO.md), una carrera de tres minutos para evitar la descompresión.
 - **Semilla de nave**: con la misma semilla se genera la misma nave.
 
 ### Paneles de mantenimiento

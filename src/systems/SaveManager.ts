@@ -1,3 +1,4 @@
+import { readCampaign, type Campaign } from '../core/campaign';
 import { readArchive, archiveShift, readWatch, type Archive } from '../core/watch';
 import { PAIRS } from '../core/twinDoors';
 import { CHALLENGES } from '../data/missions';
@@ -16,13 +17,14 @@ export interface SaveData {
   shifts: number;
   bestInfinite: number;
   passport: Passport;
+  campaign: Partial<Record<ShipStyle,Campaign>>;
   workbench: Partial<Record<ShipStyle, Archive>>;
   contacts: string[];
   routes: Partial<Record<ShipStyle, { solo?: number; team?: number }>>;
   daily?: { day: string; score: number };
   upgrades: Partial<Record<UpgradeId, number>>;
   achievements: string[];
-  settings: { master: number; music: number; sfx: number; reduceFx: boolean; uiScale: number; autoPause: boolean; touch: 'auto' | 'on' | 'off'; ship: ShipStyle; view: 'deck' | 'pov'; viewSet: boolean };
+  settings: { master: number; music: number; sfx: number; reduceFx: boolean; lightMode: boolean; uiScale: number; autoPause: boolean; touch: 'auto' | 'on' | 'off'; ship: ShipStyle; view: 'deck' | 'pov'; viewSet: boolean };
   lastSeed: string;
   history: { date: string; mode: string; grade: string; credits: number; night: number }[];
   spec: SpecId | null;
@@ -38,8 +40,8 @@ const KEY = 'mop13-save-v1';
 
 const fresh = (): SaveData => ({
   version: 2, credits: 0, xp: 0, level: 1, night: 1, shifts: 0, bestInfinite: 0, upgrades: {}, achievements: [],
-  settings: { master: 0.8, music: 0.45, sfx: 0.8, reduceFx: false, uiScale: 1, autoPause: true, touch: 'auto', ship: 'aurora', view: 'deck', viewSet: false },
-  passport: {}, workbench: {}, contacts: [], routes: {}, lastSeed: '', history: [], spec: null, look: { uniform: 'amarillo', hat: 'cap' },
+  settings: { master: 0.8, music: 0.45, sfx: 0.8, reduceFx: false, lightMode: false, uiScale: 1, autoPause: true, touch: 'auto', ship: 'aurora', view: 'deck', viewSet: false },
+  passport: {}, campaign: {}, workbench: {}, contacts: [], routes: {}, lastSeed: '', history: [], spec: null, look: { uniform: 'amarillo', hat: 'cap' },
   secrets: { notes: [], socks: 0, prophecies: 0, conspiracy: [], eternalCleans: 0, lockers: 0 },
   memory: { roomClean: {}, foam: [], disinfect: [], helped: {} },
   bosses: [], missionsDone: [],
@@ -51,6 +53,7 @@ const validRoute = (t: unknown): t is number => typeof t === 'number' && Number.
 function normalize(d: SaveData, defaults: SaveData) {
   const s = d.settings;
   s.view = cameraView(s.view);
+  s.lightMode = s.lightMode === true;
   s.ship = shipStyle(s.ship);
   if (!['auto', 'on', 'off'].includes(s.touch)) s.touch = 'auto';
   for (const key of ['master', 'music', 'sfx', 'uiScale'] as const) {
@@ -63,6 +66,7 @@ function normalize(d: SaveData, defaults: SaveData) {
   if (d.xp >= 100 + (d.level - 1) * 80) d.xp = 0;
   if (!d.daily || !/^\d{4}-\d{2}-\d{2}$/.test(d.daily.day) || !Number.isSafeInteger(d.daily.score) || d.daily.score < 0) delete d.daily;
   if (!Number.isFinite(d.bestInfinite) || d.bestInfinite < 0) d.bestInfinite = 0;
+  d.campaign = Object.fromEntries(shipIds.map(id => [id,readCampaign(d.campaign?.[id])]));
   d.passport = Object.fromEntries(shipIds.map(id => [id, readMask(d.passport?.[id])]));
   const names = new Set(Object.values(ARCHETYPES).flatMap(c=>c.names));
   d.contacts = Array.isArray(d.contacts) ? [...new Set(d.contacts.filter(n=>names.has(n)))].slice(-12) : [];

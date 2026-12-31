@@ -156,14 +156,15 @@ export class Watch {
       w.over ||
       !p.active ||
       p.dead ||
-      (this.radar.get(p) ?? 0) > w.t ||
-      !s.signal
+      (this.radar.get(p) ?? 0) > w.t
     )
       return;
     this.radar.set(p, w.t + 8.9);
+    const braced = w.emerg.hull.scan(p);
+    if (!s.signal) return;
     const room = w.map.roomAtPx(p.x, p.y);
     if (room !== s.signal) {
-      if (p.isLocal) w.ui.toast('Señal débil · Busca en ' + ROOM_NAMES[s.signal], 'task');
+      if (!braced && p.isLocal) w.ui.toast('Señal débil · Busca en ' + ROOM_NAMES[s.signal], 'task');
       return;
     }
     if (!s.part) {

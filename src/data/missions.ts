@@ -1,7 +1,7 @@
 /** Misiones especiales, campaña y desafíos (Fase 3 y 4). */
 export type MissionRule =
   | 'plaga' | 'banquete' | 'gravedad_cero' | 'epidemia' | 'inspector' | 'moho' | 'rebelion' | 'inundacion'
-  | 'fiesta_total' | 'diplomaticos' | 'invasion' | 'sin_agua' | 'oscuridad' | 'expres' | 'solo_fregona' | 'zen' | 'caos';
+  | 'fiesta_total' | 'diplomaticos' | 'invasion' | 'sin_agua' | 'oscuridad' | 'expres' | 'solo_fregona' | 'zen' | 'caos' | 'fatiga';
 
 export interface MissionDef {
   id: string;
@@ -61,6 +61,11 @@ export const MISSIONS: Record<string, MissionDef> = {
     desc: 'Una celebración diplomática multiespecie. Lo que pueda salir mal, saldrá mal.',
     memo: 'Hoy se celebra la Fiesta de la Amistad Intergaláctica. Asisten tres especies con costumbres higiénicas incompatibles. Termina con la moral de la tripulación al 60 % o más.',
   },
+  fatiga: {
+    id: 'fatiga', name: 'Fatiga del casco', rules: ['fatiga'], forced: [], duration: 180,
+    desc: 'Tres fisuras en tres minutos. Refuerza dos y sobrevive al turno.',
+    memo: 'El casco se está abriendo. Refuerza 2 de las 3 fisuras antes de que se conviertan en fugas de oxígeno. Sigue la alerta y aprieta los pernos en la pared. El radar en esa sala te da 10 s extra, pero las ratas y los Rasgadores pueden seguir su eco.',
+  },
 };
 
 /** Campaña del modo Historia */
@@ -84,5 +89,5 @@ export const CHALLENGES: ChallengeDef[] = [
   { id: 'oscuridad', name: 'A oscuras', desc: 'Energía al 30 % toda la noche. Tu linterna es tu mejor amiga.', rules: ['oscuridad'] },
   { id: 'expres', name: 'Turno exprés', desc: '4 minutos de caos concentrado.', rules: ['expres', 'caos'], duration: 240 },
   { id: 'solo_fregona', name: 'Solo fregona', desc: 'Nada de gadgets: una fregona y tu fuerza de voluntad.', rules: ['solo_fregona'] },
-  ...Object.values(MISSIONS).map((m) => ({ id: `m_${m.id}`, name: m.name, desc: m.desc, rules: m.rules, mission: m.id })),
+  ...Object.values(MISSIONS).map((m) => ({ id: `m_${m.id}`, name: m.name, desc: m.desc, rules: m.rules, mission: m.id, duration: m.duration })),
 ];

@@ -87,6 +87,11 @@ export class Interaction {
         out.push({ id: `fix:${f.id}`, x: c.x, y: c.y - 4, repair: 'pipe', label: 'Reparar tubería', dur: 1.4 * rk, prio: 2, act: () => w.emerg.repairFixture(f) });
       }
     }
+    const crack = w.emerg.hull.current;
+    if (crack && m.roomAtPx(p.x, p.y) === crack.room) {
+      out.push({ id: 'fatiga:' + crack.id, x: crack.x, y: crack.y + 6, repair: 'hull', label: 'Reforzar el casco',
+        dur: 2.4 * rk, prio: 4, range: 24, act: () => w.emerg.hull.reinforce(crack) });
+    }
     for (const b of w.emerg.breaches) {
       if (b.sealed) continue;
       out.push({ id: `breach:${b.id}`, x: b.x, y: b.y + 6, repair: 'hull', label: 'Parchear la brecha', dur: 2.4 * rk, prio: 3, range: 24, act: () => w.emerg.seal(b, 1, true) });
@@ -99,6 +104,11 @@ export class Interaction {
         const d = Math.hypot(c.x - p.x, c.y - p.y);
         return d < best.d ? { d, c } : best;
       }, { d: 1e9, c: m.tileCenter(sp.tx, sp.ty) }).c;
+      if (pr.state.burnt) {
+        if (w.logbook.canWeld(pr)) out.push({id:'weld:' + pr.id, x:near.x, y:near.y, label:'Soldar soporte · +2 casco',
+          dur:p.weldingTime, prio:2, range:22, act:()=>w.logbook.weld(pr)});
+        continue;
+      }
       switch (pr.kind) {
         case 'toilet':
           if (pr.state.clog) out.push({ id: `toilet:${pr.id}`, x: near.x, y: near.y, repair: 'drain', label: 'Desatascar inodoro', dur: 1.2 * rk, prio: 2, act: () => w.emerg.unclog(pr) });
@@ -208,7 +218,7 @@ export class Interaction {
     for (const d of m.doors) {
       const cx = d.tiles.reduce((a, t) => a + t.tx, 0) / d.tiles.length * TILE + 8;
       const cy = d.tiles.reduce((a, t) => a + t.ty, 0) / d.tiles.length * TILE + 10;
-      out.push({ id: `door:${d.id}`, x: cx, y: cy, label: d.locked ? 'Desbloquear puerta' : 'Bloquear puerta', dur: 0.35, prio: -2, range: 22,
+      out.push({ id: `door:${d.id}`, x: cx, y: cy, label: (d.locked ? 'Desbloquear' : 'Bloquear') + ' · ' + (d.orient === 'h' ? m.room(d.a).def!.short : 'Pasillo'), dur: 0.35, prio: -2, range: 22,
         act: () => w.toggleDoor(d) });
     }
     return out;

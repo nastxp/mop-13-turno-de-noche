@@ -1,4 +1,5 @@
-import { canSleep } from '../core/posture';
+import { visible } from '../systems/watchActions';
+import { canSleep, cues, Expression } from '../core/posture';
 import Phaser from 'phaser';
 import { sortDepth, TILE } from '../config';
 import { Actor } from './Actor';
@@ -29,7 +30,7 @@ export interface RespTask {
 
 export interface Disease { id: string; t: number; next: number }
 
-interface Memory { kind: 'slip' | 'creature' | 'fire' | 'vomit' | 'death'; x: number; y: number; t: number; room: RoomId | null }
+interface Memory { kind: 'slip' | 'creature' | 'fire' | 'vomit' | 'death' | 'breach' | 'crack' | 'braced'; x: number; y: number; t: number; room: RoomId | null }
 
 /** Tripulante autónomo: necesidades, miedo, memoria, rol en emergencias, enfermedades y (a veces) muerte. */
 export class Crew extends Actor {
@@ -41,6 +42,9 @@ export class Crew extends Actor {
   healthMax: number;
   stress = 10;
   fear = 0;
+  angerUntil = 0;
+  gratefulUntil = 0;
+  private comfortAfter = 0;
   morale = 70;
   relation = 50;
   sick = 0;
@@ -62,6 +66,10 @@ export class Crew extends Actor {
   trash = false;
   cup: Phaser.GameObjects.Image;
   memory: Memory[] = [];
+  private speakingUntil = 0;
+  private relievedUntil = 0;
+  private sawCrack = 0;
+  private helping = 0;
   sayCd: number;
   percT = 0;
   stuckT = 0;
@@ -121,6 +129,7 @@ export class Crew extends Actor {
   say(text: string, force = false) {
     if (!force && this.sayCd > 0) return;
     this.sayCd = this.w.rng.range(7, 13);
+    this.speakingUntil = this.w.t + Math.min(2.8, .52 + text.length * .045);
     this.w.say(this, text);
   }
 
@@ -142,7 +151,12 @@ export class Crew extends Actor {
   goTo(tx: number, ty: number, run = false): boolean {
     const s = this.tile();
     const em = this.w.emerg;
-    const path = this.w.nav.findPath(s.tx, s.ty, tx, ty, { cost: (x, y) => (em.fireAt(x, y) && !this.task ? 25 : 0) });
+    // El recuerdo se debilita en 45 s. Se penaliza la baldosa, nunca se bloquea la única salida.
+    const slip = !this.task && this.memory.slice().reverse().find(m => m.kind === 'slip' && this.w.t - m.t < 45);
+    const penalty = slip ? (1 - (this.w.t - slip.t) / 45) * (4 + 8 * (1 - this.bravery)) : 0;
+    const path = this.w.nav.findPath(s.tx, s.ty, tx, ty, { cost: (x, y) =>
+      em.fireAt(x, y) && !this.task ? 25 :
+        slip && x === Math.floor(slip.x / TILE) && y === Math.floor(slip.y / TILE) ? penalty : 0 });
     if (!path) return false;
     this.path = path;
     this.pathI = 0;
@@ -297,6 +311,7 @@ export class Crew extends Actor {
     this.state = 'idle';
     this.ko = false;
     this.fear = 0;
+    if (!byCrew) { this.gratefulUntil = this.w.t + 40; this.angerUntil = 0; }
     this.relation = Math.min(100, this.relation + (byCrew ? 5 : 25));
     this.setEmote('heart', 2);
     if (byCrew) this.w.stats.crewRevivedByCrew++;
@@ -309,6 +324,8 @@ export class Crew extends Actor {
     if (this.foamedT > 0.5) return;
     this.foamedT = 3;
     if (!fromPlayer) return;
+    this.angerUntil = this.w.t + 22;
+    this.gratefulUntil = 0;
     this.relation = Math.max(0, this.relation - 6);
     this.sayKey('foamed', true);
     this.setEmote('anger', 1.5);
@@ -333,7 +350,7 @@ export class Crew extends Actor {
       this.state = 'flee';
       this.setEmote('fear', 2);
       this.sayKey(reason === 'breach' ? 'breach' : reason, false);
-      this.remember(reason === 'creature' ? 'creature' : 'fire');
+      this.remember(reason);
     }
   }
 
@@ -391,7 +408,7 @@ export class Crew extends Actor {
       s += w.rng.range(0, 22);
       if (a.room !== '*') {
         if (w.emerg.roomThreat(a.room) > 0) s -= 80;
-        if (this.memory.some((m) => (m.kind === 'creature' || m.kind === 'death') && m.room === a.room && w.t - m.t < 60)) s -= 35;
+        if (this.memory.some((m) => (m.kind === 'creature' || m.kind === 'death' || m.kind === 'breach' || m.kind === 'fire') && m.room === a.room && w.t - m.t < 60)) s -= 35;
       }
       if (s > bestS) { bestS = s; best = a; }
     }
@@ -486,6 +503,36 @@ export class Crew extends Actor {
     this.idleT = this.w.rng.range(0.5, 2.5);
   }
 
+  private noticeHull(room: RoomId | null, danger: number) {
+    const w = this.w, hull = w.emerg.hull, q = hull.current;
+    if (!q || room !== q.room || !this.available || this.hidden || this.busy || this.frozenT > 0 ||
+      this.stunT > 0 || this.slugT > 0 || w.ship.zeroG || danger >= 20 || this.state === 'flee' ||
+      this.activity?.pose === 'sleep') return;
+    if (q.id !== this.sawCrack) {
+      this.sawCrack = q.id;
+      const experienced = this.memory.some(m => m.kind === 'braced');
+      this.remember('crack');
+      const trained = this.arch.role === 'tecnico' || this.prof === 'robot';
+      const loyal = this.angerUntil <= w.t && (w.watch.knows(this) || this.relation >= 65 || this.gratefulUntil > w.t);
+      if (!q.brace && (trained || experienced || (loyal && this.coop >= .5)) && this.goNear(q.x, q.y + 8, true)) {
+        this.releaseSpot();
+        this.activity = null;
+        this.state = 'walk';
+        this.helping = q.id;
+        this.say(experienced ? 'Como antes. Yo sujeto la placa.' : trained ? 'Voy a apuntalar el casco.' : 'Me ayudaste. Ahora me toca.', true);
+      } else if (this.bravery < .36) {
+        this.say('¡Ese crujido viene de la pared!');
+        this.startFlee('breach');
+      } else this.say(q.scanned ? '¡Ya está marcada! Faltan los pernos.' : 'Usa el radar. Nos dará unos segundos.');
+    }
+    if (this.helping === q.id && hull.brace(this)) {
+      this.helping = 0;
+      this.remember('braced');
+      this.relievedUntil = w.t + 3;
+      this.say(this.organic ? 'La tengo. ¡Aprieta los pernos!' : 'SOPORTE ACTIVO. SEIS SEGUNDOS MÁS.', true);
+    }
+  }
+
   private perceive() {
     const w = this.w;
     const room = this.room();
@@ -496,14 +543,31 @@ export class Crew extends Actor {
     for (const c of w.creatures) {
       if (!c.alive || c.hidden) continue;
       const d = Math.hypot(c.x - this.x, c.y - this.y);
-      if (d < 100) { threat += (40 * c.size * (100 - d)) / 100 + (c.aggressive ? 30 : 0); reason = 'creature'; }
+      if (d < 100 && visible(w,this,c)) { threat += (40 * c.size * (100 - d)) / 100 + (c.aggressive ? 30 : 0); reason = 'creature'; }
     }
     if (w.bosses.active && w.bosses.room === room) { threat += 50; reason = 'creature'; }
     if (room && w.emerg.breachIn(room)) { threat += 30; reason = 'breach'; }
-    for (const b of w.combat.corpses) if (!b.carried && Math.hypot(b.x - this.x, b.y - this.y) < 50) { this.stress += 2; if (this.sayCd <= 0 && w.rng.chance(0.15)) this.sayKey('witness'); }
+    this.noticeHull(room, threat);
+    for (const b of w.combat.corpses) if (!b.carried && Math.hypot(b.x - this.x, b.y - this.y) < 50 && visible(w,this,b)) { this.stress += 2; if (this.sayCd <= 0 && w.rng.chance(0.15)) this.sayKey('witness'); }
     if (this.prof === 'seguridad' || this.prof === 'inspector') threat = 0;
     else if (this.prof === 'robot' || this.state === 'respond') threat *= 0.3;
-    const target = threat * (1.15 - this.bravery);
+    // La confianza amortigua el pánico. Alguien de confianza puede tranquilizar
+    // a un compañero sin abandonar un rescate ni interrumpir una reparación.
+    const safeCompany = this.relation >= 62 && this.angerUntil <= w.t &&
+      w.players.some(p=> p.active && !p.dead && Math.hypot(p.x-this.x,p.y-this.y)<62 && visible(w,this,p));
+    if (this.available && this.organic && !this.busy && !this.hidden && this.angerUntil <= w.t &&
+        this.fear < 22 && w.t > this.comfortAfter && (this.bravery >= .7 || this.gratefulUntil > w.t || this.relation >= 65)) {
+      const mate = w.crew.find(c=>c!==this && c.available && !c.busy && !c.hidden && c.fear >= 32 &&
+        c.relievedUntil < w.t && c.room() === room && Math.hypot(c.x-this.x,c.y-this.y)<48 && visible(w,this,c));
+      if (mate) {
+        this.comfortAfter = w.t + 28;
+        mate.fear *= .55;
+        mate.stress = Math.max(0,mate.stress - 12);
+        mate.relievedUntil = w.t + 6;
+        this.say(mate.name + ', respira. Te cubro la salida.');
+      }
+    }
+    const target = threat * (1.15 - this.bravery) * (safeCompany || this.relievedUntil > w.t ? .76 : 1);
     this.fear += (target - this.fear) * 0.35;
     if (this.fear > 42 && this.state !== 'flee' && this.state !== 'knocked' && !this.busy && !w.ship.zeroG) {
       this.startFlee(reason);
@@ -546,7 +610,15 @@ export class Crew extends Actor {
     }
     if (this.sayCd <= 0) {
       for (const m of this.memory) {
-        if (w.t - m.t > 20 && Math.hypot(m.x - this.x, m.y - this.y) < 26 && w.rng.chance(0.5)) { this.sayKey(m.kind === 'slip' ? 'memorySlip' : 'memoryCreature'); break; }
+        if (w.t - m.t <= 20 || Math.hypot(m.x - this.x, m.y - this.y) >= 26) continue;
+        if (m.kind === 'braced' && m.room && !w.emerg.hull.current && !w.emerg.breachIn(m.room)) {
+          this.say('La placa sigue en su sitio. Buen trabajo.');
+          break;
+        }
+        if ((m.kind === 'slip' || m.kind === 'creature') && w.rng.chance(.5)) {
+          this.sayKey(m.kind === 'slip' ? 'memorySlip' : 'memoryCreature');
+          break;
+        }
       }
     }
   }
@@ -861,6 +933,15 @@ export class Crew extends Actor {
         break;
     }
     this.updateSprite(dt);
+    if (this.available && !this.hidden && this.frozenT <= 0 && this.slugT <= 0 && !cues.has(this.sprite)) {
+      const flags = (this.speakingUntil > w.t ? Expression.Speaking : 0) |
+        (this.fear > 24 || this.state === 'flee' || this.helping === w.emerg.hull.current?.id ? Expression.Alert : 0) |
+        (this.health < this.healthMax * .52 || this.disease ? Expression.Hurt : 0) |
+        (this.relievedUntil > w.t ? Expression.Reassured : 0) |
+        (this.angerUntil > w.t ? Expression.Angry : 0) |
+        (this.gratefulUntil > w.t && this.fear < 20 ? Expression.Grateful : 0);
+      if (flags) cues.set(this.sprite, ['mood', flags]);
+    }
     if (this.slugT > 0) this.sprite.setFrame(Math.floor(this.animT * 4) % 4).setAngle(0).setFlipX(this.vx < -3);
     if (this.state === 'act' && this.activity?.pose === 'sleep' && this.spot?.prop && this.slugT <= 0) {
       this.restOn(this.spot.prop);

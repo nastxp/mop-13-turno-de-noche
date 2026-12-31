@@ -192,7 +192,7 @@ export class Actor {
       this.sprite.setAngle(0);
     }
     // Cubierta y POV elevan la malla en vertical, sin alterar la casilla de sus pies.
-    if (this.w.deck && this.floatOff && !slipping) {
+    if (this.w.deck && !slipping && (this.floatOff || (!this.ko && this.fallT <= 0 && this.sprite.texture.key.startsWith('char_')))) {
       this.sprite.setPosition(this.x, this.y + 1);
       if (!this.ko && this.fallT <= 0) this.sprite.setAngle(0);
     }

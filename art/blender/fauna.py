@@ -74,6 +74,17 @@ def rata(coll):
             o = Vector((0.155 * sin(a) * (0.75 + 0.4 * sin(pi * u)), y, top - 0.155 * (1 - cos(a))))
             d = Vector((0.45 * sin(a), 0.85, 0.42 * cos(a))).normalized()
             m.add(spike(o - d * 0.03, o + d * rng.uniform(0.07, 0.125), 0.020, 5, (0, 0, 0.010), 4), 'pelaje2' if i % 3 else 'pelaje', w, rng.uniform(0.7, 1.15))
+        # Cresta asimétrica de púas y dos caninos exteriores de raíz oscura.
+        for i in range(7):
+            y = -0.242 + 0.058 * i
+            h = 0.438 + 0.053 * sin(i * 0.38)
+            x = -0.053 + 0.018 * sin(i * 2.05)
+            m.add(spike((x, y, h - 0.045), (x - 0.047, y + 0.099, h + 0.16 - i * 0.013), 0.028, 6, (-0.008, 0, 0.035), 5), 'hueso', w, 0.62)
+        for _, g in LR:
+            m.add(spike((g * 0.042, -0.475, 0.285), (g * 0.067, -0.555, 0.156), 0.019, 7, (g * 0.015, -0.025, 0.009), 6), 'hueso', 'morro')
+            for j in range(3):
+                x = g * (0.124 + j * 0.008)
+                m.add(tube([(x * 0.72, -0.224 + j * 0.06, 0.442), (x, -0.195 + j * 0.06, 0.391), (x, -0.209 + j * 0.06, 0.350)], [0.005, 0.013, 0.003], 5), 'tendon', 'pecho')
         # cola anillada
         pts = curve(tail, 40)
         m.add(tube(pts, lambda t: (0.036 * (1 - t) ** 0.8 + 0.005) * (1 + 0.10 * cos(t * 40 * pi)), 8), 'rosado', B.weights([f'cola{i}' for i in range(5)] + ['cadera'], 0.05), 1, lambda p: lerp(0.8, 1.15, smooth(0.4, 1.1, p.y)))
@@ -255,6 +266,12 @@ def rasgador(coll):
             if i < 5:
                 for g in (1, -1):
                     m.add(spike((g * w * 0.45, y + 0.02, z + 0.10), (g * w * 0.95, y + 0.17, z + 0.26 - 0.06 * u), 0.026, 7, (g * 0.02, 0, 0.03)), 'quitina2', Wt)
+        # Costillas de quitina y hendiduras sensoriales bajo las placas del dorso.
+        for g in (1, -1):
+            for i in range(4):
+                x, y = g * (0.21 - 0.016 * i), 0.05 + i * 0.106
+                m.add(tube(curve([(x * 0.69, y - 0.053, 0.67), (x * 1.15, y, 0.59), (x, y + 0.043, 0.47), (x * 0.55, y, 0.39)], 8), [0.012, 0.015, 0.021, 0.025, 0.023, 0.020, 0.015, 0.010, 0.003], 6), 'quitina2', Wt)
+                m.add(tube([(x * 0.68, y - 0.022, 0.681), (x, y + 0.018, 0.635), (x * 1.05, y + 0.041, 0.585)], [0.002, 0.009, 0.003], 5), 'brillo', Wt)
         # aguijón
         pts = curve([(0, 0.54, 0.48), (0, 0.66, 0.52), (0, 0.74, 0.62), (0, 0.73, 0.75)], 12)
         m.add(tube(pts, lambda t: 0.055 * (1 - t) ** 0.7 * (1 + 0.08 * cos(t * 12 * pi)) + 0.002, 10), 'quitina2', 'aguijon')
@@ -278,6 +295,12 @@ def rasgador(coll):
         teeth(m, 9, lambda i, u: ((0.070 * sin((u - 0.5) * 2.6), -0.395 - 0.078 * cos((u - 0.5) * 2.6), 0.772), (0.068 * sin((u - 0.5) * 2.6), -0.410 - 0.078 * cos((u - 0.5) * 2.6), 0.842 - 0.018 * (i % 2)), 1 - 0.3 * abs(u - 0.5)), 0.0115, 'mandibula')
         for s, g in LR:
             m.add(tube(curve([(g * 0.105, -0.375, 0.820), (g * 0.155, -0.46, 0.760), (g * 0.115, -0.555, 0.660), (g * 0.045, -0.580, 0.600)], 12), lambda t: 0.036 * (1 - t) ** 0.6 + 0.002, 9), 'hueso', 'quelicero' + s, 1, lambda p: lerp(1.0, 0.45, smooth(0.70, 0.82, p.z)))
+            # Mandíbulas externas dentadas: se abren al localizar una vibración.
+            for j in range(4):
+                a = (g * (0.121 - 0.015 * j), -0.501 - j * 0.020, 0.709 - j * 0.029)
+                b = (g * (0.078 - 0.014 * j), a[1] - 0.011, a[2] + 0.048)
+                m.add(spike(a, b, 0.011, 5, (0, -0.012, 0), 4), 'hueso', 'quelicero' + s)
+            m.add(spike((g * 0.109, -0.276, 0.898), (g * 0.327, -0.127, 0.763), 0.034, 7, (g * 0.061, 0, 0.028)), 'quitina2', 'cabeza')
             # patas: tendón, fémur blindado y tibia de cuchilla
             for i in range(3):
                 n = f'pata{i}{s}'

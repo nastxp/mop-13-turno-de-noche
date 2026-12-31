@@ -43,6 +43,7 @@ import { SecretsSystem } from '../systems/SecretsSystem';
 import { audio } from '../systems/AudioManager';
 import { saves } from '../systems/SaveManager';
 import { earnStamps } from '../core/passport';
+import { ShipLog } from '../systems/ShipLog';
 import { buildReport, hasActivity, type EndReason } from '../systems/Evaluation';
 import { ui, type HudState } from '../ui/UI';
 import { mp } from '../net/Net';
@@ -69,6 +70,7 @@ export class GameScene extends Phaser.Scene {
   director!: EventDirector;
   missions!: MissionManager;
   stats!: ShiftStats;
+  logbook!: ShipLog;
   bonus = new ShiftBonus();
   watch!: Watch;
   pairs = new TwinDoors();
@@ -288,6 +290,9 @@ export class GameScene extends Phaser.Scene {
     this.setupCamera();
     const projection = this.deck;
     ui.labels.project = projection ? (x, y) => projection.worldToScreen(x, y) : null;
+    ui.labels.helmet = () => this.deck && !this.deck.pov
+      ? this.deck.worldToScreen(this.player.x, this.player.y, 1.78 + this.player.floatOff / 16)
+      : { x: -10000, y: -10000 };
     ui.labels.projectHeight = this.deck ? (x, y, h) => this.deck!.worldToScreen(x, y, h) : null;
     this.cameras.main.setVisible(false);
     this.setupInput();
@@ -295,6 +300,7 @@ export class GameScene extends Phaser.Scene {
     if (this.rules.has('gravedad_cero')) this.ship.gravity = false;
 
     this.watch = new Watch(this);
+    this.logbook = new ShipLog(this);
     ui.attach(this);
     this.game.events.on(Phaser.Core.Events.POST_RENDER, this.onPostRender, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.cleanup());
@@ -309,6 +315,7 @@ export class GameScene extends Phaser.Scene {
     } else if (client) {
       ui.showHud(false);
       const b = this.cfg.netBrief;
+      session?.inGame(true);
       this.clientSync = new ClientSync(this, session!);
       ui.showBriefing(b?.title ?? this.briefTitle(), b?.memo ?? this.briefMemo(), (b?.tasks ?? []).map((title) => ({ title })) as any, () => this.beginShift());
     } else {
@@ -319,7 +326,7 @@ export class GameScene extends Phaser.Scene {
       if (this.mission?.boss) this.bossAt = this.mission.boss === 'reina' ? 45 : 70;
       ui.showHud(false);
       ui.showBriefing(this.briefTitle(), this.briefMemo(), this.missions.tasks, () => this.beginShift());
-      if (this.netRole === 'host') this.hostSync = new HostSync(this, session!);
+      if (this.netRole === 'host') { session?.inGame(true); this.hostSync = new HostSync(this, session!); }
     }
     if (DEBUG) (window as any).__scene = this;
   }
@@ -361,10 +368,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   private specName() {
-    return { sanitario: 'Conserje sanitario', emergencias: 'Técnico de emergencias', plagas: 'Cazador de plagas', antigravedad: 'Especialista antigravedad' }[this.spec!];
+    return { astillero: 'Especialista de astillero', sanitario: 'Conserje sanitario', emergencias: 'Técnico de emergencias', plagas: 'Cazador de plagas', antigravedad: 'Especialista antigravedad' }[this.spec!];
   }
 
   private beginShift() {
+    this.logbook.begin();
     this.started = true;
     if (this.netRole === 'client') {
       // el reloj y los avisos los pone el anfitrión
@@ -962,6 +970,7 @@ export class GameScene extends Phaser.Scene {
     const p = this.netLocal(() => new Player(this, sp.x, sp.y, { texKey: key, pid, name: info.name, kind: 'remote', upg: info.upg, spec: info.spec, available: info.available }));
     this.players.push(p);
     this.interactions.set(p, new Interaction(this, p));
+    if (this.started) this.logbook.equip(p);
     ui.toast(`${info.name} se une al turno de noche`, 'task');
     return p;
   }
@@ -1301,7 +1310,10 @@ export class GameScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number) {
-    const dt = Math.min(delta, 50) / 1000;
+    // Con fotogramas muy lentos Phaser puede sustituir el intervalo real por 16 ms.
+    // Mantener el límite de colisión, también al recuperar el foco.
+    const raw = this.game.loop.rawDelta;
+    const dt = Math.min(!document.hidden && raw > 100 && delta > 0 ? Math.max(delta, raw) : delta, 50) / 1000;
     if (this.started && !this.over) this.scanLeft = Math.max(0, this.scanLeft - dt);
     if (this.netRole === 'client') { this.updateClient(dt); return; }
     if (this.netRole === 'host') this.inputBlocked = !!ui.modal;
@@ -1360,6 +1372,7 @@ export class GameScene extends Phaser.Scene {
     if (this.rules.has('oscuridad')) this.ship.power = Math.min(this.ship.power, 30);
     if (this.rules.has('gravedad_cero')) this.ship.gravity = false;
     this.watch.update();
+    this.logbook.update();
     this.director.update(dt);
     if (!this.attract) {
       this.missions.update(dt);
@@ -1401,31 +1414,35 @@ export class GameScene extends Phaser.Scene {
     audio.environment(room, pov, this.emerg.blackoutT > 0 ? 0 : this.ship.power / 100);
     if (!this.clientSync) audio.setIntensity(this.emerg.musicPressure());
     const loudness = (x: number, y: number) => 1 / (1 + Math.hypot(x - p.x, y - p.y) / 56);
-    let fire = 0, leak = 0, firePan = 0, leakPan = 0;
+    let fire = 0, leak = 0, fx = 0, fy = 0, lx = 0, ly = 0;
     for (const f of this.emerg.fires.values()) {
       const x = f.tx * TILE + 8, y = f.ty * TILE + 8;
       const v = loudness(x, y);
-      if (v > fire) { fire = v; firePan = this.panAt(x, y); }
+      if (v > fire) { fire = v; fx = x; fy = y; }
     }
     for (const b of this.emerg.breaches) if (!b.sealed) {
       const v = loudness(b.x, b.y);
-      if (v > leak) { leak = v; leakPan = this.panAt(b.x, b.y); }
+      if (v > leak) { leak = v; lx = b.x; ly = b.y + 4; }
     }
     for (const pipe of this.map.fixtures) {
       if (!pipe.leaking || pipe.frozenT > this.t || pipe.patched) continue;
       const x = pipe.tx * TILE + 8, y = pipe.ty * TILE + 22;
       const volume = loudness(x, y) * (pipe.room === room ? .75 : .22);
-      if (volume > leak) { leak = volume; leakPan = this.panAt(x, y); }
+      if (volume > leak) { leak = volume; lx = x; ly = y; }
     }
-    audio.loop('fire', fire, firePan);
-    audio.loop('leak', leak, leakPan);
+    audio.loop('fire', fire, this.panAt(fx, fy), fire ? this.sourceAt(fx, fy, .24) : undefined);
+    audio.loop('leak', leak, this.panAt(lx, ly), leak ? this.sourceAt(lx, ly, 1.04) : undefined);
   }
 
   /** Una fuente viaja en coordenadas de la nave. Cada casco calcula sus oídos y sus obstáculos. */
   soundAt(name: string, x: number, y: number, gain = 1, height = .55) {
+    if (!(Math.hypot(x - this.player.x, y - this.player.y) <= 14 * TILE)) return;
+    audio.sfx(name, this.panAt(x, y), gain, this.sourceAt(x, y, height));
+  }
+
+  private sourceAt(x: number, y: number, height: number) {
     const p = this.player, dx = (x - p.x) / TILE, dz = (y - p.y) / TILE;
     const length = Math.hypot(dx, dz);
-    if (!Number.isFinite(length) || length > 14) return;
     const pov = this.deck?.pov;
     const count = Math.ceil(2 * length);
     let blocked = false;
@@ -1435,11 +1452,11 @@ export class GameScene extends Phaser.Scene {
         break;
       }
     }
-    audio.sfx(name, this.panAt(x, y), gain, {
+    return {
       right: pov ? -dx * p.aim.y + dz * p.aim.x : dx,
       front: pov ? dx * p.aim.x + dz * p.aim.y : -dz,
       height: height - 1.3, blocked,
-    });
+    };
   }
 
   private panAt(x: number, y: number) {
@@ -1639,6 +1656,7 @@ export class GameScene extends Phaser.Scene {
     audio.stopLoops();
     audio.stopMusic();
     const report = buildReport(this, reason);
+    this.logbook.finish(report);
     if (!report.empty && this.watch.enabled) {
       report.watch = this.watch.snapshot();
       if (won) saves.data.contacts = [...new Set([...saves.data.contacts, ...this.watch.friends])].slice(-12);
@@ -1673,8 +1691,10 @@ export class GameScene extends Phaser.Scene {
     this.watch?.close();
     this.deck?.destroy();
     this.deck = null;
+    ui.labels.helmet = null;
     ui.labels.projectHeight = null;
     ui.labels.project = null;
+    if (this.hostSync || this.clientSync) mp.session?.inGame(false);
     this.hostSync?.destroy();
     this.hostSync = null;
     this.clientSync?.destroy();

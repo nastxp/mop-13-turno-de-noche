@@ -28,10 +28,12 @@ def bones():
         'espalda': ((0, 0, 0.73), (0, 0, 0.89), 'cadera', True),
         'pecho': ((0, 0, 0.89), (0, 0, 1.09), 'espalda', True),
         'cabeza': ((0, 0, 1.13), (0, 0, 1.5), 'pecho', True),
+        'labios': ((0, -0.10, 1.261), (0, -0.10, 1.288), 'cabeza', True),
         'ojos': ((0, -0.12, 1.345), (0, -0.12, 1.405), 'cabeza', True),
     }
     for s, n in ((1, '.L'), (-1, '.R')):
         m = lambda p: (p[0] * s, p[1], p[2])
+        b['ceja' + n] = (m((0.047, -0.099, 1.396)), m((0.047, -0.099, 1.423)), 'cabeza', True)
         b['brazo' + n] = (m(SH), m(EL), 'pecho', True)
         b['antebrazo' + n] = (m(EL), m(WR), 'brazo' + n, True)
         b['mano' + n] = (m(WR), m(WR + AD * 0.085), 'antebrazo' + n, True)
@@ -258,6 +260,11 @@ def arm(m):
     m.both(on_arm(lathe([(0.066, -0.055), (0.079, -0.05), (0.081, -0.012), (0.076, -0.006), (0.083, 0.0), (0.083, 0.024), (0.076, 0.03), (0.076, 0.044), (0.064, 0.052)], 24), 0.435), 'goma', 'antebrazo.L')
     m.both(on_arm(lathe([(0.078, -0.010), (0.0885, -0.007), (0.0885, 0.007), (0.078, 0.010)], 24), 0.428), 'metal', 'antebrazo.L')
     m.both(on_arm(lathe([(0.076, -0.007), (0.084, -0.005), (0.084, 0.005), (0.076, 0.007)], 24), 0.462), 'acento', 'antebrazo.L')
+    # Cierre de presión en la cara exterior del guante, visible también desde el casco.
+    m.both(on_arm(box(0.023, 0.079, 0.051, 0.007, 1).move((0.080, 0, 0)), 0.426), 'oscuro', 'antebrazo.L')
+    m.both(on_arm(box(0.006, 0.047, 0.027, 0.002, 1).move((0.093, 0, 0)), 0.426), 'ambar', 'antebrazo.L')
+    for j in (-1, 0, 1):
+        m.both(on_arm(box(0.005, 0.005, 0.021, 0, 1).move((0.097, j * 0.011, 0)), 0.426), 'negro', 'antebrazo.L')
     # guante: palma, nudillos y dedos en dos falanges
     P = lambda g, t=0: g.move((0, 0, -(UP + FO + t))).move(SH, ARM)
     palm = box(0.056, 0.106, 0.092, 0.022, 3, 0.04)
@@ -379,6 +386,11 @@ def backpack(m):
             m.add(ring(0.0445, 0.006, 20, 6).move((x, 0.226, z)), 'oscuro', B)
         m.add(cyl(0.02, 0.014, seg=8).move((x, 0.226, 1.078)), 'rojo', B)
         m.add(tube(curve([(x, 0.226, 1.072), (x * 0.92, 0.215, 1.125), (s * 0.128, 0.150, 1.150), (s * 0.110, 0.108, 1.150)], 14), 0.0115, 8), 'negro', B)
+        # Carril de bloqueo de las bombonas y racor superior.
+        m.add(box(0.026, 0.023, 0.238, 0.006, 1).move((s * 0.108, 0.302, 0.927)), 'acero', B)
+        for h in (0.826, 1.028):
+            m.add(cyl(0.008, 0.012, seg=6, bev=0).move((s * 0.108, 0.315, h), FR), 'laton', B)
+        m.add(ring(0.022, 0.005, 12, 5).move((x, 0.226, 1.081)), 'cobre', B)
     # antena y piloto
     m.add(cyl(0.004, 0.16, seg=6, bev=0).move((-0.12, 0.26, 1.19)), 'oscuro', B)
     m.add(ball(0.011, seg=10, rings=6).move((-0.12, 0.26, 1.275)), 'luz_roja', B)
@@ -415,6 +427,13 @@ def helmet(m, dark_visor):
         m.add(box(0.012, 0.011, 0.066, 0.004).move(c + Vector((s * 0.030, 0, 0)), (0.0, 0, 0)), 'luz', H)
         m.add(box(0.026, 0.030, 0.052, 0.008).move(HC + Vector((s * 0.188, -0.040, -0.066)), rot(0, -s * 0.34, s * 0.2)), 'oscuro', H)
         m.add(ring(0.203, 0.0062, 14, 6, 1.05, 0.62 if s > 0 else math.pi - 1.67).move((0, 0, 0), rot(math.pi / 2, 0, 0)).move(HC + Vector((0, 0.070, 0)), s=(0.95, 1, 0.94)), 'goma', H)
+        # Guías curvadas de la visera y tornillos de cuarto de vuelta.
+        for a in (0.64, -0.64):
+            p = Vector((s * math.cos(a), 0, math.sin(a)))
+            m.add(cyl(0.009, 0.009, seg=6, bev=0).move(HC + p * (rr - 0.003) + Vector((0, -0.120, 0)), FR), 'laton', H)
+    m.add(box(0.137, 0.025, 0.049, 0.009, 2).warp(lambda p: (p.x, p.y - 2.4 * p.x * p.x, p.z)).move(HC + Vector((0, 0.193, -0.026))), 'oscuro', H)
+    for j in range(-2, 3):
+        m.add(box(0.015, 0.005, 0.017, 0.002, 1).move(HC + Vector((j * 0.022, 0.206 - 0.00115 * j * j, -0.026))), 'luz' if abs(j) < 2 else 'metal', H)
     # mentonera y anillo de cuello
     m.add(box(0.150, 0.056, 0.040, 0.014, 2, 0.05).warp(lambda p: (p.x, p.y + 2.6 * p.x * p.x, p.z)).move(HC + Vector((0, -0.127, -0.150)), (-0.5, 0, 0)), 'oscuro', H)
     for i in range(5):
@@ -446,10 +465,11 @@ def head(m):
         m.add(ball(0.020, 0.026, 0.034, 10, 8).move(c + Vector((s * 0.132, 0.006, -0.006))), 'piel', H, 0.95)
         e = c + Vector((s * 0.047, -0.103, 0.019))
         m.add(ball(0.032, 0.020, 0.037, 16, 10).move(e), 'ojo', 'ojos')
-        m.add(ball(0.0165, 0.010, 0.021, 12, 8).move(e + Vector((-s * 0.004, -0.0145, -0.003))), 'pupila', 'ojos')
+        m.add(ball(0.020, 0.009, 0.024, 12, 8).move(e + Vector((-s * 0.004, -0.014, -0.003))), 'pelo', 'ojos', 0.7)
+        m.add(ball(0.013, 0.009, 0.017, 12, 8).move(e + Vector((-s * 0.004, -0.0145, -0.003))), 'pupila', 'ojos')
         m.add(ball(0.0055, 0.004, 0.0055, 8, 6).move(e + Vector((-s * 0.004 + 0.006, -0.0235, 0.007))), 'ojo', 'ojos')
-        m.add(box(0.052, 0.014, 0.0125, 0.005).warp(lambda p: (p.x, p.y + 3 * p.x * p.x, p.z - 6 * p.x * p.x)).move(e + Vector((0, -0.012, 0.049)), rot(0, s * 0.12, 0)), 'pelo', H)
-    m.add(tube(curve([(-0.032, -0.111, -0.064), (0, -0.119, -0.071), (0.032, -0.111, -0.064)], 8), [0.003, 0.006, 0.007, 0.007, 0.0075, 0.007, 0.007, 0.006, 0.003], 8).move(c), 'boca', H)
+        m.add(box(0.052, 0.014, 0.0125, 0.005).warp(lambda p: (p.x, p.y + 3 * p.x * p.x, p.z - 6 * p.x * p.x)).move(e + Vector((0, -0.012, 0.049)), rot(0, s * 0.12, 0)), 'pelo', 'ceja.L' if s > 0 else 'ceja.R')
+    m.add(tube(curve([(-0.032, -0.111, -0.064), (0, -0.119, -0.071), (0.032, -0.111, -0.064)], 8), [0.003, 0.006, 0.007, 0.007, 0.0075, 0.007, 0.007, 0.006, 0.003], 8).move(c), 'boca', 'labios')
 
 
 def hair(style):

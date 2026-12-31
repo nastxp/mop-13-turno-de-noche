@@ -1,3 +1,4 @@
+import { visible } from './watchActions';
 import { looseStep } from '../core/gravity';
 import Phaser from 'phaser';
 import { DEPTH, sortDepth, TILE } from '../config';
@@ -33,7 +34,21 @@ export class BossSystem {
   private stunT = 0;
   private shorts = 0;
   private hitCd = 0;
-  private phase = 1;
+  phase = 1;
+  private pulse = 8;
+  private transition(phase: number) {
+    const w = this.w;
+    if (phase <= this.phase || phase > 3) return;
+    this.phase = phase;
+    this.pulse = 2.5;
+    this.spawnT = Math.min(this.spawnT, 4);
+    const warning = this.kind === 'reina' ? (phase===2?'Las esporas se extienden':'Aléjate del núcleo antes de la descarga')
+      : this.kind === 'rey' ? (phase===2?'Succión por pulsos':'Apártate de la toma frontal')
+      : (phase===2?'Brotes de baba':'El enjambre sale de los baños');
+    w.logbook.shot(this.name + ' · Fase ' + phase, warning, this.x,this.y,true);
+    w.announce('bossPhase', {boss:this.name});
+    w.soundAt('roar',this.x,this.y,.97,1);
+  }
   glorp: Creature | null = null;
   defeated = false;
   unplugReady = false;
@@ -49,6 +64,10 @@ export class BossSystem {
     this.active = true;
     this.t = 0;
     this.phase = 1;
+    this.pulse = 8;
+    this.shorts = 0;
+    this.stunT = 0;
+    this.unplugReady = false;
     this.defeated = false;
     if (kind === 'reina') {
       const r = w.map.room('hidroponico');
@@ -78,6 +97,7 @@ export class BossSystem {
       this.room = t.room;
       this.hp = this.maxHp = 3;
     }
+    w.logbook.shot(this.name, 'Fase 1 · ' + w.map.room(this.room ?? 'pasillo').name, this.x,this.y,true);
     w.announce('bossSpawn', { boss: this.name }, { room: this.room ?? 'pasillo' });
     audio.sfx('roar');
     w.shake(0.01, 500);
@@ -113,7 +133,7 @@ export class BossSystem {
     const w = this.w;
     const frac = this.hp / this.maxHp;
     const ph = frac > 0.66 ? 1 : frac > 0.33 ? 2 : 3;
-    if (ph > this.phase) { this.phase = ph; w.announce('bossPhase', { boss: this.name }); audio.sfx('roar'); }
+    if (this.hp > 0) this.transition(ph);
     if (this.hp <= 0) this.defeat();
   }
 
@@ -134,7 +154,7 @@ export class BossSystem {
     const pos = w.map.tileCenter(t.spots[0].tx, t.spots[0].ty);
     c.x = pos.x; c.y = pos.y;
     audio.sfx('flush');
-    w.announce('bossPhase', { boss: this.name });
+    this.transition(4-this.hp);
     w.floatText(c.x, c.y - 26, '¡Se escapa por el inodoro! Séllalos con espuma', 'bad');
     return false;
   }
@@ -191,10 +211,17 @@ export class BossSystem {
       if (!g || !g.alive) { if (!this.defeated) this.defeat(); return; }
       this.x = g.x; this.y = g.y;
       this.room = w.map.roomAtPx(g.x, g.y);
-      this.hint = 'Sella inodoros con espuma, congélalo y aspíralo';
+      this.hint = 'Fase ' + this.phase + ' · Sella inodoros con espuma, congélalo y aspíralo';
       this.spawnT -= dt;
       if (this.spawnT <= 0) {
-        this.spawnT = 22;
+        this.spawnT = [0,22,16,11][this.phase];
+        if (this.phase >= 2) {
+          for (let i=0;i<this.phase;i++) {
+            const angle=2*Math.PI*i/this.phase + this.t;
+            const x=g.x+Math.cos(angle)*25, y=g.y+Math.sin(angle)*25;
+            if (!w.map.isSolidPx(x,y)) w.dirt.add('baba',x,y,.45);
+          }
+        }
         if (w.creatures.filter((c) => c.alive && c.species === 'glorp').length < 4) w.spawnCreature('glorp', g.x + 10, g.y, 0.7, 'el Glorp gigante', true);
         const toilets = w.map.props.filter((p) => p.kind === 'toilet' && !p.state.clog);
         if (toilets.length && w.rng.chance(0.5)) w.emerg.clogToilet(w.rng.pick(toilets));
@@ -224,9 +251,21 @@ export class BossSystem {
       if (this.spawnT <= 0) { this.spawnT = this.phase === 3 ? 4 : this.phase === 2 ? 5.5 : 7; if (molds < 12) this.colony(); }
       this.sporeT -= dt;
       if (this.sporeT <= 0) {
-        this.sporeT = 14;
+        this.sporeT = this.phase === 1 ? 14 : 9;
         const v = w.map.props.filter((p) => p.kind === 'vent' && p.room !== 'hidroponico');
         if (v.length) { const t = w.rng.pick(v); w.dirt.add('esporas', t.tx * TILE + 8, t.ty * TILE + 10, 0.7); }
+      }
+      this.hint = 'Fase ' + this.phase + ' · ' + this.hint;
+      if (this.phase === 3) {
+        const before=this.pulse;
+        this.pulse-=dt;
+        if (before>1.5 && this.pulse<=1.5) w.floatText(this.x,this.y-32,'¡Nube en 1,5 s!','bad');
+        if (this.pulse<=0) {
+          this.pulse=8;
+          w.fx.splash(this.x,this.y-6,0xa0f160);
+          for (const p of w.players) if (!p.dead && p.active && w.map.roomAtPx(p.x,p.y)===this.room && Math.hypot(p.x-this.x,p.y-this.y)<48)
+            p.hurt(6,'nube de esporas');
+        }
       }
       for (const p of w.players) if (!p.dead && Math.hypot(p.x - this.x, p.y - this.y) < 20) p.hurt(4 * dt, 'la Reina del Moho');
       for (const c of w.crew) if (c.available && c.organic && !c.disease && Math.hypot(c.x - this.x, c.y - this.y) < 40 && w.rng.chance(dt * 0.3)) w.disease.infect(c, 'babosa');
@@ -236,6 +275,7 @@ export class BossSystem {
     this.stunT -= dt;
     this.unplugReady = this.shorts >= 3;
     this.hint = this.unplugReady ? '¡Fuera de combate! Acércate y mantén [E] para desenchufarlo' : `Fusibles: ${3 - this.shorts} · haz que aspire líquidos (agua, café, aguas residuales)`;
+    this.hint = 'Fase ' + this.phase + ' · ' + this.hint;
     if (this.stunT > 0 || this.unplugReady) {
       s.setFrame(2);
       if (Math.random() < dt * 6) w.fx.sparks(this.x + (Math.random() - 0.5) * 20, this.y - 14, 3);
@@ -272,15 +312,21 @@ export class BossSystem {
         w.fx.sparks(this.x, this.y - 14, 14);
         audio.sfx('zap');
         w.shake(0.008, 250);
-        w.announce('bossPhase', { boss: this.name });
-        this.phase = Math.min(3, this.shorts + 1);
+        this.hp = Math.max(0,3-this.shorts);
+        this.transition(1+this.shorts);
+        if (this.shorts>=3) this.unplugReady=true;
         break;
       }
     }
     for (const p of w.players) {
       if (p.dead) continue;
       const dp = Math.hypot(p.x - this.x, p.y - this.y);
-      if (dp < 70 && p.active) { const n = norm(this.x - p.x, this.y - p.y); p.vx += n.x * 40 * dt * (1 - dp / 70) * 30; p.vy += n.y * 40 * dt * (1 - dp / 70) * 30; }
+      if (dp < 70 && p.active && visible(w,this,p) && !this.unplugReady) {
+        const n = norm(this.x-p.x,this.y-p.y);
+        const pulse = this.phase===1 ? 1 : .55 + Math.max(0,Math.sin(this.t*3)) * (this.phase===2 ? 1.2 : 1.8);
+        const pull = pulse * 1200 * dt * (1 - dp/70);
+        p.vx+=n.x*pull; p.vy+=n.y*pull;
+      }
       if (dp < 16) p.hurt(5 * dt, 'el Rey Aspirador');
     }
     this.spawnT -= dt;

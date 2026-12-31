@@ -1,7 +1,7 @@
 import { fleet } from '../data/fleet';
 import { esc } from '../core/util';
 import { saves } from '../systems/SaveManager';
-import { mp, DESKTOP } from '../net/Net';
+import { mp, DESKTOP, steam } from '../net/Net';
 import './title.css';
 
 // Siluetas de 16 × 16 que siguen la cuadrícula del logotipo.
@@ -36,7 +36,7 @@ export function titleScreen(night: string, seed: string) {
       </header>
       <nav aria-label="Menú principal">
         ${action('story', 'Historia', `Noche ${String(d.night).padStart(2, '0')} · ${night}`)}
-        ${action('mp', 'Multijugador', code ? `Volver a la sala ${code}` : 'Cooperativo · Hasta 4 jugadores')}
+        ${action('mp', 'Multijugador', code ? (steam ? 'Volver a la sala privada' : `Volver a la sala ${code}`) : (steam ? (steam.invited() ? 'Invitación pendiente' : 'Steam · Hasta 4 jugadores') : 'Cooperativo · Hasta 4 jugadores'))}
         ${action('modes', 'Más modos')}
         ${action('profile', 'Mi conserje')}
         ${action('options', 'Opciones')}

@@ -54,7 +54,7 @@ export class Mix {
   }
   cue(name: string, pan = 0, gain = 1, source?: import('./audio/Foley').Source) {
     if (!this.foley.play(name, pan, gain, source)) return;
-    if (name === 'alarm' || name === 'chime' || name === 'death' || name === 'explosion') {
+    if (name === 'strain' || name === 'alarm' || name === 'chime' || name === 'death' || name === 'explosion') {
       const at = this.c.currentTime;
       const g = this.duck.gain;
       g.cancelScheduledValues(at);
@@ -96,8 +96,8 @@ class AudioManager {
   sfx(name: string, pan = 0, gain = 1, source?: import('./audio/Foley').Source) {
     if (this.ctx?.state === 'running' && this.vol.sfx * this.vol.master > 0) this.mixer?.cue(name, pan, gain, source);
   }
-  loop(name: LoopName, level: number, side = 0) {
-    this.mixer?.foley.loop(name, level, side);
+  loop(name: LoopName, level: number, side = 0, source?: import('./audio/Foley').Source) {
+    this.mixer?.foley.loop(name, level, side, source);
   }
   environment(room: RoomId, pov: boolean, power: number) {
     this.mixer?.foley.space(room, pov, Math.max(0, Math.min(1, power)));

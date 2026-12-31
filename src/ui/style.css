@@ -919,3 +919,28 @@ button { font-weight: 700; font-size: 13px; letter-spacing: .06em; border-width:
 .cadence summary { cursor: pointer; color: #8ce7e1; padding-block: 6px; }
 .cadence ul { padding-left: 18px; margin: 8px 0; }
 .cadence li { margin-bottom: 5px; }
+.cadence textarea { box-sizing: border-box; display: block; width: 100%; margin-top: 8px; padding: 8px; color: #d3eeee; background: #0c1920; border: 1px solid var(--line); font: 14px/1.35 monospace; user-select: text; }
+.cadence textarea[hidden] { display: none; }
+
+/* En el umbral, la acción ya identifica la sala. Evitar dos textos superpuestos. */
+body:not(.first-person) #labels:has(.prompt) ~ #ui #hud .banner,
+body:has(.emergency-cut:not([hidden])) #hud .banner {display:none}
+body:not(.first-person) #labels:has(.prompt) ~ .emergency-cut {top:auto;bottom:24vh}
+/* Los avisos de emergencia no capturan gestos ni sustituyen el HUD. */
+.emergency-cut {
+  pointer-events:none; position:fixed; z-index:8; top:clamp(82px,18vh,180px); left:50%;
+  transform:translateX(-50%); padding:.48rem 1rem; text-align:center;
+  color:#fff5e0; width:max-content; max-width:min(86vw,440px);
+  background:linear-gradient(90deg,transparent,#110f11ee 13% 87%,transparent);
+  border-block:1px solid #f4865366; filter:drop-shadow(0 3px 6px #0007);
+}
+.emergency-cut strong {display:block; text-transform:uppercase; font:700 clamp(13px,1.2vw,18px) var(--px); letter-spacing:.08em; color:#ffb574}
+.emergency-cut span {font-size:clamp(13px,1.1vw,17px)}
+.route-choice {display:flex;flex-flow:row wrap; gap:.3rem .8rem; align-items:center}
+.route-choice label {font-weight:700;color:var(--yellow)}
+.route-choice select {max-width:100%; min-width:0; border:1px solid #398078; border-radius:4px; background:#0b262e;color:#b1fff2; padding:.38rem;}
+.route-choice span {flex-basis:100%}
+.night-finale {width:100%;background:linear-gradient(110deg,#14373b,#0d2028);border-left:3px solid #73ead2;padding:.65rem 1rem; color:#d5faff;}
+.night-finale small {color:#81dccc;letter-spacing:.13em}
+.night-finale h3,.night-finale p {margin:.3rem 0}
+@media (max-height:480px) { .emergency-cut {top:14%;padding:.2rem .7rem;} }

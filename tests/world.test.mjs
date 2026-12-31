@@ -551,3 +551,134 @@ test('La cadencia excluye las pausas, mantiene dos cámaras independientes y lim
   for (let i = 1; i <= 240; i++) deck.draw(9080 + i * 25);
   assert.deepEqual(deck.stats(), { count: 240, fps: 40, p95: 25, slow: 0 });
 });
+
+test('Fatiga · 256 naves con tres avisos alcanzables, ayudas únicas y placas persistentes', async () => {
+  const { HullStress } = await vite.ssrLoadModule('/src/systems/HullStress.ts');
+  for (let seed = 0; seed < 256; seed++) {
+    const rng = new Rng(seed),
+      map = new ShipMap(rng, { secretLocker: seed % 2 === 0 });
+    const nav = new Navigation(map),
+      player = { active: true, dead: false, ...map.tileCenter(map.spawn.tx, map.spawn.ty) };
+    const w = {
+      rng,
+      map,
+      nav,
+      rules: new Set(['fatiga']),
+      t: 0,
+      players: [player],
+      creatures: [],
+      crew: [],
+      ship: { integrity: 90, oxygen: 100 },
+      cfg: { mode: 'desafio', duration: 180 },
+      netRole: 'solo',
+      stats: { emergencies: 0, emergenciesResolved: 0, cracksRepaired: 0 },
+      emerg: { breaches: [], breachIn: () => false, fireAt: () => false },
+      ui: { message() {} },
+      soundAt() {},
+      director: { canSpawnCreature: () => false },
+      minPlayerHp: () => 100,
+    };
+    const h = new HullStress(w);
+    const guest = new HullStress({ ...w, netRole: 'client' });
+    const sites = new Set();
+    for (const t of [12, 71, 130]) {
+      w.t = t - 0.1;
+      h.update(0.1);
+      assert.equal(h.current, null);
+      w.t = t;
+      h.update(0.1);
+      const q = h.current;
+      assert.ok(q && q.left === 32, 'Falta la fisura en ' + seed + ' / ' + t);
+      assert.ok(nav.findPath(Math.floor(player.x / 16), Math.floor(player.y / 16), q.tx, q.ty + 1));
+      assert.ok(!sites.has(map.idx(q.tx, q.ty)));
+      sites.add(map.idx(q.tx, q.ty));
+      assert.ok(!h.start());
+      Object.assign(player, { x: q.x, y: q.y + 8 });
+      h.update(17);
+      assert.ok(h.scan(player));
+      assert.ok(!h.scan(player));
+      assert.equal(q.elapsed, 17);
+      assert.equal(q.left, 25);
+      guest.sync(structuredClone(h.snapshot()));
+      guest.update(100);
+      assert.ok(!guest.scan(player));
+      guest.reinforce(guest.current);
+      assert.equal(guest.current.id, q.id);
+      h.reinforce(q);
+      h.reinforce(q);
+      guest.sync(structuredClone(h.snapshot()));
+      assert.equal(guest.current, null);
+      assert.deepEqual(guest.plates, h.plates);
+    }
+    w.t = 179;
+    h.update(0.1);
+    assert.deepEqual(
+      [h.current, w.stats.cracksRepaired, w.stats.emergenciesResolved, w.ship.integrity],
+      [null, 3, 3, 100],
+    );
+    w.rules.clear();
+    assert.ok(!h.eligible());
+    w.t = 100;
+    assert.ok(h.eligible());
+    w.cfg.mode = 'diaria';
+    assert.ok(!h.start());
+    w.cfg.mode = 'zen';
+    w.rules.add('zen');
+    assert.ok(!h.start());
+    for (let n = 0; n < 40; n++) h.burn(n);
+    assert.equal(h.burns.length, 16);
+  }
+});
+
+const { readCampaign, recordNight, outcome, spread, atmosphericFlow } = await vite.ssrLoadModule('/src/core/campaign.ts');
+
+test('Bitácora de la nave, saneamiento de partidas antiguas, soldaduras y cinco desenlaces', () => {
+  const clean = readCampaign({wear: 70, faults: ['x', 'puente:console:2', 'puente:console:2'],
+    bonds: {'Paz': 200, 'Sol': -1, 'constructor': 5}, endings: ['puerto','otro','puerto']});
+  assert.equal(clean.wear, 18);
+  assert.deepEqual(clean.faults, ['puente:console:2']);
+  assert.deepEqual(clean.bonds, {Paz:100, Sol:0});
+  assert.deepEqual(clean.endings, ['puerto']);
+  const zero = readCampaign();
+  assert.equal(outcome(zero, 'taller'), 'relevo');
+  assert.equal(outcome({...zero, repairs:3}, 'taller'), 'taller');
+  assert.equal(outcome({...zero, rescues:1}, 'rescate'), 'familia');
+  assert.equal(outcome({...zero, specimens:3}, 'ciencia'), 'reserva');
+  assert.equal(outcome({...zero, wear:14, specimens:10}, 'ciencia'), 'puerto');
+  const stats = {cracksRepaired:0, breachesSealed:0, welds:1, panelsRepaired:0, crewRescued:2, creaturesCaptured:3, deaths:0};
+  const day = recordNight(clean, 82, stats, [], {Paz:65}, 'taller', false);
+  assert.equal(day.c.wear, 14);
+  assert.deepEqual(day.c.faults, []);
+  assert.equal(day.c.bonds.Paz, 65);
+  assert.equal(day.ending, undefined);
+  const last = recordNight(day.c, 86, stats, [], {}, 'ciencia', true);
+  assert.deepEqual(last.c.endings, ['puerto','reserva']);
+  assert.equal(last.c.specimens, 0);
+  assert.equal(last.c.rescues, 0);
+  assert.equal(day.c.specimens, 3);
+});
+
+test('El flujo de una brecha y la propagación responden al sellado, oxígeno y material', () => {
+  const flow = (air=100, seal=0, age=10, isolated=false) => atmosphericFlow(air,seal,age,isolated);
+  assert.ok(flow(100,0,0) > flow());
+  assert.ok(flow() > flow(100,0,10,true));
+  assert.ok(flow(50) < flow() && flow(100,0.5) < flow());
+  assert.equal(flow(100,1), 0);
+  assert.equal(flow(0), 0);
+  const fire = (room, oxygen=100, fuel=false, wet=false) => spread(room,oxygen,fuel,wet,1);
+  assert.equal(fire('dormitorios',12,true),0);
+  assert.ok(fire('dormitorios') > fire('banos'));
+  assert.ok(fire('banos',100,true) > fire('banos'));
+  assert.ok(fire('dormitorios',100,false,true) < fire('dormitorios'));
+  assert.ok(fire('puente',35) < fire('puente'));
+});
+
+test('La herramienta se retrae ante un obstáculo y vuelve gradualmente al despejarse', () => {
+  const pose = new Pose();
+  pose.retract(0.1, 0.016);
+  assert.equal(pose.fold, 1);
+  pose.retract(2, 0.016);
+  assert.ok(pose.fold > 0 && pose.fold < 1);
+  for (let i=0;i<60;i++) pose.retract(2,0.016);
+  assert.ok(pose.fold < 0.001);
+});

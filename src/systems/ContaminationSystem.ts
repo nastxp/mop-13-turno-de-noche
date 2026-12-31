@@ -1,3 +1,4 @@
+import { visible } from './watchActions';
 import Phaser from 'phaser';
 import { DEPTH, MAP_W, TILE } from '../config';
 import { bus } from '../core/EventBus';
@@ -276,7 +277,7 @@ export class ContaminationSystem {
   /** Arrastra residuos hacia un punto (brecha en el casco). */
   pullToward(x: number, y: number, r: number, strength: number, dt: number, room: RoomId) {
     for (const d of this.near(x, y, r)) {
-      if (d.room !== room) continue;
+      if (d.room !== room || !visible(this.w, d, {x,y})) continue;
       const dx = x - d.x, dy = y - d.y;
       const dist = Math.hypot(dx, dy);
       if (dist < 11) {

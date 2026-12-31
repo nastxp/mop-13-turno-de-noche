@@ -1,3 +1,4 @@
+import { endings, type Priority } from '../core/campaign';
 import { watchBrief, watchReport, watchStatus, archiveText, pilot, bindPilot } from './watch';
 import { validPass } from '../core/adviser';
 import type { Build } from '../core/watch';
@@ -15,7 +16,7 @@ import { WorldLabels } from './Labels';
 import { Minimap } from './Minimap';
 import { bindGamepad } from './GamepadControls';
 import { TouchControls } from './Touch';
-import { mp, MP_AVAILABLE, shareLink, DESKTOP } from '../net/Net';
+import { mp, MP_AVAILABLE, shareLink, DESKTOP, steam, activity } from '../net/Net';
 import { VoiceChat } from '../net/Voice';
 import { esc, fmtTime } from '../core/util';
 import { TOOLS, TOOL_ORDER } from '../data/tools';
@@ -72,7 +73,7 @@ const HATS: { id: HatStyle; name: string; level: number }[] = [
   { id: 'captain', name: 'Gorra de capitán', level: 6 },
   { id: 'alien', name: 'Antenas alienígenas', level: 8 },
 ];
-const UNIFORM_LEVEL: Record<string, number> = { amarillo: 1, naranja: 1, menta: 2, rosa: 3, violeta: 5 };
+const UNIFORM_LEVEL: Record<string, number> = { amarillo: 1, naranja: 1, menta: 2, rosa: 3, violeta: 5, brasa: 4, abisal: 6 };
 
 /** Capa de interfaz en DOM (nítida a cualquier escala): HUD, menús y paneles. */
 export class UI {
@@ -280,6 +281,7 @@ export class UI {
   }
 
   showHud(on: boolean) {
+    if (on && this.scene) activity(this.scene.netRole!=='solo' ? 'coop' : this.scene.cfg.mode==='diaria' ? 'daily' : 'solo');
     if (!on) this.announcedStamps = 0;
     this.hud.classList.toggle('hidden', !on);
     this.touch?.setVisible(on && !this.modal);
@@ -477,7 +479,7 @@ export class UI {
 
   /** Flechas en el borde de la pantalla hacia incidencias prioritarias fuera de vista. */
   updateArrows(alerts: AlertInfo[], view: { x: number; y: number; w: number; h: number }, zoom: number) {
-    const targets = alerts.filter((a) => (a.id === this.pinned || (a.sev === 3 && !a.by)) && (a.x || a.y)).slice(0, 3);
+    const targets = alerts.filter((a) => (a.id === this.pinned || a.id.startsWith('fatiga:') || (a.sev === 3 && !a.by)) && (a.x || a.y)).slice(0, 3);
     const W = window.innerWidth, H = window.innerHeight;
     const html: string[] = [];
     const p = this.scene?.player;
@@ -490,7 +492,7 @@ export class UI {
       const m = 60;
       const t = Math.min(Math.abs((W / 2 - m) / Math.cos(ang)), Math.abs((H / 2 - m) / Math.sin(ang)));
       const ax = cx + Math.cos(ang) * t, ay = cy + Math.sin(ang) * t;
-      const col = a.id === this.pinned ? '#ffd23f' : '#ff4d5a';
+      const col = a.id === this.pinned || a.sev === 2 ? '#ffd23f' : '#ff4d5a';
       const dist = p ? Math.round(Math.hypot(a.x - p.x, a.y - p.y) / 16) : 0;
       html.push(`<div class="arrow" style="left:${ax}px;top:${ay}px">
         <svg class="tri" viewBox="0 0 34 34" style="transform:rotate(${ang}rad)"><polygon points="33,17 20,7 20,27" fill="${col}" stroke="#000" stroke-width="2"/><rect x="3" y="7" width="20" height="20" fill="#0d0b1d" stroke="${col}" stroke-width="2"/></svg>
@@ -634,6 +636,7 @@ export class UI {
   private seed = '';
 
   showMenu() {
+    activity('menu');
     this.showHud(false);
     this.open('menu', titleScreen(this.nextNightName(), this.seed), false);
     const camera = this.overlay.querySelector<HTMLSelectElement>('[data-k="camera"]')!;
@@ -655,6 +658,7 @@ export class UI {
   }
 
   private showModes() {
+    activity('menu');
     const d = saves.data;
     const daily = dailyShift();
     this.open('help', `<div class="card sub-menu"><h2>MÁS MODOS</h2>
@@ -681,6 +685,7 @@ export class UI {
 
   /** Usa las mismas piezas y reglas del turno. No modifica la nave, los créditos ni el guardado. */
   private showWorkshop(done = new Set<RepairKind>(), last?: RepairKind) {
+    activity('workshop');
     const stations: [RepairKind, string, string][] = [
       ['drain', 'Inodoro', 'Ajustar la presión'],
       ['circuit', 'Cortocircuito', 'Restablecer la corriente'],
@@ -785,6 +790,7 @@ export class UI {
       this.on('[data-act="back"]', () => this.showMenu());
       return;
     }
+    if (steam) { this.showSteamRoom(error); return; }
     const name = this.mpName() || `MOP-${Math.floor(10 + Math.random() * 89)}`;
     this.open('mp', `<div class="card mp"><h2>MULTIJUGADOR COOPERATIVO</h2>
       <p style="color:var(--muted)">Hasta 4 conserjes en la misma nave. El anfitrión comparte el código y simula la nave. Toda la cuadrilla comparte los objetivos y los sellos.</p>
@@ -831,19 +837,44 @@ export class UI {
     if (code.length === 5) $('code').focus();
   }
 
+  private showSteamRoom(error: string) {
+    activity('menu');
+    const invited = steam!.invited();
+    this.open('mp', `<div class="card mp"><h2>CUADRILLA DE STEAM</h2>
+      <p>Hasta cuatro conserjes en una sala privada. Solo se puede entrar por invitación.</p>
+      <div class="mp-row"><label for="crew-name">Tu nombre</label><input id="crew-name" data-k="name" maxlength="16" value="MOP-${Math.floor(10+Math.random()*90)}"></div>
+      <div class="mp-cols"><div class="mp-box"><h3>ANFITRIÓN</h3><p>Elige la nave y reúne a tus amigos.</p>
+        <button class="primary" data-act="create">Crear sala privada</button></div>
+        <div class="mp-box"><h3>INVITADO</h3><p>Acepta la invitación en Steam y confirma aquí.</p>
+          <button data-act="join" ${invited ? '' : 'disabled'}>${invited ? 'Aceptar invitación' : 'Sin invitaciones'}</button>
+        </div></div><div class="mp-status ${error ? 'err' : ''}" role="status">${esc(error)}</div>
+        <div class="row-btns"><button data-act="back">Volver</button></div></div>`);
+    this.on('[data-act=back]',()=>this.showMenu());
+    this.on('[data-act=create], [data-act=join]',async el=>{
+      const name = this.overlay.querySelector<HTMLInputElement>('[data-k=name]')!.value.trim() || 'Conserje';
+      this.overlay.querySelectorAll('button').forEach(b=>b.disabled=true);
+      this.overlay.querySelector('.mp-status')!.textContent='Conectando a Steam…';
+      try {
+        if (el.dataset.act==='create') await this.handlers.mpCreate(name);
+        else await this.handlers.mpJoin('STEAM',name);
+      } catch(e) { this.showSteamRoom((e as Error).message); }
+    });
+  }
+
   /** Sala de espera: código grande, enlace y lista de conserjes. */
   showLobby() {
     const s = mp.session;
     if (!s?.code) { this.showMultiplayer(); return; }
     const host = s.isHost;
     const peers = [...s.peers.values()].sort((a, b) => a.pid - b.pid);
-    const link = shareLink(s.code);
+    activity('lobby');
+    const link = steam ? '' : shareLink(s.code);
     this.open('lobby', `<div class="card mp lobby"><h2>SALA DE CONSERJES</h2>
-      <div class="mp-codebig" title="Código de la sala">${esc(s.code)}</div>
-      <div class="mp-link"><input data-k="link" readonly value="${esc(link)}"><button data-act="copy">Copiar enlace</button></div>
+      ${steam ? `<p>Sala privada · Steam</p>${host ? '<button data-act="invite">Invitar amigos</button>' : ''}` : `<div class="mp-codebig" title="Código de la sala">${esc(s.code)}</div>
+      <div class="mp-link"><input data-k="link" readonly value="${esc(link)}"><button data-act="copy">Copiar enlace</button></div>`}
       <h3>CONSERJES (${peers.length}/4)</h3>
       <ul class="mp-peers">${peers.map((p) => `<li data-pid="${p.pid}" class="${mp.voice?.speaking(p.pid) ? 'talk' : ''}"><i style="background:${esc(UNIFORM_COLORS[p.look?.uniform]?.top ?? '#ffcf33')}"></i>${esc(p.name)}${p.host ? ' <b>ANFITRIÓN</b>' : ''}${p.pid === s.pid ? ' <small>(tú)</small>' : ''}<span class="vstate">${this.peerVoiceTag(p.pid)}</span></li>`).join('')}</ul>
-      <div class="voice-box" data-voice>${this.voiceInner()}</div>
+      ${steam ? '<p>Para hablar, utiliza el chat de voz de Steam.</p>' : `<div class="voice-box" data-voice>${this.voiceInner()}</div>`}
       ${host
         ? `<h3>MODO</h3><div class="mp-modes">
             <button class="primary" data-mode="historia">Historia · Noche ${saves.data.night}</button>
@@ -851,6 +882,7 @@ export class UI {
             <p style="color:var(--muted)">Puedes empezar solo: quien se una después entrará directamente en la nave.</p>`
         : '<p class="mp-wait">Esperando a que el anfitrión empiece el turno…</p>'}
       <div class="row-btns"><button data-act="leave">Salir de la sala</button><button data-act="menu">Menú</button></div></div>`);
+    this.on('[data-act=invite]',()=>steam?.send({t:'invite'}));
     this.on('[data-act="copy"]', () => {
       const inp = this.overlay.querySelector<HTMLInputElement>('[data-k="link"]')!;
       const done = () => this.toast('Enlace copiado. Pásaselo a tu tripulación.', 'task');
@@ -1099,12 +1131,15 @@ private clearPreview?: () => void;
           <option value="auto" ${s.touch === 'auto' ? 'selected' : ''}>Automático</option>
           <option value="on" ${s.touch === 'on' ? 'selected' : ''}>Siempre</option>
           <option value="off" ${s.touch === 'off' ? 'selected' : ''}>Nunca</option></select>
+        <label class="chk"><input type="checkbox" data-k="lightmode" ${s.lightMode ? 'checked' : ''}> Modo ligero · menos resolución y reflejos desde el próximo turno</label>
         <label class="chk"><input type="checkbox" data-k="autopause" ${s.autoPause ? 'checked' : ''}> Pausar al cambiar de ventana o pestaña</label>
       </div>
       <div class="row-btns"><button class="primary" data-act="back">Volver</button><button data-act="reset">Borrar partida guardada</button></div></div>`);
     this.bindVolume();
     const ui = this.overlay.querySelector<HTMLInputElement>('[data-k="uiscale"]')!;
     ui.addEventListener('input', () => { s.uiScale = parseFloat(ui.value); saves.save(); this.applySettings(); });
+    const lite = this.overlay.querySelector<HTMLInputElement>('[data-k="lightmode"]')!;
+    lite.addEventListener('change', () => { s.lightMode = lite.checked; saves.save(); });
     const ts = this.overlay.querySelector<HTMLSelectElement>('[data-k="touchsel"]')!;
     ts.addEventListener('change', () => { s.touch = ts.value as 'auto' | 'on' | 'off'; saves.save(); this.applySettings(); });
     const vs = this.overlay.querySelector<HTMLSelectElement>('[data-k="viewsel"]')!;
@@ -1138,8 +1173,10 @@ private clearPreview?: () => void;
   showBadges() {
     const got = new Set(saves.data.achievements);
     this.open('help', `<div class="card"><h2>LOGROS</h2>
+      ${steam ? '<button data-act="steam-badges">Ver logros en Steam</button>' : ''}
       ${Object.entries(ACHIEVEMENTS).map(([id, a]) => `<p style="opacity:${got.has(id) ? 1 : 0.45}">${got.has(id) ? '🏆' : '·'} <b>${esc(a.name)}</b> — ${esc(a.desc)}</p>`).join('')}
       <div class="row-btns"><button class="primary" data-act="back">Volver</button></div></div>`);
+    this.on('[data-act=steam-badges]',()=>steam?.send({t:'achievements'}));
     this.on('[data-act="back"]', () => this.showProfile());
   }
 
@@ -1177,6 +1214,7 @@ private clearPreview?: () => void;
       <h3>PACTOS Y CAJA NEGRA</h3>
       <p>La Turbina alarga el alcance de la fregona y la aspiradora. El Filtro reduce la saturación y el llenado del depósito. Doble núcleo combina ambas ventajas. El módulo elegido ya funciona al fichar.</p>
       <p>Completa el objetivo para ganar un favor y termina el turno para mejorar el módulo de esa nave hasta el nivel III. Cada sala diferente cuenta al retirar un residuo válido. Los mismos residuos sirven para las puertas.</p>
+      <p>Si cruje el casco, busca la fisura ámbar y aprieta los pernos. Pulsa G o toca el reloj en esa sala para ganar 10 segundos una vez. Muévete después del pulso. Algunas criaturas investigan el lugar del eco.</p>
       <p>El mapa indica los ecos de la caja negra. Activa el radar en las dos salas por orden para recuperar una grabación. Puedes releerla en el pasaporte al terminar. Completar un pacto garantiza la próxima señal si quedan grabaciones. Prueba la semilla ECO13. La guardia diaria mantiene el equipo fijo.</p>
       <h3>PUERTAS GEMELAS</h3>
       <p>Las dos salas que se miran desde el pasillo comparten un circuito. Retira dos residuos en cada una o recoge el último que quede. Se encienden dos luces por puerta. No cuentan las obras de arte, la espuma, el hielo ni las huellas y el agua que aparecen después de empezar.</p>
@@ -1231,6 +1269,15 @@ private clearPreview?: () => void;
       <div class="eyebrow">${fleet[this.scene!.shipStyle].name} &nbsp; / &nbsp; ${fleet[this.scene!.shipStyle].type}</div>
       <div class="flight-log"><b>Pasaporte · ${stampCount(saves.data.passport)}/${totalStamps}</b> ${nextGoal(saves.data.passport, this.scene!.shipStyle, this.scene!.cfg.mode === 'zen')}</div>
       ${watchBrief(this.scene!)}
+      ${this.scene!.cfg.mode === 'historia' && this.scene!.netRole !== 'client' ? `<div class="flight-log route-choice">
+        <label for="duty">Prioridad de esta noche</label>
+        <select id="duty">
+          <option value="taller">Astillero · reduce el desgaste</option>
+          <option value="rescate">Rescate · un favor extra</option>
+          <option value="ciencia">Investigación · dos trampas extra</option>
+        </select>
+        <span>Desgaste ${this.scene!.logbook.before.wear} % · ${this.scene!.logbook.before.faults.length} soportes pendientes · ${this.scene!.logbook.before.endings.length}/5 finales</span>
+      </div>` : ''}
       <div class="memo"><div class="hdr"><span>MEMORÁNDUM INTERNO · CL-0R0</span><span>CONFIDENCIAL</span></div>
         <p>${esc(memo)}</p>
         <p><b>Tareas asignadas:</b></p>
@@ -1256,7 +1303,7 @@ private clearPreview?: () => void;
       ${this.scene?.rules.has('zen') ? '' : '<p class="bonus-tip">Encadena 4 residuos en intervalos de 12 s. Cobra 12 CR o arriesga la prima ante una plaga y limpia 6 más en 45 s por 36 CR.</p>'}
       <p class="bonus-tip"><b>Puertas gemelas</b> · Limpia dos residuos o el último en cada sala enfrentada. Termina arriba para ganar Turbo o abajo para ganar Agarre. Consulta el mapa.</p>
       <p class="pad-keys">A Interactuar · RT Usar · LT Correr · LB / RB Herramientas · Y Cámara · Menú Pausa</p>
-      </details>${pilot(this.scene!)}
+      </details>${steam || !MP_AVAILABLE ? '' : pilot(this.scene!)}
       <div class="row-btns"><button class="primary" data-act="go">Fichar y empezar el turno</button></div>
       <div class="launch-status" role="status"><span></span><progress max="100"></progress></div></div>`);
     const watch = this.scene!.watch;
@@ -1303,7 +1350,9 @@ private clearPreview?: () => void;
         return;
       }
       const begin = () => {
-        watch.begin(pass);
+        const duty = this.overlay.querySelector<HTMLSelectElement>('#duty')?.value;
+        if (duty) this.scene!.logbook.priority = duty as Priority;
+        watch.begin(steam ? '' : pass);
         clearPilot?.();
         this.close(); onStart();
       };
@@ -1352,9 +1401,40 @@ private clearPreview?: () => void;
       ${stats ? `<details class="cadence"><summary>Rendimiento</summary>
         <ul>${rate('Cubierta 3D', stats.deck)}${rate('POV', stats.pov)}</ul>
         <p>Texturas ${stats.compressed ? 'KTX2' : 'WebP'} · Últimos 240 intervalos por cámara como máximo. El 95 % duró lo indicado en P95 o menos. Un valor bajo indica mayor fluidez.</p>
+        <button data-act="measure">Preparar informe local</button>
+        <textarea data-perf hidden readonly rows="6" aria-label="Informe de rendimiento"></textarea>
+        <p>Incluye el renderizador que identifica el navegador. Solo se muestra en este dispositivo.</p>
       </details>` : ''}</div>`);
     this.bindVolume();
     this.bindVoice();
+    this.on('[data-act="measure"]', async button => {
+      const area = this.overlay.querySelector<HTMLTextAreaElement>('[data-perf]');
+      if (!area || !sc.deck || !stats) return;
+      if (area.hidden) {
+        const {renderer, width, height} = sc.deck.displayInfo();
+        const line = (name:string, data:typeof stats.deck) => name + ' · ' + (data
+          ? data.fps + ' FPS · P95 ' + data.p95 + ' ms · ' + data.slow + '/' + data.count + ' por encima de 50 ms'
+          : 'faltan muestras');
+        area.value = ['MOP-13 · ' + sc.shipStyle + ' · ' + sc.cfg.mode + ' · ' + sc.netRole,
+          'WebGL 2 · ' + renderer, width + '×' + height + ' px · ' + (sc.deck.lightMode ? 'Ligero · ' : 'Completo · ') + (stats.compressed ? 'KTX2' : 'WebP'),
+          line('Cubierta 3D', stats.deck), line('POV', stats.pov),
+          'Memoria JS · ' + ((performance as Performance & {memory?: {usedJSHeapSize: number}}).memory
+            ? Math.round((performance as any).memory.usedJSHeapSize / 1048576) + ' MiB' : 'no disponible'),
+          'Tiempo de turno · ' + Math.floor(sc.t) + ' s · ' + sc.players.length + ' en la nave'].join('\n');
+        area.hidden = false;
+        button.textContent = 'Copiar informe';
+        area.scrollIntoView({block:'nearest'});
+      } else {
+        try {
+          await navigator.clipboard.writeText(area.value);
+          button.textContent = 'Informe copiado';
+        } catch {
+          area.focus();
+          area.select();
+          button.textContent = 'Seleccionado para copiar';
+        }
+      }
+    });
     this.on('[data-act="camera"]', () => { sc.deck?.toggle(); this.close(); sc.setPaused(false); });
     this.on('[data-act="resume"]', () => { this.close(); sc.setPaused(false); });
     this.on('[data-act="help"]', () => this.showHelp(() => this.showPause()));
@@ -1463,6 +1543,7 @@ private clearPreview?: () => void;
   }
 
   showEvaluation(r: Report, levelUps: number, onNext: () => void, onRetry: () => void, onMenu: () => void, opts: { guest?: boolean } = {}) {
+    activity('report');
     this.showHud(false);
     const ledger = r.ledger.map((l) => `<tr><td>${esc(l.label)}</td><td class="${l.amount >= 0 ? 'good' : 'bad'}">${l.amount >= 0 ? '+' : ''}${l.amount}</td></tr>`).join('');
     const modeName: Record<string, string> = { historia: `Noche ${r.night}`, infinito: 'Turno infinito', zen: 'Limpieza zen', caos: 'Modo caos', desafio: 'Desafío', diaria: 'Guardia diaria' };
@@ -1479,6 +1560,8 @@ private clearPreview?: () => void;
       <div class="flight-log" data-k="results">
         <b>${r.total > 0 ? '+' : ''}${r.total} CR · +${r.xp} XP</b>
         ${record ? `<strong>${r.dailyScore} pts · ${record}</strong>` : ''}
+        ${r.voyage ? `<span>Próxima guardia · Desgaste ${r.voyage.wear} % · ${r.voyage.faults} soportes por soldar</span>` : ''}
+        ${r.voyage?.ending && Object.prototype.hasOwnProperty.call(endings,r.voyage.ending) ? `<div class="night-finale"><small>FIN DE TRAVESÍA</small><h3>${endings[r.voyage.ending][0]}</h3><p>${endings[r.voyage.ending][1]}</p></div>` : ''}
         ${watchReport(r,this.scene?.shipStyle??d.settings.ship,d.workbench[this.scene?.shipStyle??d.settings.ship])}
         ${r.doors ? `<strong>Puertas gemelas · ${r.doors.pairs}/${PAIRS}${r.doors.seconds ? ' · ' + fmtTime(r.doors.seconds) : ''}</strong>` : ''}
         ${r.personal?.routeBest ? `<span>${r.personal.newRoute ? 'Nueva mejor ruta' : 'Mejor ruta'} ${r.doors?.team ? 'en equipo' : 'en solitario'} · ${fmtTime(r.personal.routeBest)}</span>` : ''}

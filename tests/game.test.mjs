@@ -101,13 +101,19 @@ test('Menú, datos parciales, migración de cámaras y salida', async (t) => {
   await p.fill('[data-k=seed]', 'prueba');
   await click(p, 'options');
   await p.selectOption('#viewsel', 'pov');
+  await p.check('[data-k=lightmode]');
   await p.keyboard.press('Escape');
   assert.equal(await p.inputValue('[data-k=seed]'), 'PRUEBA');
   assert.equal(await p.inputValue('[data-k=camera]'), 'pov');
   await view(p, 'deck');
   await click(p, 'story');
   await click(p, 'go');
+  await p.waitForFunction(() => __mop.scene().started);
   assert.equal(await p.evaluate(() => __mop.scene().view), 'deck');
+  assert.deepEqual(await p.evaluate(() => {
+    const d = __mop.scene().deck;
+    return [d.lightMode, d.sun.shadow.mapSize.x, d.reflection.surface.visible];
+  }), [true,768,false]);
   await p.keyboard.down('ArrowRight');
   await p.waitForFunction(() => __mop.scene().player.x > 210);
   await p.keyboard.up('ArrowRight');
@@ -159,6 +165,7 @@ test('Sin agua respeta las tres herramientas y el reloj de las tareas', async (t
   await p.locator('[data-ch=sin_agua]').click();
   assert.match(await p.innerText('.brief'), /01:12/);
   await click(p, 'go');
+  await p.waitForFunction(() => __mop.scene().started);
   assert.deepEqual(await p.evaluate(() => __mop.scene().player.available), ['aspiradora', 'desinfectante', 'crio']);
   assert.deepEqual(await p.evaluate(() => {
     const w = __mop.scene(), hero = w.player;
@@ -426,6 +433,20 @@ test('Audio estéreo, niveles independientes y mezcla de una emergencia sin satu
   });
   const p = await page(t);
   await p.addScriptTag({ content: mix.output[0].code });
+  const tails = await p.evaluate(async () => {
+    const sample = async room => {
+      const rate = 24000;
+      const ctx = new OfflineAudioContext(2, 2 * rate, rate);
+      const mix = new TestSound.Mix(ctx, {master:1,music:0,sfx:1});
+      mix.foley.space(room,false,0);
+      mix.foley.stop();
+      mix.cue('strain');
+      const buf = await ctx.startRendering(), left = buf.getChannelData(0);
+      return left.subarray(Math.floor(rate*1.41)).reduce((a,v)=>a+v*v,0);
+    };
+    return [await sample('dormitorios'),await sample('ingenieria')];
+  });
+  assert.ok(tails[1] > 4*tails[0] && Number.isFinite(tails[1]), JSON.stringify(tails));
   const stats = await p.evaluate(async () => {
     async function render(master, music, sfx, danger) {
       const rate = 44100;
@@ -438,7 +459,8 @@ test('Audio estéreo, niveles independientes y mezcla de una emergencia sin satu
       mix.cue('step');
       if (danger) {
         mix.cue('alarm');
-        mix.foley.loop('fire', 1, 0.67);
+        mix.foley.loop('fire', 1, .67, { right: 3, height: -1, front: -2, blocked: true });
+        mix.foley.loop('fire', 1, .67, { right: -3, height: -.8, front: 2, blocked: false });
         mix.foley.loop('spray', 0.9);
       }
       const buf = await ctx.startRendering();
@@ -1207,7 +1229,7 @@ test('Desafío con jefe desde sala, intento fallido, revancha y victoria en el e
   await click(p, 'mp');
   await click(p, 'create');
   await click(p, 'coopchallenge');
-  assert.equal(await p.locator('[data-ch]').count(), 13);
+  assert.equal(await p.locator('[data-ch]').count(), 14);
   await click(p, 'back');
   await click(p, 'coopchallenge');
   await p.click('[data-ch=m_reina_moho]');
@@ -1822,7 +1844,7 @@ test('Transporte · una sola carga en manos, suelo, ingravidez y entrega', { tim
   });
 });
 
-test('Cooperativo · un cuerpo cambia de conserje y de suelo una sola vez', { timeout: 240000 }, async t => {
+test('Cooperativo · un cuerpo, reconexión inicial y radar compartido sin duplicar la reparación', { timeout: 240000 }, async t => {
   const host = await page(t);
   host.setDefaultTimeout(75000);
   await click(host, 'mp');
@@ -1833,6 +1855,14 @@ test('Cooperativo · un cuerpo cambia de conserje y de suelo una sola vez', { ti
   await click(guest, 'join');
   await guest.locator('.mp-codebig').waitFor();
   await host.waitForFunction(() => __mop.mp.session.size === 2);
+  await guest.evaluate(() => {
+    const session = __mop.mp.session, send = session.sendUp.bind(session);
+    window.readyAttempts = 0;
+    session.sendUp = data => {
+      if (data.k === 'ready' && ++window.readyAttempts === 1) return;
+      send(data);
+    };
+  });
   await host.locator('[data-mode=historia]').click();
   // Se dibuja la primera imagen completa de cada navegador. Después se inspeccionan
   // los lotes bajo demanda para que la CPU deje correr la simulación y el sondeo HTTP.
@@ -1846,6 +1876,7 @@ test('Cooperativo · un cuerpo cambia de conserje y de suelo una sola vez', { ti
   };
   await Promise.all([enter(host), enter(guest)]);
   for (const p of [host, guest]) await p.waitForFunction(() => __mop.scene().players.length === 2);
+  await guest.waitForFunction(() => __mop.scene().clientSync.joined && window.readyAttempts >= 2);
   const name = await host.evaluate(() => {
     const w = __mop.scene(), c = w.crew[0];
     const other = w.players.find(p => p.kind === 'remote');
@@ -1889,4 +1920,278 @@ test('Cooperativo · un cuerpo cambia de conserje y de suelo una sola vez', { ti
   await check(0, 'replica');
   await handover('local', false);
   await check(1, null);
+  const mark = await host.evaluate(() => {
+    const w = __mop.scene(), h = w.emerg.hull;
+    if (!h.start()) throw Error('Falta el incidente compartido');
+    const q = h.current;
+    return {tx:q.tx, ty:q.ty};
+  });
+  await guest.waitForFunction(({tx,ty}) => {
+    const q = __mop.scene().emerg.hull.current;
+    return q?.tx === tx && q?.ty === ty;
+  },mark);
+  // La posición del invitado la simula su navegador. Esperar al siguiente envío de entrada.
+  await guest.evaluate(() => {
+    const w = __mop.scene(), q = w.emerg.hull.current;
+    Object.assign(w.player,{x:q.x,y:q.y+8,vx:0,vy:0});
+  });
+  await host.waitForFunction(() => {
+    const w=__mop.scene(), p=w.players.find(p=>p.kind==='remote');
+    return w.map.roomAtPx(p.x,p.y) === w.emerg.hull.current?.room;
+  });
+  await guest.evaluate(() => __mop.scene().scan());
+  await host.waitForFunction(() => __mop.scene().emerg.hull.current?.scanned);
+  await guest.waitForFunction(() => __mop.scene().emerg.hull.current?.scanned);
+  await host.evaluate(() => {
+    const w = __mop.scene(), h = w.emerg.hull, q = h.current;
+    h.reinforce(q);
+    h.reinforce(q);
+    if (w.stats.cracksRepaired !== 1) throw Error('Puntuación duplicada');
+  });
+  await guest.waitForFunction(() => {
+    const h = __mop.scene().emerg.hull;
+    return !h.current && h.plates.length === 1;
+  });
+});
+
+test(
+  'Fatiga del casco · pernos, ecos, memoria, puerta bloqueada y rotura en la misma pared',
+  { timeout: 170000 },
+  async (t) => {
+    const p = await page(t, { touch: true });
+    p.setDefaultTimeout(75000);
+    await p.fill('[data-k=seed]', 'ORBITA');
+    await click(p, 'modes');
+    await click(p, 'challenges');
+    await p.tap('[data-ch=m_fatiga]');
+    assert.match(await p.innerText('.brief'), /Reforzar 2 de las 3 fisuras/);
+    await click(p, 'go');
+    await p.waitForFunction(() => __mop.scene().started && !__mop.scene().deck.loading);
+    const result = await p.evaluate(() => {
+      const w = __mop.scene(),
+        h = w.emerg.hull,
+        p = w.player,
+        it = w.interaction;
+      w.game.loop.sleep();
+      const round = (at) => {
+        w.t = at;
+        h.update(0.01);
+        const q = h.current;
+        if (!q) throw Error('Se perdió la ronda de ' + at);
+        Object.assign(p, { x: q.x, y: q.y + 8, vx: 0, vy: 0 });
+        return q;
+      };
+      const repair = (q) => {
+        it.update(0, false);
+        it.update(0.01, true);
+        if (it.job?.kind !== 'hull') throw Error('Faltan los pernos');
+        for (const step of [0, 3, 1, 4, 2, 5]) {
+          const job = it.job;
+          it.work(job.ticket, job.revision, (job.target + step) % 6);
+        }
+        h.reinforce(q); // paquete duplicado
+        w.missions.update(0.6);
+      };
+      const q = round(12);
+      const alert = w.emerg.alerts().some((a) => a.timer === 32 && a.id === 'fatiga:1');
+      const c = w.crew.find((c) => c.arch.role === 'tecnico') ?? w.crew.find((c) => c.prof === 'robot');
+      Object.assign(c, { x: p.x, y: p.y, state: 'idle', activity: null, task: null, hidden: false });
+      c.noticeHull(q.room, 0);
+      c.noticeHull(q.room, 0);
+      const helped = q.left === 38 && q.brace === c.name && c.memory.some((m) => m.kind === 'braced');
+      w.watch.state.signal = null;
+      w.scan();
+      const radar = q.scanned && q.left === 48 && !h.scan(p) && q.left === 48;
+      repair(q);
+      const half = !w.missions.challengeGoal().done && !h.current && w.stats.cracksRepaired === 1;
+      const second = round(71);
+      it.update(0, false);
+      it.update(0.01, true);
+      const late = it.job;
+      const count = w.stats.emergencies;
+      h.update(33);
+      if (late) it.work(late.ticket, late.revision, late.target);
+      const breach = w.emerg.breaches.at(-1);
+      const ruptured =
+        !!late &&
+        !it.job &&
+        !h.current &&
+        breach?.tx === second.tx &&
+        breach?.ty === second.ty &&
+        w.stats.emergencies === count &&
+        w.stats.cracksRepaired === 1;
+      if (breach) w.emerg.seal(breach, 1, true);
+      const third = round(130);
+      repair(third);
+      w.t = 179;
+      h.update(1);
+      const goal =
+        w.missions.challengeGoal().done &&
+        !h.current &&
+        h.plates.length === 2 &&
+        w.stats.cracksRepaired === 2 &&
+        !h.start();
+      // Una presa que cambia de posición no arrastra el punto de escucha.
+      const point = [16.5 * 16, 13.5 * 16];
+      Object.assign(p, { x: point[0], y: point[1] });
+      const rat = w.spawnCreature('rata', p.x + 48, p.y, 1, 'test', true);
+      const heard = rat.investigate(p);
+      p.x -= 24;
+      rat.update(0.016);
+      const decoy = heard && rat.listening && rat.path.at(-1)?.tx === 16 && !rat.investigate(p);
+      rat.stunT = 0.3;
+      rat.update(0.016);
+      const stopped = !rat.listening && rat.path.length === 0;
+      // Se cierra una esclusa entre el inicio del salto y el siguiente paso de simulación.
+      const door = w.map.doors.find((d) => d.orient === 'h');
+      const { tx, ty } = door.tiles[0];
+      const loc = w.map.tileCenter(tx, ty);
+      Object.assign(p, { x: loc.x, y: loc.y + 13 });
+      const hunter = w.spawnCreature('invasor', loc.x, loc.y - 13, 1, 'test', true);
+      Object.assign(hunter, { state: 'chase', chaseTarget: p, thinkT: 3, windupT: 0.14, noticed: true });
+      door.locked = true;
+      const hp = p.hp;
+      hunter.update(0.02);
+      const blocked = !hunter.lungeT && !hunter.windupT && p.hp === hp;
+      door.locked = false;
+      hunter.update(0.02);
+      const open = hunter.windupT > 0;
+      Object.assign(c, { x: 16.5 * 16, y: 13.5 * 16, state: 'idle', task: null });
+      c.remember('slip');
+      c.x -= 16;
+      const detour = c.goTo(17, 13) && !c.path.some((s) => s.tx === 16 && s.ty === 13);
+      w.t += 46;
+      const forgot = c.goTo(17, 13) && c.path.some((s) => s.tx === 16 && s.ty === 13);
+      return {
+        duration: w.cfg.duration,
+        alert,
+        helped,
+        radar,
+        half,
+        ruptured,
+        goal,
+        decoy,
+        stopped,
+        blocked,
+        open,
+        detour,
+        forgot,
+      };
+    });
+    assert.deepEqual(result, {
+      duration: 180,
+      alert: true,
+      helped: true,
+      radar: true,
+      half: true,
+      ruptured: true,
+      goal: true,
+      decoy: true,
+      stopped: true,
+      blocked: true,
+      open: true,
+      detour: true,
+      forgot: true,
+    });
+    const report = await p.evaluate(() => {
+      __mop.ui.showPause();
+      document.querySelector('.cadence').open = true;
+      document.querySelector('[data-act=measure]').click();
+      const area = document.querySelector('[data-perf]');
+      return { visible: !area.hidden, fits: area.getBoundingClientRect().right <= innerWidth, text: area.value };
+    });
+    assert.ok(report.visible && report.fits);
+    assert.match(report.text, /WebGL 2[\s\S]+Cubierta 3D[\s\S]+POV/);
+  },
+);
+
+test('Beta 7 · Puente en gravedad cero, ecología, daños, jefes y final guardado', {timeout: 160000}, async t => {
+  const p = await page(t, { save:{night:10, settings:{view:'deck',viewSet:true,ship:'aurora',reduceFx:false}} });
+  p.setDefaultTimeout(75000);
+  await p.fill('[data-k=seed]','ORBITA');
+  await click(p,'story');
+  await p.selectOption('#duty','ciencia');
+  const normal = await p.evaluate(()=>__mop.scene().player.tools.trampa.cap);
+  await click(p,'go');
+  await p.waitForFunction(()=>__mop.scene().started);
+  const crossing = await p.evaluate(() => {
+    const w=__mop.scene(), r=w.map.room('puente'), h=w.player;
+    w.game.loop.sleep();
+    const d=r.doors.find(d=>d.orient==='h');
+    const x=d.tiles[0].tx+d.tiles.length/2, z=d.tiles[0].ty+.5;
+    w.ship.gravity=false;
+    const plate = () => w.deck.parts.batches.get('plane/'+r.def.short.toUpperCase()).instanceMatrix.array[12];
+    Object.assign(h,{x:x*16,y:z*16+40,floatOff:9});
+    w.deck.render();
+    const resting=plate();
+    h.y=z*16+6;
+    w.deck.follow.set(h.x/16,h.y/16);
+    w.deck.render();
+    w.ui.labels.clear();
+    const action = w.interaction.gather().find(a=>a.id==='door:'+d.id);
+    w.ui.labels.prompt(h.x,h.y-18,action.label,0);
+    w.ui.labels.update({x:0,y:0},1);
+    const head=w.ui.labels.helmet();
+    const prompt=document.querySelector('.wl.prompt').getBoundingClientRect();
+    return {extra:h.tools.trampa.cap,x,resting,crossing:plate(),room:r.def.short,
+      head:head.y,prompt:prompt.bottom, width:d.tiles.length, label:action.label,
+      banner:getComputedStyle(document.querySelector('#hud .banner')).display};
+  });
+  if (process.env.MOP_CAPTURES) await p.screenshot({path:process.env.MOP_CAPTURES+'/puente.png'});
+  assert.equal(crossing.extra,normal+2);
+  assert.match(crossing.label,/Puente/);
+  assert.equal(crossing.banner,'none');
+  assert.ok(Math.abs(crossing.x-crossing.resting)<0.01,JSON.stringify(crossing));
+  assert.ok(Math.abs(crossing.crossing-crossing.x)>crossing.width/2+.5,JSON.stringify(crossing));
+  assert.ok(crossing.head - crossing.prompt >= 12,JSON.stringify(crossing));
+  const result = await p.evaluate(()=>{
+    const w=__mop.scene(), l=w.logbook;
+    w.ui.labels.clear();
+    w.ship.gravity=true;
+    const prop=[...l.byId.values()][0];
+    l.heatAt(prop,6);
+    const damaged=l.packet().damage.includes(prop.id) && l.drain===3;
+    l.weld(prop);
+    l.weld(prop);
+    const repaired=!prop.state.burnt && w.stats.welds===1 && l.drain===0;
+    l.heatAt(prop,6);
+    const b=w.emerg.startBreach('puente');
+    const pull=()=>w.emerg.pullAt(b.x,b.y+8).y;
+    const initial=pull();
+    w.emerg.seal(b,.5,true);
+    const partial=pull();
+    w.emerg.seal(b,.5,true);
+    const closed=pull();
+    w.t+=.6;
+    w.deck.render();
+    const scene=document.querySelector('.emergency-cut')?.textContent;
+    w.t=65; // Se ha agotado la protección inicial de fauna.
+    const room=w.map.room('comedor');
+    const point=room.floorTiles.find(t=>!w.map.isSolidPx(16*t.tx+8,16*t.ty+8));
+    const a=w.spawnCreature('rata',16*point.tx+8,16*point.ty+8,1,'prueba',true);
+    a.feed(2);
+    a.feed(2);
+    const births=w.stats.births;
+    w.bosses.spawn('reina');
+    w.bosses.shield=false;
+    w.bosses.hit('disinfect',40);
+    const first=w.bosses.phase;
+    w.bosses.hit('disinfect',35);
+    const second=w.bosses.phase;
+    w.stats.creaturesCaptured=3;
+    w.t=w.cfg.duration;
+    w.endShift('time');
+    const saved=JSON.parse(localStorage.getItem('mop13-save-v1')).campaign[w.shipStyle];
+    return {damaged,repaired,initial,partial,closed,births,scene,first,second,
+       faults:saved.faults,ending:saved.endings,bonds:Object.keys(saved.bonds).length};
+  });
+  assert.equal(result.damaged,true);
+  assert.equal(result.repaired,true);
+  assert.ok(result.initial<result.partial && result.partial<0 && result.closed===0,JSON.stringify(result));
+  assert.match(result.scene,/Despresurización/);
+  assert.equal(result.births,1);
+  assert.deepEqual([result.first,result.second],[2,3]);
+  assert.equal(result.faults.length,1);
+  assert.deepEqual(result.ending,['reserva']);
+  assert.ok(result.bonds>0);
 });

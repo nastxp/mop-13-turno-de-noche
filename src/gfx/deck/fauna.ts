@@ -84,6 +84,7 @@ class Instinct {
   slump = 0;
   skid = 0;
   threat = 0;
+  listen = 0;
   walk = 0;
   phase = 0;
   constructor(p: Pose) {
@@ -102,6 +103,7 @@ class Instinct {
     );
     this.slump = follow(this.slump, flags & Hunt.Dead ? 1 : flags & Hunt.Stunned ? 0.55 : 0, 13);
     this.skid = follow(this.skid, flags & Hunt.Skidding ? 1 : 0, 10);
+    this.listen = follow(this.listen, flags & Hunt.Listening ? 1 : 0, 7);
     this.threat = follow(this.threat, flags & Hunt.Threat ? 1 : 0, 9);
     this.walk = immobile || this.slump > 0.3 ? 0 : p.weight * (1 - this.coil) * (1 - this.leap);
     if (!immobile) this.phase = p.stride;
@@ -134,7 +136,7 @@ export function drawCreature(k: Parts, id: object, key: string, p: Pose, size: n
   take('muerte', 0, a.slump);
   take('salto', 0, a.leap);
   take('mordisco', 0, a.bite);
-  take('acecho', wrap(a.t), a.coil);
+  take('acecho', wrap(a.t), a.coil + a.listen * .42);
   take('andar', wrap(a.phase / (3.35 * kind.gait * size)), a.walk * (1 - 0.25 * a.threat));
   take('amenaza', wrap(a.t / 1.5), a.threat);
   take('reposo', wrap(a.t / 3 + rig.seed), 1);
@@ -146,13 +148,19 @@ export function drawCreature(k: Parts, id: object, key: string, p: Pose, size: n
     const alert = (1 - a.leap) * (1 - a.bite) * (1 - a.coil);
     const sniff = Math.pow(Math.max(0, Math.sin(a.t * 3.6 + rig.seed * 8)), 4) * alert;
     const scan = (1 - a.threat) * alert * Math.sin(a.t * (rat ? 7.3 : 2.4));
-    rig.twist('cabeza', rat ? sniff * .18 : -.12 * a.coil, scan * .21, rat ? 0 : .16 * sniff);
+    rig.twist('cabeza', rat ? sniff * .18 : -.12 * a.coil, scan * (.21 + .31 * a.listen), rat ? 0 : .16 * sniff);
     rig.twist('mandibula', -(rat ? .09 : .21) * (a.coil + .4 * a.threat), 0, 0);
     if (rat) {
-      rig.twist('oreja_L', .32 * sniff, 0, -.18 * a.threat);
-      rig.twist('oreja_R', -.18 * sniff, 0, .18 * a.threat);
+      rig.twist('orejaL', .32 * sniff - a.listen * .54, 0, -.18 * a.threat);
+      rig.twist('orejaR', -.18 * sniff + a.listen * .27, 0, .18 * a.threat);
       rig.twist('cola1', 0, .17 * Math.sin(a.t * 6.7) * alert, 0);
-    } else rig.twist('cuello', .16 * a.coil, -.13 * scan, -.08 * sniff);
+    } else {
+      rig.twist('cuello', .16 * a.coil - .19 * a.listen, -.13 * scan, -.08 * sniff);
+      const spread = a.threat * .24 + a.bite * .49 + a.listen * (.27 + .14 * Math.sin(a.t * 11));
+      rig.twist('queliceroL', -.08 * a.listen, spread, 0);
+      rig.twist('queliceroR', -.08 * a.listen, -spread, 0);
+      rig.twist('aguijon', .25 * a.coil, a.listen * .35 * Math.sin(a.t * 5), 0);
+    }
   }
   const tilt = lifted * Math.sin(k.animation.time * 1.81 + p.x + 0.62 * p.z);
   const spin = a.skid * 0.45 + a.slump * 0.12;

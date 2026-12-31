@@ -8,6 +8,8 @@ import { chromium } from 'playwright';
 const fallback = process.argv.includes('--fallback');
 const folder = process.env.MOP_CAPTURES;
 const interactive = process.argv.includes('--gpu');
+const touch = process.argv.includes('--phone'), landscape = process.argv.includes('--landscape');
+const viewport = touch ? (landscape ? {width:844,height:390} : {width:390,height:844}) : {width:800,height:464};
 const server = spawn(process.execPath, ['deploy/server.js'], {
   env: { ...process.env, HOST: '127.0.0.1', PORT: '0', OPENAI_API_KEY: '', MOP_AI_CALLS: '0' },
   stdio: ['ignore', 'pipe', 'inherit'],
@@ -26,7 +28,7 @@ try {
     headless: !interactive,
   });
   const errors = [];
-  const page = await browser.newPage({ viewport: { width: 800, height: 464 }, deviceScaleFactor: 1 });
+  const page = await browser.newPage({ viewport, hasTouch:touch, deviceScaleFactor:1 });
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => {
     if (m.type() === 'error' && /shader|webgl|gl_invalid/i.test(m.text())) errors.push(m.text());
@@ -51,15 +53,17 @@ try {
     w.game.loop.sleep();
     const grain = w.deck.parts.finishes.grain;
     return {
-      ship: w.shipStyle, uniform: __mop.saves.data.look.uniform, width: grain.image.width, layers: grain.image.depth,
+      renderer:w.deck.displayInfo().renderer, ship: w.shipStyle, uniform: __mop.saves.data.look.uniform, textureWidth: grain.image.width, layers: grain.image.depth,
       compressed: !!grain.isCompressedArrayTexture, mipmaps: grain.mipmaps.length,
       loaded: performance.getEntriesByType('resource').filter(x => x.name.includes('/grano-'))
         .map(x => x.name.split('/').pop()),
     };
   });
-  console.log(texture);
+  console.log({ viewport, touch, ...texture });
+  if (interactive && /swiftshader|llvmpipe|lavapipe|software rasterizer/i.test(texture.renderer))
+    throw Error('Se ha solicitado GPU física pero el navegador ha usado un renderizador por software.');
   assert.equal(texture.ship, 'aurora');
-  assert.equal(texture.width, 512);
+  assert.equal(texture.textureWidth, 512);
   assert.equal(texture.layers, 8);
   if (fallback) {
     assert.equal(texture.uniform, 'eclipse');
@@ -89,6 +93,7 @@ try {
     }, { pov, save: !!folder });
     assert.equal(frame.pov, pov);
     assert.ok(frame.calls > 0 && frame.triangles > 0);
+    assert.ok(frame.width > 0 && frame.height > 0 && (frame.width > frame.height) === (viewport.width > viewport.height));
     assert.equal(frame.error, 0);
     frames.push(frame);
     if (folder) await writeFile(folder + (pov ? '/pov.png' : '/cubierta.png'), Buffer.from(image, 'base64'));

@@ -95,6 +95,7 @@ export class Player extends Actor {
   staminaMul = 1;
   zeroGControl = 0.5;
   readonly repairSpeed: number;
+  readonly weldingTime: number;
   damageMul = 1;
   private wasUsing = false;
 
@@ -107,7 +108,8 @@ export class Player extends Actor {
     this.label = this.name;
     const u = opts.upg ?? w.upg;
     const spec = opts.spec !== undefined ? opts.spec : w.spec;
-    this.repairSpeed = (u.reparador ? 0.6 : 1) * (spec === 'emergencias' ? 0.67 : 1);
+    this.weldingTime = 3.2 * (1 - 0.25 * Math.min(2,Math.max(0,Number(u.soldador) || 0))) * (spec === 'astillero' ? 0.5 : 1);
+    this.repairSpeed = (spec === 'astillero' ? 0.8 : 1) * (u.reparador ? 0.6 : 1) * (spec === 'emergencias' ? 0.67 : 1);
     const cap = (k: ToolId, base: number) => ({ charge: k === 'fregona' || k === 'aspiradora' ? 0 : base, cap: base, dur: 100, broken: false });
     this.tools = {
       fregona: cap('fregona', 100 * (1 + 0.4 * (u.fregona_absorbente ?? 0))),

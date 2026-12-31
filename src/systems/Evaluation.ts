@@ -23,6 +23,7 @@ export interface Report {
   ledger: { label: string; amount: number }[];
   total: number;
   dailyScore?: number;
+  voyage?: { wear: number; faults: number; ending?: import('../core/campaign').Ending };
   empty?: boolean;
   challenge?: { title: string; done: boolean };
   stamps?: number;
@@ -43,7 +44,7 @@ export function hasActivity(w: GameScene) {
   const s = w.stats;
   // Un hallazgo es trabajo válido si se ficha la salida de un turno sin reloj.
   if (!w.cfg.duration && w.watch?.enabled && w.watch.data.part === 2) return true;
-  return s.residuesRemoved + s.binsEmptied + s.crewRescued + s.creaturesCaptured +
+  return s.welds + s.residuesRemoved + s.binsEmptied + s.crewRescued + s.creaturesCaptured +
     s.creaturesRepelled + s.fireCellsOut + s.panelsRepaired + s.breachesSealed + s.bodiesRecovered +
     s.curedByPlayer + s.bossesDefeated + s.secretsFound + s.tasksDone > 0;
 }
@@ -73,6 +74,8 @@ export function buildReport(w: GameScene, reason: EndReason): Report {
   if (w.cfg.duration) ledger.push({ label: reason === 'time' ? 'Salario del turno' : 'Salario proporcional', amount: Math.round(reason === 'time' ? 100 : 100 * Math.min(1, w.t / w.cfg.duration)) });
   else ledger.push({ label: `Salario (${fmtTime(w.t)} de ${untimedMode})`, amount: Math.round(minutes * 14) });
   ledger.push({ label: `Bonificación por limpieza (${clean} %)`, amount: Math.round(clean * 0.6 * share) });
+  if (s.welds) ledger.push({ label: 'Soportes soldados ×' + s.welds, amount: 12 * Math.min(5,s.welds) });
+  if (s.cracksRepaired >= 2 && reason === 'time') ledger.push({ label: 'Prima de astillero', amount: 24 });
   if (s.emergenciesResolved) ledger.push({ label: `Emergencias resueltas ×${s.emergenciesResolved}`, amount: s.emergenciesResolved * 6 });
   if (s.crewRescued) ledger.push({ label: `Tripulantes reanimados ×${s.crewRescued}`, amount: s.crewRescued * 10 });
   if (s.creaturesCaptured) ledger.push({ label: `Especímenes capturados ×${s.creaturesCaptured}`, amount: s.creaturesCaptured * 25 });
@@ -158,6 +161,8 @@ export function buildReport(w: GameScene, reason: EndReason): Report {
   const xp = Math.round(Math.max(10, score * 2) * share);
   const dailyScore = w.cfg.mode === 'diaria' && reason === 'time'
     ? s.residuesRemoved * 10 + w.bonus.best * 15 + w.bonus.completed * 120 + clean * 2 + s.tasksDone * 75 : undefined;
+  if (s.births) stats.push({ label: 'Crías nacidas en la nave', value: String(s.births) });
+  if (s.welds) stats.push({label:'Soldaduras completadas',value:String(s.welds),cls:'good'});
   if (w.bonus.best >= 2) stats.push({ label: 'Mejor racha de limpieza', value: `×${w.bonus.best}`, cls: 'good' });
   if (w.bonus.completed) stats.push({ label: 'Primas triplicadas', value: String(w.bonus.completed), cls: 'good' });
   if (dailyScore !== undefined) stats.unshift({ label: 'Guardia diaria', value: `${dailyScore} puntos`, cls: 'good' });

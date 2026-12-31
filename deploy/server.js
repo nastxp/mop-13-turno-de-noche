@@ -168,7 +168,22 @@ class Conn {
   close() { /* implementado en cada transporte */ }
 }
 
+// Los clientes que guardan el billete en memoria pueden sustituir el transporte
+// sin perder el puesto. Una salida voluntaria libera la plaza inmediatamente.
+function replyRoom(c) {
+  const room = c.room;
+  c.ticket = crypto.randomBytes(24).toString('hex');
+  c.send({ t: 'room', code: room.code, pid: c.pid, host: room.host === c,
+    ticket: c.ticket, peers: [...room.members.values()].map(peerInfo) });
+}
+function disconnected(c) {
+  if (!c.room || !c.hold) return leaveRoom(c);
+  c.expire = setTimeout(() => leaveRoom(c), 25000);
+  c.expire.unref();
+}
 function leaveRoom(c) {
+  clearTimeout(c.expire);
+  c.hold = false;
   const room = c.room;
   if (!room) return;
   c.room = null;
@@ -189,6 +204,23 @@ function handleMessage(c, text) {
   try { m = JSON.parse(text); } catch { return; }
   if (!m || typeof m !== 'object') return;
   switch (m.t) {
+    case 'hold': {
+      if (c.room) c.hold = m.enabled === true;
+      break;
+    }
+    case 'resume': {
+      const room = rooms.get(m.code);
+      const old = room?.members.get(m.pid);
+      if (c.room || !old || !old.hold || !old.ticket || old.ticket !== m.ticket)
+        return c.send({t:'err', msg:'Ya no está disponible esa plaza.'});
+      clearTimeout(old.expire);
+      c.pid = old.pid; c.look = old.look; c.name = old.name; c.room = room; c.hold = true;
+      room.members.set(c.pid, c);
+      if (room.host === old) room.host = c;
+      old.room = null; old.close();
+      replyRoom(c);
+      break;
+    }
     case 'create': {
       leaveRoom(c);
       const code = newCode();
@@ -196,7 +228,7 @@ function handleMessage(c, text) {
       rooms.set(code, room);
       c.room = room; c.pid = 1; c.name = cleanName(m.name); c.look = cleanLook(m.look);
       room.members.set(1, c);
-      c.send({ t: 'room', code, pid: 1, host: true, peers: [peerInfo(c)] });
+      replyRoom(c);
       log(`sala ${code} creada por ${c.name}`);
       break;
     }
@@ -208,7 +240,7 @@ function handleMessage(c, text) {
       if (room.members.size >= MAX_PLAYERS) return c.send({ t: 'err', msg: 'La sala está llena (máximo 4 conserjes).' });
       c.room = room; c.pid = room.nextPid++; c.name = cleanName(m.name); c.look = cleanLook(m.look);
       room.members.set(c.pid, c);
-      c.send({ t: 'room', code, pid: c.pid, host: false, peers: [...room.members.values()].map(peerInfo) });
+      replyRoom(c);
       for (const o of room.members.values()) if (o !== c) o.send({ t: 'peer', ...peerInfo(c), on: true });
       log(`${c.name} entró en ${code} (${room.members.size}/${MAX_PLAYERS})`);
       break;
@@ -293,7 +325,7 @@ class WsConn extends Conn {
     if (this.closed) return;
     this.closed = true;
     clearInterval(this.pingIv);
-    leaveRoom(this);
+    disconnected(this);
   }
   onData(chunk) {
     this.buf = this.buf.length ? Buffer.concat([this.buf, chunk]) : chunk;
@@ -377,7 +409,7 @@ class PollConn extends Conn {
     this.closed = true;
     polls.delete(this.sid);
     if (this.waiting) { clearTimeout(this.waiting._t); this.waiting.writeHead(410); this.waiting.end(); this.waiting = null; }
-    leaveRoom(this);
+    disconnected(this);
   }
 }
 
@@ -423,7 +455,7 @@ async function handlePoll(req, res) {
     c.flush();
     return;
   }
-  if (op === 'close' && req.method === 'POST') { c.close(); return json(200, { ok: true }); }
+  if (op === 'close' && req.method === 'POST') { leaveRoom(c); c.close(); return json(200, { ok: true }); }
   json(404);
 }
 

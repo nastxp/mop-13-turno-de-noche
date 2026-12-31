@@ -92,7 +92,7 @@ export function opportunities(w: GameScene, vacuum: number, spray: number, waiti
           caption: c.name + ' · ' + line, run() { c.say(line, true); return true; } });
       }
     }
-    if (waiting || w.emerg.roomThreat(room) > 0 || c.fear > 30) continue;
+    if (waiting || c.angerUntil > w.t || c.relation < 30 || w.emerg.roomThreat(room) > 0 || c.fear > 30) continue;
     for (const p of players) {
       if (w.map.roomAtPx(p.x, p.y) !== room || distance(c, p) > 100 || !visible(w, c, p)) continue;
       const help = (move: Move, priority: number, line: string) => {

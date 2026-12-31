@@ -4,9 +4,11 @@ export interface PeerLook { uniform: string; hat: HatStyle }
 export interface Peer { pid: number; name: string; look: PeerLook; host?: boolean }
 export interface RoomInfo { code: string; pid: number; host: boolean; peers: Peer[] }
 
-/** El cliente de PC comparte servidor con la web. El artefacto estático solo permite juego individual. */
+/** La beta portátil comparte servidor con la web. La edición de Steam usa salas privadas. */
 export const DESKTOP = import.meta.env.MODE === 'desktop';
-export const MP_AVAILABLE = import.meta.env.MODE !== 'artifact' && (!DESKTOP || !!window.mopDesktop);
+export const steam = DESKTOP ? window.mopDesktop?.steam : undefined;
+export const activity = (key:string) => steam?.send({ t:'activity', key });
+export const MP_AVAILABLE = import.meta.env.MODE !== 'artifact' && import.meta.env.MODE !== 'offline' && (!DESKTOP || !!window.mopDesktop);
 
 const publicRoot = () => DESKTOP ? window.mopDesktop!.server : location.href;
 const url = (p: string) => new URL(p, location.href);
@@ -20,7 +22,8 @@ export class NetSession {
   pid = 0;
   code = '';
   peers = new Map<number, Peer>();
-  transport: 'ws' | 'poll' | null = null;
+  transport: 'ws' | 'poll' | 'steam' | null = null;
+  private stopSteam?: () => void;
   open = false;
   /** invitado: mensaje del anfitrión */
   onRx: ((d: any) => void) | null = null;
@@ -39,12 +42,59 @@ export class NetSession {
   private sendFailures = 0;
   private pending: { resolve: (r: RoomInfo) => void; reject: (e: Error) => void } | null = null;
   private closedByUs = false;
+  private ticket = '';
+  private playing = false;
+  private recovering = false;
+  onRecovery?: (attempt: number) => void;
+
+  inGame(enabled: boolean) {
+    this.playing = enabled;
+    if (this.ticket && !this.recovering) this.raw({t: 'hold', enabled});
+  }
+
+  private async restore() {
+    this.recovering = true;
+    const peers = [...this.peers.values()];
+    const request = { t: 'resume', pid: this.pid, code: this.code, ticket: this.ticket };
+    const until = performance.now() + 21000;
+    for (const [i, wait] of [300, 900, 2000, 3600].entries()) {
+      if (this.closedByUs || performance.now() >= until) break;
+      this.onRecovery?.(i + 1);
+      await new Promise(resolve => setTimeout(resolve, wait));
+      if (this.closedByUs) return;
+      try {
+        this.sendFailures = 0;
+        await this.connect();
+        if (this.closedByUs) { this.leave(); return; }
+        await this.request(request);
+        if (this.closedByUs) return;
+        this.recovering = false;
+        for (const p of peers) if (!this.peers.has(p.pid)) this.onPeer?.(p, false);
+        for (const p of this.peers.values())
+          if (!peers.some(q => q.pid === p.pid)) this.onPeer?.(p, true);
+        this.onRecovery?.(0);
+        return;
+      } catch {
+        const ws = this.ws;
+        this.lost();
+        ws?.close();
+      }
+    }
+    this.recovering = false;
+    if (!this.closedByUs) this.onClosed?.('No se pudo recuperar el turno. Comprueba la conexión y vuelve a la sala.');
+  }
 
   get isHost() { return this.role === 'host'; }
   get size() { return this.peers.size; }
 
   async connect(): Promise<void> {
     if (this.open) return;
+    if (steam) {
+      this.transport = 'steam';
+      this.stopSteam = steam.listen(m => { if (m.t !== 'invitation') this.handle(m); });
+      this.open = true;
+      return;
+    }
     try { await this.connectWs(3500); this.transport = 'ws'; }
     catch { await this.connectPoll(); this.transport = 'poll'; }
     this.open = true;
@@ -60,7 +110,7 @@ export class NetSession {
       const t = setTimeout(() => { if (!done) { done = true; try { ws.close(); } catch { /* */ } reject(new Error('timeout')); } }, timeout);
       ws.onopen = () => { if (done) return; done = true; clearTimeout(t); this.ws = ws; resolve(); };
       ws.onerror = () => { if (done) return; done = true; clearTimeout(t); reject(new Error('ws')); };
-      ws.onmessage = (e) => { try { this.handle(JSON.parse(String(e.data))); } catch { /* mensaje inválido */ } };
+      ws.onmessage = (e) => { if (this.ws !== ws) return; try { this.handle(JSON.parse(String(e.data))); } catch { /* mensaje inválido */ } };
       ws.onclose = () => { if (this.ws === ws) this.lost(); };
     });
   }
@@ -115,15 +165,21 @@ export class NetSession {
     this.sid = '';
     this.receive?.abort();
     clearTimeout(this.flushTimer);
+    this.flushTimer = 0;
     this.outbox = [];
     const reason = 'Se ha perdido la conexión con el servidor.';
     if (this.pending) {
       this.pending.reject(new Error(reason));
       this.pending = null;
-    } else if (wasOpen && !this.closedByUs) this.onClosed?.(reason);
+    } else if (wasOpen && !this.closedByUs && !this.recovering) {
+      if (this.playing && this.ticket) void this.restore();
+      else this.onClosed?.(reason);
+    }
   }
 
   private raw(obj: unknown) {
+    if (this.recovering && (obj as {t: string}).t !== 'resume') return;
+    if (this.transport === 'steam') { steam?.send(obj); return; }
     const s = JSON.stringify(obj);
     if (this.ws) { if (this.ws.readyState === WebSocket.OPEN) this.ws.send(s); return; }
     if (!this.sid) return;
@@ -161,6 +217,7 @@ export class NetSession {
   private handle(m: any) {
     switch (m.t) {
       case 'room': {
+        this.ticket = typeof m.ticket === 'string' ? m.ticket : '';
         this.code = m.code;
         this.pid = m.pid;
         this.role = m.host ? 'host' : 'client';
@@ -185,7 +242,10 @@ export class NetSession {
       case 'up': this.onUp?.(m.from, m.d); break;
       case 'closed':
         this.peers.clear();
-        this.onClosed?.('El anfitrión ha cerrado la partida.');
+        if (this.pending) {
+          this.pending.reject(new Error('No se pudo completar la conexión con la sala.'));
+          this.pending = null;
+        } else this.onClosed?.('El anfitrión ha cerrado la partida.');
         break;
     }
   }
@@ -195,7 +255,7 @@ export class NetSession {
       const timer = setTimeout(() => {
         this.pending = null;
         reject(new Error('El servidor no responde.'));
-      }, 8000);
+      }, this.transport === 'steam' ? 28000 : 8000);
       this.pending = {
         resolve: room => { clearTimeout(timer); resolve(room); },
         reject: error => { clearTimeout(timer); reject(error); },
@@ -216,6 +276,10 @@ export class NetSession {
 
   leave() {
     this.closedByUs = true;
+    this.ticket = '';
+    this.playing = false;
+    this.stopSteam?.();
+    this.stopSteam = undefined;
     try { this.raw({ t: 'bye' }); } catch { /* */ }
     if (this.ws) { try { this.ws.close(); } catch { /* */ } }
     else if (this.sid) {

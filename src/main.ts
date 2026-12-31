@@ -9,7 +9,7 @@ import { dailyShift } from './core/shiftBonus';
 import { randomSeedString } from './core/Rng';
 import { SHIFT_SECONDS } from './config';
 import { CHALLENGES, STORY } from './data/missions';
-import { mp, NetSession, MP_AVAILABLE } from './net/Net';
+import { mp, NetSession, MP_AVAILABLE, steam } from './net/Net';
 import { VoiceChat } from './net/Voice';
 import { routeGuestMessages } from './net/Sync';
 import { library } from './gfx/deck/models';
@@ -159,15 +159,25 @@ async function boot() {
     mp.session = ses;
     startBackgroundTicker();
     // chat de voz de la sala (el micrófono solo se abre cuando el jugador lo activa)
-    const voice = new VoiceChat(ses);
+    const voice = steam ? null : new VoiceChat(ses);
     mp.voice = voice;
-    voice.onChange = () => ui.onVoiceChange();
-    voice.onLevels = () => ui.onVoiceLevels();
+    if (voice) {
+      voice.onChange = () => ui.onVoiceChange();
+      voice.onLevels = () => ui.onVoiceLevels();
+    }
     ses.onPeer = (p, on) => {
-      if (!on) voice.peerLeft(p.pid);
+      if (!on) voice?.peerLeft(p.pid);
       ui.onRoomChange();
       gameScene().hostSync?.onPeer(p, on);
       if (ses.isHost && !gameScene().hostSync) ui.toast(on ? `${p.name} ha entrado en la sala` : `${p.name} ha salido de la sala`, 'task');
+    };
+    ses.onRecovery = attempt => {
+      if (mp.session !== ses) return;
+      if (attempt) { ui.toast('Reconectando a la sala · intento ' + attempt + ' de 4', 'alarm'); return; }
+      const sc = gameScene();
+      if (ses.isHost) sc.hostSync?.resync();
+      else sc.clientSync?.recover();
+      ui.toast('Conexión recuperada · ' + ses.code, 'task');
     };
     ses.onClosed = (reason) => {
       if (mp.session !== ses) return;
@@ -196,17 +206,24 @@ async function boot() {
     return ses;
   }
 
+  steam?.listen(m => {
+    if (m.t !== 'invitation') return;
+    const join = document.querySelector<HTMLButtonElement>('[data-act=join]');
+    if (ui.modal === 'mp' && join && !mp.session) {
+      join.disabled = false;
+      join.textContent = 'Aceptar invitación';
+    } else if (ui.modal === 'menu' && !mp.session) ui.showMultiplayer();
+    else ui.toast('Invitación de Steam disponible en Multijugador', 'task');
+  });
   // enlace compartido: ?sala=CODIGO abre directamente la pantalla para unirse
   const sala = new URLSearchParams(location.search).get('sala');
-  if (sala && MP_AVAILABLE) {
-    const code = sala.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+  if (steam?.invited() || (sala && MP_AVAILABLE)) {
+    const code = (sala ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
     const open = () => { if (ui.modal === 'menu') ui.showMultiplayer(code); else setTimeout(open, 150); };
     open();
   }
 
-  // La nave elegida se descarga mientras se lee la portada.
   setTimeout(() => library.prefetch(saves.data.settings.ship), 400);
-
   (window as any).__mop = { game, ui, saves, scene: gameScene, mp };
 }
 

@@ -86,6 +86,7 @@ function onlyMotion(a: any[], b: any[]) {
 // ═════════════════════════════════ ANFITRIÓN ═════════════════════════════════
 
 export class HostSync {
+  private lastReport?: Report;
   private ids = new WeakMap<object, string>();
   private nextId = 1;
   private last = new Map<string, any[]>();
@@ -199,6 +200,7 @@ export class HostSync {
     const p = w.players.find((x) => x.netPid === from && x.kind === 'remote');
     switch (d?.k) {
       case 'ready': {
+        if (this.lastReport) { this.s.sendTo(from, {k:'end', report:this.lastReport}); return; }
         if (!p) {
           const peer = this.s.peers.get(from);
           w.addRemote(from, { name: d.name ?? peer?.name ?? 'Conserje', look: d.look ?? peer?.look, upg: d.upg ?? {}, spec: d.spec ?? null, available: Array.isArray(d.av) ? d.av : undefined });
@@ -259,7 +261,10 @@ export class HostSync {
 
   sendTo(pid: number, d: unknown) { this.s.sendTo(pid, d); }
 
-  endShift(report: Report) { this.s.sendTo('all', { k: 'end', report }); }
+  endShift(report: Report) {
+    this.lastReport = report;
+    this.s.sendTo('all', { k: 'end', report });
+  }
 
   // ───────── instantáneas ─────────
 
@@ -310,7 +315,7 @@ export class HostSync {
     const ri = (r: RoomId | null) => (r ? rooms.findIndex((x) => x.id === r) : -1);
     const fi: number[] = [];
     for (const f of w.emerg.fires.values()) fi.push(f.tx, f.ty, Math.round(f.i * 100), ri(f.room));
-    const br = w.emerg.breaches.map((b) => [b.id, r1(b.x), r1(b.y), ri(b.room), r2(b.seal), b.sealed ? 1 : 0]);
+    const br = w.emerg.breaches.map((b) => [b.id, r1(b.x), r1(b.y), ri(b.room), r2(b.seal), b.sealed ? 1 : 0,r1(b.t)]);
     const li: number[] = [];
     const L = (x: number, y: number, r: number, s: number) => li.push(Math.round(x), Math.round(y), Math.round(r), Math.round(s * 100));
     for (const c of w.creatures) if (c.alive && !c.hidden) L(c.x, c.y - 6, c.species === 'invasor' ? 14 : 18, 0.5);
@@ -322,6 +327,8 @@ export class HostSync {
     return {
       sh: [r1(sh.power), r1(sh.oxygen), r1(sh.integrity), r1(sh.morale), sh.gravity ? 1 : 0, r1(sh.hygiene)],
       fi, br,
+      stress: w.emerg.hull.snapshot(),
+      logbook: w.logbook.packet(),
       fx: w.map.fixtures.map((f) => (f.broken ? 1 : 0) | (f.leaking ? 2 : 0)).join(''),
       pipe: w.map.fixtures.map(f => f.patched ? 1 : f.leaking && f.frozenT > w.t ? 2 : 0).join(''),
       dl: w.map.doors.map((d) => (d.locked ? 1 : 0)).join(''),
@@ -373,6 +380,11 @@ export class HostSync {
   }
 
   /** estado completo para un invitado que acaba de entrar (o reentrar) */
+  resync() {
+    if (this.lastReport) { this.s.sendTo('all', {k:'end', report:this.lastReport}); return; }
+    for (const p of this.s.peers.values()) if (!p.host) this.sendFull(p.pid);
+  }
+
   private sendFull(pid: number) {
     const w = this.w;
     const { o } = this.objects(true);
@@ -427,9 +439,28 @@ export class ClientSync {
   private tpSeq = -1;
   private threat = new Set<RoomId>();
 
+  private joined = false;
+  private nextReady = 0;
+  private retryDelay = 2;
+
   constructor(private w: GameScene, private s: NetSession) {
-    const me = s.peers.get(s.pid);
-    s.sendUp({ k: 'ready', upg: saves.data.upgrades, spec: saves.data.spec, av: w.availableTools(), name: me?.name, look: saves.data.look });
+    this.requestWorld();
+  }
+
+  // Una carga lenta o la pérdida del primer POST no debe dejar al invitado sin estado inicial.
+  // El anfitrión reutiliza su conserje. Nunca se reenvían acciones de la partida.
+  recover() {
+    // Solo se solicita el estado. Las pulsaciones anteriores quedan descartadas.
+    this.pendingTap = false;
+    this.retryDelay = 2;
+    this.joined = false;
+    this.requestWorld();
+  }
+  private requestWorld() {
+    this.nextReady = performance.now() / 1000 + this.retryDelay;
+    this.retryDelay = Math.min(12, this.retryDelay * 2);
+    const me = this.s.peers.get(this.s.pid);
+    this.s.sendUp({ k: 'ready', upg: saves.data.upgrades, spec: saves.data.spec, av: this.w.availableTools(), name: me?.name, look: saves.data.look });
   }
 
   get myPid() { return this.s.pid; }
@@ -459,6 +490,11 @@ export class ClientSync {
     w.t = d.t;
     this.hostStarted = !!d.st;
     if (full) {
+      if (!this.joined) {
+        const self = d.pl.find((p: any) => p.p === this.myPid);
+        if (self) { w.player.x = self.x; w.player.y = self.y; w.player.vx = w.player.vy = 0; }
+      }
+      this.joined = true;
       for (const m of this.objs.values()) if (!m.stable) m.go.destroy();
       this.objs.clear();
       for (const dd of [...w.dirt.list]) w.dirt.netRemove(dd.id);
@@ -574,7 +610,9 @@ export class ClientSync {
       const tx = fi[i], ty = fi[i + 1];
       fires.set(ty * MAP_W + tx, { tx, ty, i: fi[i + 2] / 100, age: 0, room: rooms[fi[i + 3]]?.id ?? null, sprite: null as any, glow: null as any, ph: 0 } as FireCell);
     }
-    w.emerg.breaches = (wd.br as number[][]).map((b) => ({ id: b[0], x: b[1], y: b[2], tx: Math.floor(b[1] / TILE), ty: Math.floor(b[2] / TILE), room: rooms[b[3]]?.id ?? 'pasillo', seal: b[4], sealed: !!b[5], sprite: null as any, t: 0 } as Breach));
+    w.emerg.breaches = (wd.br as number[][]).map((b) => ({ id: b[0], x: b[1], y: b[2], tx: Math.floor(b[1] / TILE), ty: Math.floor(b[2] / TILE) - 1, room: rooms[b[3]]?.id ?? 'pasillo', seal: b[4], sealed: !!b[5], sprite: null as any, t: b[6] ?? 0 } as Breach));
+    w.emerg.hull.sync(wd.stress);
+    w.logbook.sync(wd.logbook);
     const fx = String(wd.fx ?? '');
     w.map.fixtures.forEach((f, i) => {
       const v = Number(fx[i] ?? 0);
@@ -713,6 +751,7 @@ export class ClientSync {
   update(dt: number, interact: boolean) {
     const w = this.w;
     const now = performance.now() / 1000;
+    if (!this.joined && !w.over && now >= this.nextReady) this.requestWorld();
     for (const m of this.objs.values()) {
       if (!m.at || m.stable) continue;
       const age = predictionTime(now - m.at);
@@ -730,7 +769,7 @@ export class ClientSync {
     else ui.labels.hide('prompt');
     this.pendingTap ||= interact;
     this.inT -= dt;
-    if (this.inT <= 0 && w.started) {
+    if (this.inT <= 0 && w.started && this.joined) {
       this.inT = 0.05;
       this.s.sendUp({ k: 'in', ...w.player.netState(), e: this.pendingTap ? 1 : 0 });
       this.pendingTap = false;

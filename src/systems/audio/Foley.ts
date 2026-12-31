@@ -3,7 +3,13 @@ import type { RoomId } from '../../types';
 
 export type LoopName = 'spray' | 'vacuum' | 'fire' | 'leak' | 'alarmHum' | 'air' | 'motor';
 export type Source = { right: number; height: number; front: number; blocked: boolean };
-type Loop = { gain: GainNode; pan: StereoPannerNode; sources: AudioScheduledSourceNode[]; level: number };
+type Loop = { gain: GainNode; pan: StereoPannerNode | PannerNode; wall?: BiquadFilterNode; sources: AudioScheduledSourceNode[]; level: number };
+// Tiempo hasta caer 60 dB y brillo de los ecos tardíos. Las superficies textiles absorben antes.
+const acoustic: Record<RoomId, [number, number]> = {
+  puente: [.64, 3700], comedor: [.92, 4300], banos: [1.32, 6500], laboratorio: [.81, 4900],
+  ingenieria: [1.56, 3450], dormitorios: [.28, 1550], enfermeria: [.53, 2750],
+  hidroponico: [.48, 1950], pasillo: [1.18, 4450],
+};
 const mix: Record<LoopName, number> = {
   spray: 0.093,
   vacuum: 0.096,
@@ -39,6 +45,7 @@ export class Foley {
   private foot = 1;
   private rack = 1;
   private room?: RoomId;
+  private tails: { time: number; returnGain: AudioParam; damping: AudioParam }[] = [];
   private reflections: GainNode;
   private filter: BiquadFilterNode;
   private pov = false;
@@ -74,11 +81,30 @@ export class Foley {
       gain.gain.value = vol;
       this.reflections.connect(delay).connect(cut).connect(gain).connect(pan).connect(bus);
     }
+    // Tres retardos no coincidentes. Se reutilizan al cruzar la puerta y solo reciben efectos.
+    for (const [time, side] of [[.067, -.8], [.079, .16], [.097, .76]]) {
+      const delay = c.createDelay(.11), cut = c.createBiquadFilter(), back = c.createGain();
+      const pan = c.createStereoPanner(), wet = c.createGain();
+      delay.delayTime.value = time;
+      cut.Q.value = -6;
+      back.gain.value = 0;
+      wet.gain.value = .23;
+      pan.pan.value = side;
+      this.reflections.connect(delay).connect(cut).connect(back).connect(delay);
+      cut.connect(wet).connect(pan).connect(bus);
+      this.tails.push({ time, returnGain: back.gain, damping: cut.frequency });
+    }
   }
 
   space(room: RoomId, pov: boolean, power: number) {
     const c = this.c;
     if (this.room !== room || this.pov !== pov) {
+      const [rt, cutoff] = acoustic[room];
+      for (const tail of this.tails) {
+        const gain = Math.min(.78, 10 ** (-3 * tail.time / rt));
+        tail.returnGain.setTargetAtTime(gain, c.currentTime, .09);
+        tail.damping.setTargetAtTime(cutoff * (pov ? .78 : 1), c.currentTime, .12);
+      }
       this.room = room;
       this.pov = pov;
       const echo = room === 'pasillo' ? 0.45 : room === 'ingenieria' ? 0.52 : room === 'dormitorios' ? 0.13 : 0.26;
@@ -90,10 +116,18 @@ export class Foley {
     this.loop('air', (room === 'hidroponico' ? 0.95 : 0.63) * (0.22 + 0.78 * power), 0.48);
   }
 
-  loop(name: LoopName, level: number, side = 0) {
+  private localize(pan: PannerNode, wall: BiquadFilterNode, source: Source) {
+    const t = this.c.currentTime;
+    pan.positionX.setTargetAtTime(source.right, t, .055);
+    pan.positionY.setTargetAtTime(source.height, t, .055);
+    pan.positionZ.setTargetAtTime(-source.front, t, .055);
+    wall.frequency.setTargetAtTime(source.blocked ? 960 : 15800, t, .09);
+  }
+
+  loop(name: LoopName, level: number, side = 0, source?: Source) {
     const c = this.c,
       at = c.currentTime;
-    const value = Math.min(1, Math.max(0, level));
+    const value = Math.min(1, Math.max(0, level)) * (source?.blocked ? .44 : 1);
     const existing = this.active.get(name);
     if (value < 0.001) {
       if (existing) {
@@ -108,15 +142,28 @@ export class Foley {
         existing.level = value;
         existing.gain.gain.setTargetAtTime(value * mix[name], at, name === 'motor' || name === 'air' ? 0.49 : 0.1);
       }
-      if (Math.abs(existing.pan.pan.value - side) > 0.025) existing.pan.pan.setTargetAtTime(side, at, 0.1);
+      if ('pan' in existing.pan) {
+        if (Math.abs(existing.pan.pan.value - side) > .025) existing.pan.pan.setTargetAtTime(side, at, .1);
+      } else if (existing.wall && source) this.localize(existing.pan, existing.wall, source);
       return;
     }
     const gain = c.createGain(),
-      pan = c.createStereoPanner(),
       sources: AudioScheduledSourceNode[] = [];
-    pan.pan.value = side;
+    let pan: Loop['pan'], wall: BiquadFilterNode | undefined;
     gain.gain.value = 0;
-    gain.connect(pan).connect(this.filter);
+    if (source && c.createPanner) {
+      pan = c.createPanner();
+      pan.panningModel = 'HRTF';
+      pan.rolloffFactor = 0; // El nivel de la fuga ya incluye la atenuación por distancia.
+      wall = c.createBiquadFilter();
+      wall.Q.value = -4;
+      this.localize(pan, wall, source);
+      gain.connect(pan).connect(wall).connect(this.filter);
+    } else {
+      pan = c.createStereoPanner();
+      pan.pan.value = side;
+      gain.connect(pan).connect(this.filter);
+    }
     const freqs = { air: 660, motor: 124, spray: 3500, vacuum: 770, fire: 895, leak: 2980, alarmHum: 305 };
     const filter = c.createBiquadFilter();
     filter.type = name === 'leak' || name === 'air' || name === 'vacuum' ? 'bandpass' : 'lowpass';
@@ -166,7 +213,7 @@ export class Foley {
       sources.push(lfo);
     }
     gain.gain.setTargetAtTime(value * mix[name], at, name === 'air' || name === 'motor' ? 0.5 : 0.042);
-    this.active.set(name, { gain, pan, sources, level: value });
+    this.active.set(name, { gain, pan, wall, sources, level: value });
   }
 
   stop() {
@@ -306,6 +353,14 @@ export class Foley {
         notes.forEach((f, i) => tone(f, 0.39, 0.054, f, i * 0.068, 'triangle', 0.01));
         break;
       }
+      case 'strain':
+        noise(220, 73, .78, .23, 0, 1.68, .067);
+        tone(186 * pitch, .54, .067, 96, .031, 'triangle', .12);
+        tone(464, .48, .048, 318, .14, 'sine', .115);
+        noise(2450, 640, .081, .25, .48, 1.24);
+        tone(897, .37, .032, 825, .5);
+        noise(3740, 1160, .66, .085, .52, .87, .072);
+        break;
       case 'scan':
         tone(264, .28, .054, 1040, 0, 'sine');
         tone(1040, .35, .033, 831, .23, 'sine');

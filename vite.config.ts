@@ -22,7 +22,7 @@ export default defineConfig(({ mode }) => ({
   build: {
     target: 'es2020',
     chunkSizeWarningLimit: 2000,
-    rollupOptions: mode === 'artifact' ? {} : {
+    rollupOptions: mode === 'offline' ? { output: { inlineDynamicImports: true } } : mode === 'artifact' ? {} : {
       output: {
         manualChunks(id) {
           if (id.includes('/node_modules/three/')) return 'three';

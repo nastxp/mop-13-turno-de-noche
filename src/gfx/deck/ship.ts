@@ -104,6 +104,7 @@ export function buildDeck(
   motion: boolean,
   gravity: boolean,
   clock: number,
+  players: readonly { x: number; y: number; active: boolean; hidden: boolean; floatOff: number }[],
 ) {
   const hull = fleet[ship];
   const led = power ? hull.lamp : red;
@@ -196,7 +197,12 @@ export function buildDeck(
       z = d.tiles[0].ty + 0.5;
     if (!near(x, z)) continue;
     // La puerta lateral que se está cruzando se baja con su mamparo para no tapar al conserje.
-    const front = !pov && (horizontal ? z > pz : d === crossing);
+    // El traje asciende antes de que las botas crucen el marco. Se reserva todo el
+    // volumen del umbral, también para los invitados y durante el aterrizaje.
+    const clear = !pov && horizontal && players.some(p => p.active && !p.hidden &&
+      Math.abs(p.x / 16 - x) < width / 2 + 0.62 &&
+      Math.abs(p.y / 16 - z) < 1.20 + Math.min(0.65, p.floatOff / 16));
+    const front = !pov && (horizontal ? z > pz || clear : d === crossing);
     const height = front ? 0.148 : pov ? 2.19 : 1.55;
     const lamp = d.locked ? red : cyan;
     k.origin(x, 0, z, horizontal ? 0 : quarter);
@@ -270,7 +276,13 @@ export function buildDeck(
         // Al seccionar la pared cercana, apoyar la placa en el borde del umbral.
         // La del fondo se inclina hacia la cámara para que las letras no se aplasten.
         const y = 0.055;
-        k.origin(x, front ? 0.128 : height - 0.076, z + (front ? -0.56 : 0.49), 0, 1, 0, front ? 0 : 0.72);
+        // En el cruce, trasladar la placa a la pared contigua. El texto y los
+        // pilotos siguen juntos y la placa no atraviesa el traje al cambiar de lado.
+        // Al cruzar, el cartel conserva el mismo montante a ambos lados de la
+        // puerta. La esquina izquierda de la pantalla está reservada a las tareas.
+        const low = !clear && front;
+        k.origin(x + (clear ? width + 0.62 : 0), low ? 0.128 : clear ? 1.61 : 1.474,
+          z + (low ? -0.56 : clear ? 0.67 : 0.49), 0, 1, 0, low ? 0 : 0.72);
         k.part('bevel', 'alloy', dark, 0, 0, 0, width + 0.18, 0.09, 0.60);
         k.part('plane', label, 0xffffff, 0, y, 0, width + 0.08, 0.45, 1, -quarter);
         for (let i = 0; i < 2; i++) {
@@ -335,7 +347,14 @@ function fixture(k: Parts, f: Fixture, x: number, y: number, z: number, t: numbe
     k.motes.add(Mote.Smoke, x, y + 0.45 + 0.05 * Math.sin(t), z + 0.16, 0.42, 0.55, 0x4a5258, 0.35);
   } else {
     spray(k, x, y, z + 0.12, motion ? t : 0, gravity);
-    k.motes.add(Mote.Smoke, x, y - 0.05, z + 0.25, 0.7, 0.55, 0xcfeeff, 0.3, 0.2);
+    // Chorro a presión que se ensancha y asciende. En gravedad cero conserva el impulso.
+    for (let i = 0; i < (motion ? 5 : 1); ++i) {
+      const u = motion ? (t * .83 + f.id * .137 + i * .2) % 1 : .45;
+      const drift = .19 * Math.sin(t * (motion ? 2 : 0) + f.id + u * 4) * u;
+      k.motes.add(Mote.Smoke, x + drift, y - .12 + (gravity ? .79 * u * u : drift),
+        z + .18 + u * (gravity ? .39 : .96), .21 + u * .68, .19 + u * .64,
+        0xd7f0ff, (motion ? .21 : .31) * Math.sin(Math.PI * u), .14, drift * 2);
+    }
   }
 }
 
@@ -352,6 +371,23 @@ const spinning: Partial<Record<Prop['kind'], [number, number, number]>> = {
 
 /** `cut` va de 0, entero, a 1, seccionado. */
 function equipment(k: Parts, p: Prop, ship: ShipStyle, power: boolean, t: number, cut: number, gravity: boolean, motion: boolean) {
+  if (p.state.burnt) {
+    const h = 1 - cut * .86;
+    k.model(p.kind, 0x453e39, red, 0, 0, 0, 0, 1, h * .65, 1);
+    // Soporte vencido, chapa arrancada y baliza de reparación en la huella del mueble.
+    for (const sign of [-1,1]) {
+      k.part('box','alloy',0x342c28, sign * p.w*.23, .28*h, .06, .105, .52*h, .125, 0,0,sign*.55);
+      k.part('box','stripe',0xefa951,sign*p.w*.18,.13*h,p.h*.44,.30,.075*h,.065,0,0,sign*.24);
+    }
+    k.part('box','light',amber,0,.81*h,0,.16,.07,.17);
+    if (motion && cut < .5) {
+      for (let i=0;i<3;i++) {
+        const u=(t*.42+i/3+p.id*.27)%1;
+        k.motes.add(Mote.Smoke,p.tx+p.w/2+.11*Math.sin(5*u+i),.63+u*.88,p.ty+p.h/2,.12+.26*u,.17+.28*u,0x897d73,.37*(1-u),.02);
+      }
+    }
+    return;
+  }
   const on = power && !p.state.broken;
   const own: Partial<Record<Prop['kind'], number>> = {
     reactor: 0xff8a34,

@@ -31,7 +31,7 @@ export class ShipSystems {
     const w = this.w;
     let broken = 0;
     for (const f of w.map.fixtures) if (f.kind === 'panel' && f.broken) broken++;
-    const target = clamp(100 - broken * 13 - (w.emerg.blackoutT > 0 ? 70 : 0), 5, 100);
+    const target = clamp(100 - (w.logbook?.drain ?? 0) - broken * 13 - (w.emerg.blackoutT > 0 ? 70 : 0), 5, 100);
     this.power += (target - this.power) * Math.min(1, dt * 1.5);
     const openBreaches = w.emerg.breaches.some((b) => !b.sealed);
     if (!openBreaches) this.oxygen = Math.min(100, this.oxygen + 0.55 * (this.power / 100) * dt);

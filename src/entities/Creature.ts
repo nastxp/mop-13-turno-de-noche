@@ -1,3 +1,4 @@
+import { visible } from '../systems/watchActions';
 import { setLift } from '../core/gravity';
 import Phaser from 'phaser';
 import { sortDepth, TILE } from '../config';
@@ -121,8 +122,70 @@ export class Creature extends Actor {
     return HD * Math.max(0.75, Math.min(1.6, this.size));
   }
 
+  private listeningUntil = 0;
+  private waryUntil = 0;
+  private home?: { x: number; y: number; until: number };
+  private fed = 0;
+  private broodAfter = 0;
+
+  // Un foco de comida se convierte en territorio. Cortar el suministro evita la siguiente camada.
+  private feed(nutrients: number) {
+    const w = this.w;
+    if (this === w.bosses.glorp || w.rules.has('zen') || w.netRole === 'client') return;
+    if (!this.home || w.t > this.home.until || Math.hypot(this.x-this.home.x,this.y-this.home.y) > 85)
+      this.fed = 0;
+    this.home = { x:this.x, y:this.y, until: w.t + 55 };
+    this.fed += Math.max(.65,nutrients);
+    if (this.fed < 1.8 || this.broodAfter > w.t || w.ship.zeroG || w.ship.oxygen < 32 ||
+        w.stats.births >= 5 || !w.director.canSpawnCreature()) return;
+    const room = w.map.roomAtPx(this.x,this.y);
+    if (!room || w.creatures.filter(c=>c.alive && c.species===this.species && w.map.roomAtPx(c.x,c.y)===room).length >= 3) return;
+    const safe = w.map.room(room).floorTiles.map(t=>w.map.tileCenter(t.tx,t.ty)).filter(p=>{
+      const d=Math.hypot(p.x-this.x,p.y-this.y);
+      return d>=12 && d<40 && !w.emerg.fireAtPx(p.x,p.y) && !w.map.isSolidPx(p.x,p.y) && visible(w,this,p) &&
+        w.players.every(q=>Math.hypot(q.x-p.x,q.y-p.y)>32);
+    });
+    if (!safe.length) return;
+    const spot=w.rng.pick(safe);
+    const child=w.spawnCreature(this.species,spot.x,spot.y,.68,'un nido',true);
+    this.fed=0;
+    child.broodAfter=this.broodAfter=w.t+55;
+    child.home={...this.home};
+    w.stats.births++;
+    w.stats.story.push('Una cría de ' + this.sp.name + ' encontró alimento en ' + w.map.room(room).name);
+    w.soundAt(this.species==='rata'?'skitter':'alien',spot.x,spot.y,.7,.25);
+    w.ui.message('Nido en ' + w.map.room(room).name + ' · Retira los restos para frenar la cría.',1);
+  }
+  get listening() { return this.listeningUntil > this.w.t && this.state === 'wander' && !this.stunned; }
+
+  /** Guarda el eco, no la posición del jugador. La rata va directa y el Rasgador rodea el origen. */
+  investigate(p: Player) {
+    const w = this.w, rat = this.species === 'rata';
+    if ((!rat && this.species !== 'invasor') || !this.alive || this.hidden || this.stunned || this.waryUntil > w.t ||
+      this.windupT > 0 || this.lungeT > 0 || this.rageT > 0 || w.ship.zeroG || w.rules.has('zen') ||
+      !['wander', 'seek', 'eat', 'chew'].includes(this.state)) return false;
+    const dx = p.x - this.x, dy = p.y - this.y, d = Math.hypot(dx, dy);
+    const room = w.map.roomAtPx(p.x, p.y);
+    if (d < 26 || d > 118 || w.map.roomAtPx(this.x, this.y) !== room || !visible(w,this,p)) return false;
+    const tx = Math.floor(p.x / TILE), ty = Math.floor(p.y / TILE);
+    const side = Math.sin(this.rhythm) < 0 ? 1 : -1;
+    const fx = tx - Math.round(side * 2 * dy / d), fy = ty + Math.round(side * 2 * dx / d);
+    const flank = !rat && w.map.roomAtPx(fx * TILE + 8, fy * TILE + 8) === room &&
+      w.map.isWalkable(fx, fy) && this.goTo(fx, fy);
+    if (!flank && !this.goTo(tx, ty)) return false;
+    this.eatTarget = null;
+    this.chewTarget = null;
+    this.state = 'wander';
+    this.thinkT = Math.min(3.8, .85 + d / (rat ? 45 : 35));
+    this.listeningUntil = w.t + this.thinkT;
+    this.waryUntil = w.t + 15;
+    this.setEmote('alert', .48);
+    w.soundAt(rat ? 'skitter' : 'stalk', this.x, this.y, .9, rat ? .23 : .87);
+    return true;
+  }
+
   sidestepping(tx:number,ty:number) {
-    if (this.stunned || this.windupT>0 || this.lungeT>0 || this.w.ship.zeroG || !this.goTo(tx,ty)) return false;
+    if (this.stunned || this.windupT>0 || this.lungeT>0 || this.w.ship.zeroG || this.listening || !this.goTo(tx,ty)) return false;
     this.eatTarget = null;
     this.hideProp = null;
     this.state = 'wander';
@@ -176,7 +239,7 @@ export class Creature extends Actor {
     const flags = !this.alive ? Hunt.Dead : this.freezeT > 0 ? Hunt.Frozen :
       this.stunned ? Hunt.Stunned | (this.skidT > 0 ? Hunt.Skidding : 0) :
       (target ? Hunt.Threat : 0) | (this.windupT > 0 ? Hunt.Windup : 0) | (this.lungeT > 0 ? Hunt.Pounce : 0)
-      | (bite ? Hunt.Bite : 0) | (this.state === 'eat' || this.state === 'chew' ? Hunt.Eating : 0);
+      | (this.listening ? Hunt.Listening : 0) | (bite ? Hunt.Bite : 0) | (this.state === 'eat' || this.state === 'chew' ? Hunt.Eating : 0);
     cues.set(this.sprite, ['hunt', Math.round(this.heading*1000), flags]);
   }
 
@@ -268,6 +331,7 @@ export class Creature extends Actor {
     const atk = ATTACK[this.species];
     this.rageT = Math.max(this.rageT, atk.rage + Math.max(this.freezeT, this.foamT));
     this.rageTarget = t;
+    this.listeningUntil = 0;
     this.chaseTarget = t;
     this.noticed = true;
     this.thinkT = Math.min(this.thinkT, 0.05);
@@ -361,14 +425,14 @@ export class Creature extends Actor {
       for (const p of w.players) {
         if (!p.active || p.dead) continue;
         const d = Math.hypot(p.x - this.x, p.y - this.y);
-        if (d < (this.species === 'invasor' ? Math.min(60, bd) : bd)) { bd = d; best = p; }
+        if (d < (this.species === 'invasor' ? Math.min(60, bd) : bd) && visible(w,this,p)) { bd = d; best = p; }
       }
     }
     for (const c of w.crew) {
       if (!c.available || c.hidden || c.prof === 'robot') continue;
       let d = Math.hypot(c.x - this.x, c.y - this.y);
       if (this.species === 'invasor' && c.arch.role === 'combate') d *= 0.6;
-      if (d < bd) { bd = d; best = c; }
+      if (d < bd && visible(w,this,c)) { bd = d; best = c; }
     }
     return best;
   }
@@ -383,6 +447,10 @@ export class Creature extends Actor {
     this.thinkT -= dt;
     this.lungeCd -= dt;
     this.spitCd -= dt;
+    if (this.listeningUntil > w.t && (this.stunned || w.ship.zeroG)) {
+      this.listeningUntil = this.thinkT = 0;
+      this.path = []; this.pathI = 0;
+    }
     if (this.stunned) this.windupT = this.lungeT = 0;
     if (this.freezeT > 0 || this.foamT > 0) this.skidT = 0;
     if (this.rageT > 0) {
@@ -506,6 +574,7 @@ export class Creature extends Actor {
         if (t.amount <= 0.03) {
           const food = Math.max(0.3, RESIDUES[t.type].food);
           w.dirt.remove(t, 'creature');
+          this.feed(food);
           if (this.species === 'glorp') this.size = Math.min(2, this.size + 0.09 * food);
           this.eatTarget = null;
           this.state = 'wander';
@@ -549,6 +618,24 @@ export class Creature extends Actor {
         const dx = tgt.x - this.x, dy = tgt.y - this.y, dist = Math.hypot(dx, dy);
         const n = norm(dx, dy);
         const sp = speed * (enraged ? (this.species === 'babosa' ? 2.4 : 1.35) : 1.1);
+        // Una compuerta recién cerrada interrumpe también un salto ya preparado.
+        if (dist < 96 && !visible(w, this, tgt)) {
+          this.windupT = this.lungeT = 0;
+          this.follow(dt, sp);
+          break;
+        }
+        // Un segundo Rasgador rodea por el flanco durante la preparación del salto del primero.
+        const partner = this.species === 'invasor' && !w.ship.zeroG && dist > 17 && dist < 54 &&
+          this.windupT<=0 && this.lungeT<=0 && w.creatures.find(c=>c!==this && c.alive && !c.stunned &&
+            c.species==='invasor' && c.chaseTarget===tgt && (c.lungeT>0 || c.windupT>0) && visible(w,c,tgt));
+        if (partner) {
+          const side = (partner.x - tgt.x)*n.y - (partner.y-tgt.y)*n.x > 0 ? 1 : -1;
+          this.steer(.26*n.x - side*.92*n.y, .26*n.y + side*.92*n.x, sp, dt);
+          this.move(this.vx*dt,this.vy*dt);
+          this.lungeCd=Math.max(.22,this.lungeCd);
+          this.moving=true;
+          break;
+        }
         if (this.lungeT > 0) {
           // embestida: carrera recta hacia la presa
           const step = Math.min(dt,this.lungeT);
@@ -600,14 +687,14 @@ export class Creature extends Actor {
         if (this.species === 'babosa' && enraged && this.spitCd <= 0 && dist > 24 && dist < 95) {
           this.spitCd = 2.4 + Math.random();
           this.acting = true;
-          const tx = tgt.x, ty = tgt.y;
+          const tx = tgt.x, ty = tgt.y, from = { x: this.x, y: this.y };
           w.fx.splash(this.x + n.x * 8, this.y - 4 + n.y * 8, 0xc8d84a);
           audio.sfx('squish');
           w.time.delayedCall(280, () => {
-            if (!this.alive) return;
+            if (!this.alive || !visible(w, from, {x: tx, y: ty})) return;
             w.dirt.add('baba', tx, ty + 2, 0.45);
             w.fx.splash(tx, ty - 4, 0xc8d84a);
-            if (this.validTarget(tgt) && Math.hypot(tgt.x - tx, tgt.y - ty) < 14) {
+            if (this.validTarget(tgt) && Math.hypot(tgt.x - tx, tgt.y - ty) < 14 && visible(w, from, tgt)) {
               if (w.players.includes(tgt as Player)) (tgt as Player).hurt(4, 'escupitajo de babosa');
               else (tgt as Crew).damage(6, 'mordisco');
             }
@@ -670,6 +757,12 @@ export class Creature extends Actor {
   private think(dp: number) {
     const w = this.w;
     const p = w.nearestPlayer(this.x, this.y).p ?? w.player;
+    if (this.home && this.home.until > w.t && this.species === 'glorp' && this.size >= .9 && !this.aggressive &&
+        Math.hypot(p.x-this.home.x,p.y-this.home.y)<33 && !p.dead && visible(w,this,p)) {
+      this.rageT=3.2;
+      this.rageTarget=p;
+      this.setEmote('anger',.75);
+    }
     // hostiles: cazan a la tripulación (y al conserje si se acerca)
     if (this.aggressive) {
       const tgt = this.pickTarget(this.species === 'invasor' ? 170 : 110) ?? (this.species === 'invasor' ? this.pickTarget(520) : null);
@@ -744,6 +837,11 @@ export class Creature extends Actor {
       }
       if (this.pathI >= this.path.length) {
         const room = w.map.roomAtPx(this.x, this.y) ?? 'pasillo';
+        if (this.home && this.home.until > w.t && w.rng.chance(.72) &&
+            this.goTo(Math.floor(this.home.x/TILE),Math.floor(this.home.y/TILE))) {
+          this.state='wander';
+          return;
+        }
         const rr = w.rng.chance(this.species === 'rogue' || this.species === 'rata' ? 0.4 : 0.15) ? w.rng.pick(w.map.rooms).id : room;
         const t = w.rng.pick(w.map.room(rr).floorTiles);
         this.goTo(t.tx, t.ty);

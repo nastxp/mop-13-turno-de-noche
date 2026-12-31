@@ -162,9 +162,14 @@ export const EVENTS: EventDef[] = [
   },
   // ───────── B. Emergencias técnicas ─────────
   {
+    id: 'fatiga', name: 'Fisura del casco', cat: 'tecnico', sev: 2, weight: 4, cooldown: 170, minTime: 85,
+    cond: w => w.emerg.hull.eligible(),
+    run: w => w.emerg.hull.start(),
+  },
+  {
     id: 'sobrepresion', name: 'Golpe de ariete', cat: 'tecnico', sev: 2, weight: 4, cooldown: 165, minTime: 95,
     incompatible: ['tuberia', 'apagon', 'gravedad'],
-    cond: w => w.ship.gravity && w.ship.integrity > 35 && !w.emerg.pressure && w.emerg.blackoutT <= 0 &&
+    cond: w => w.ship.gravity && w.ship.integrity > 35 && !w.emerg.hull.current && !w.emerg.pressure && w.emerg.blackoutT <= 0 &&
       w.map.rooms.some(r => r.pipe && !r.pipe.leaking && r.panel && !r.panel.broken && !r.panel.isGravity),
     run: w => w.emerg.surge(),
   },
@@ -196,7 +201,7 @@ export const EVENTS: EventDef[] = [
   },
   {
     id: 'fuga_oxigeno', name: 'Fuga de oxígeno', cat: 'tecnico', sev: 3, weight: 4, cooldown: 110, minTime: 120,
-    cond: (w) => w.ship.integrity > 30 && !w.emerg.breaches.some((b) => !b.sealed),
+    cond: (w) => w.ship.integrity > 30 && !w.emerg.hull.current && !w.rules.has('fatiga') && !w.emerg.breaches.some((b) => !b.sealed),
     run: (w) => {
       const rooms = w.map.rooms.filter((r) => r.id !== 'pasillo').map((r) => r.id);
       return !!w.emerg.startBreach(w.rng.pick(rooms));

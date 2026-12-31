@@ -8,6 +8,7 @@ import { heroLook, janitor } from './people';
 import { drawCreature } from './fauna';
 import { bulkhead, Face } from './ship';
 import { library, Paint } from './models';
+import { saves } from '../../systems/SaveManager';
 import { Hunt } from '../../core/posture';
 
 export interface Exhibit {
@@ -19,14 +20,15 @@ export interface Exhibit {
 
 /** El vestuario y el catálogo usan la misma malla, los mismos materiales y el mismo equipo que la partida. */
 export function showroom(canvas: HTMLCanvasElement, model: Exhibit, reduced: boolean) {
-  const context = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
+  const lite = saves.data.settings.lightMode;
+  const context = canvas.getContext('webgl2', { antialias: !lite, alpha: false, powerPreference: 'high-performance' });
   if (!context) {
     canvas.replaceWith(
       Object.assign(document.createElement('p'), { textContent: 'Activa WebGL 2 para ver el modelo 3D.' }),
     );
     return () => {};
   }
-  const renderer = new T.WebGLRenderer({ canvas, context, antialias: true });
+  const renderer = new T.WebGLRenderer({ canvas, context, antialias: !lite });
   const scene = new T.Scene();
   const camera = new T.PerspectiveCamera(32, 1, 0.06, 16);
   const kit = new Parts(scene);
@@ -44,13 +46,14 @@ export function showroom(canvas: HTMLCanvasElement, model: Exhibit, reduced: boo
   scene.fog = new T.Fog(0x07121b, 3.8, 7.3);
   renderer.toneMapping = T.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
-  renderer.setPixelRatio(Math.min(3, window.devicePixelRatio || 1));
+  renderer.setPixelRatio(Math.min(lite ? 1 : 3, window.devicePixelRatio || 1));
   const key = new T.DirectionalLight(0xfff1de, 2.1);
   key.position.set(-3, 4, 4);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
   key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048);
+  const shadowSize = lite ? 768 : 2048;
+  key.shadow.mapSize.set(shadowSize, shadowSize);
   Object.assign(key.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: .1, far: 14 });
   key.shadow.camera.updateProjectionMatrix();
   key.shadow.normalBias = .008;

@@ -71,6 +71,18 @@ export function looseStep(
   carry?: Velocity,
 ) {
   if (!w.ship.zeroG) {
+    // Incluso con gravedad, los residuos voluminosos y las bolsas libres resbalan hacia el escape.
+    if (!steering && w.emerg?.breaches?.length) {
+      const pull = w.emerg.pullAt(body.x,body.y);
+      if (Math.hypot(pull.x,pull.y)>2) {
+        const x = body.x + pull.x*dt*.61, y = body.y + pull.y*dt*.61;
+        if (!w.map.isSolidPx(x,body.y)) body.x=x;
+        if (!w.map.isSolidPx(body.x,y)) body.y=y;
+        liftStep(sprite,false,w.t,0,dt);
+        drifting.delete(sprite);
+        return true;
+      }
+    }
     if (liftOf(sprite)) {
       liftStep(sprite, false, w.t, 0, dt);
       drifting.delete(sprite);
