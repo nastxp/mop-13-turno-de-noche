@@ -2431,3 +2431,147 @@ test('Punto de fusión · tres equipos accesibles, dos rescates con el chorro y 
   assert.ok(a.missed.burnt && !a.missed.goal && !a.missed.open,JSON.stringify(a));
   assert.ok(a.used>0 && a.last.goal && a.last.count===2 && !a.last.burnt && !a.extra && a.drain===3,JSON.stringify(a));
 });
+
+test('Beta 7.3 · cerco en móvil, radar con alcance real, fallo y espuma', {timeout: 200000}, async t => {
+  const p = await page(t, {touch:true, save:{settings:{view:'deck',viewSet:true,ship:'aurora',master:0,lightMode:true}}});
+  p.setDefaultTimeout(105000);
+  await p.setViewportSize({width:390,height:644});
+  await p.fill('[data-k=seed]','SALA');
+  await click(p,'modes');
+  await click(p,'challenges');
+  await p.tap('[data-ch=m_cerco]');
+  assert.match(await p.innerText('.brief'), /Romper 2 de los 3 cercos/);
+  await click(p,'go');
+  await p.waitForFunction(()=>__mop.scene().started);
+  const a=await p.evaluate(()=>{
+    const w=__mop.scene(), h=w.player, hunt=w.pack;
+    w.game.loop.sleep();
+    w.t=6.1;
+    hunt.update();
+    const {lead,wing}=hunt.active;
+    const alert=w.emerg.alerts().find(a=>a.id==='cerco');
+    const remote=hunt.packet();
+    const tooFar=hunt.scan(h);
+    const start=h.hp, initial=lead.x;
+    const steps=lead.path.length+wing.path.length;
+    for (let i=0;i<600 && !hunt.inRange(h);i++) {
+      w.t+=1/60;
+      hunt.update();
+      lead.update(1/60);
+      wing.update(1/60);
+    }
+    w.ui.updateHud(w.hudState());
+    w.deck.render();
+    return {duration:w.cfg.duration, roles:[lead.packRole,wing.packRole],timer:alert.timer,
+      packet:remote.until===hunt.active.until,steps,tooFar,safe:h.hp===start,
+      moved:lead.x!==initial || lead.y!==remote.a.y,near:hunt.inRange(h)};
+  });
+  assert.ok(a.steps>0 && a.moved && a.safe && a.near && !a.tooFar && a.packet,JSON.stringify(a));
+  assert.deepEqual(a.roles,[1,2]);
+  assert.equal(a.duration,150);
+  assert.ok(Math.abs(a.timer-12)<.001);
+  assert.match(await p.innerText('[data-k=scanHint]'),/PULSO/);
+  await p.tap('[data-k=scan]');
+  const b=await p.evaluate(()=>{
+    const w=__mop.scene(), h=w.player, hunt=w.pack;
+    w.missions.update(1);
+    const first={score:w.stats.packsBroken,retreat:w.creatures.filter(c=>c.state==='escape').length,
+      goal:w.missions.challengeGoal().done,closed:!hunt.active && !hunt.packet()};
+    w.scan();
+    w.t=55;
+    hunt.update();
+    const missed=hunt.active;
+    w.t=missed.until+.01;
+    hunt.update();
+    const late=hunt.scan(h);
+    const fail={rage:missed.lead.rageTarget===h && missed.wing.rageTarget===h,late,score:w.stats.packsBroken};
+    w.t=105;
+    hunt.update();
+    const last=hunt.active;
+    h.setTool('espuma',true);
+    h.x=12*16+8;
+    h.y=13*16+10;
+    h.facing='right';
+    h.aim={x:1,y:0};
+    last.wing.x=h.x+30;
+    last.wing.y=h.y;
+    for (let i=0;i<55 && hunt.active;i++) {
+      w.cleaning.use(h,1/60);
+      w.cleaning.update(1/60);
+    }
+    w.cleaning.stopLoops();
+    w.missions.update(1);
+    w.t=149;
+    hunt.update();
+    return {first,fail,score:w.stats.packsBroken,foam:last.wing.foamT,won:w.missions.challengeGoal().done,
+      closed:!hunt.active,story:w.stats.story.filter(s=>s.startsWith('Cerco roto'))};
+  });
+  assert.deepEqual(b.first,{score:1,retreat:2,goal:false,closed:true});
+  assert.deepEqual(b.fail,{rage:true,late:false,score:1});
+  assert.ok(b.score===2 && b.foam>0 && b.won && b.closed,JSON.stringify(b));
+  assert.match(b.story.join(' '),/radar.*espuma/);
+});
+
+test('Beta 7.3 · rescate de un compañero, sobrecarga en cadena y misión de Historia pendiente', {timeout: 200000}, async t => {
+  const p=await page(t,{save:{night:4,settings:{view:'pov',viewSet:true,ship:'aurora',master:0,lightMode:true}}});
+  p.setDefaultTimeout(105000);
+  await p.fill('[data-k=seed]','PANEL');
+  await click(p,'story');
+  assert.match(await p.innerText('.brief'),/Capturar al Glorp gigante/);
+  await click(p,'go');
+  await p.waitForFunction(()=>__mop.scene().started);
+  const a=await p.evaluate(()=>{
+    const w=__mop.scene(),h=w.player,l=w.logbook;
+    w.game.loop.sleep();
+    w.t=95;
+    const c=w.crew.find(c=>c.organic && c.available);
+    Object.assign(c,{x:200,y:218,hidden:false,state:'idle',fear:35,relation:50});
+    Object.assign(h,{x:238,y:218});
+    const pair=[256,278].map(x=>{
+      const actor=w.spawnCreature('invasor',x,218,1,'prueba',true);
+      actor.chaseTarget=c;
+      actor.state='chase';
+      return actor;
+    });
+    w.pack.update();
+    const roles=pair.map(c=>c.packRole);
+    const start=w.emerg.musicPressure();
+    w.t+=3;
+    w.pack.update();
+    const end=w.emerg.musicPressure();
+    w.scan();
+    const rescue=[w.stats.packsBroken,c.fear,c.relation,c.memory.some(m=>m.kind==='protected'),
+      pair.every(target=>!w.response.valid({kind:'fight',target}))];
+    const cause=()=>w.director.triggerById('derivacion');
+    const play=(time,method)=>{
+      w.t=time;
+      if(!cause()) return {err:'No comienza la sobrecarga'};
+      const {prop,until}=l.surge, panel=w.map.room(prop.room).panel;
+      const before=panel.broken && until===time+32 && l.packet().surge[2] && !cause();
+      if(method==='panel') w.emerg.repairFixture(panel);
+      if(method==='crew') w.emerg.repairByCrew(panel,c);
+      if(method==='foam') l.cool(prop,6,true);
+      if(method==='late') {
+        w.t=until;
+        l.cool(prop,6,true);
+        l.update();
+      }
+      return {before,open:!!l.surge,burnt:!!prop.state.burnt,panel:panel.broken,cooled:w.stats.equipmentCooled};
+    };
+    const panel=play(120,'panel'),crew=play(165,'crew'),foam=play(210,'foam'),late=play(255,'late');
+    w.bosses.spawn('glorp');
+    w.t=w.cfg.duration;
+    w.endShift('time');
+    const d=__mop.saves.data;
+    return {roles,start,end,rescue,panel,crew,foam,late,night:d.night,recorded:d.missionsDone.includes('plaga_bano')};
+  });
+  assert.deepEqual(a.roles,[1,2]);
+  assert.ok(a.end>a.start,JSON.stringify(a));
+  assert.deepEqual(a.rescue,[1,14,66,true,true]);
+  assert.deepEqual(a.panel,{before:true,open:false,burnt:false,panel:false,cooled:0});
+  assert.deepEqual(a.crew,a.panel);
+  assert.deepEqual(a.foam,{before:true,open:false,burnt:false,panel:true,cooled:1});
+  assert.deepEqual(a.late,{before:true,open:false,burnt:true,panel:true,cooled:1});
+  assert.equal(a.night,5);
+  assert.equal(a.recorded,false);
+});

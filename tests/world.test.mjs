@@ -813,3 +813,100 @@ test('El apoyo tras un salto, la inercia de la cola y la respuesta a los golpes 
   };
   assert.ok(Math.abs(motion(30)-motion(120)) < .00001);
 });
+
+test('Iluminación · evita alternar entre dos fuegos, respeta las salas y se suaviza al cambiar de foco', async () => {
+  const {IncidentLight}=await vite.ssrLoadModule('/src/gfx/deck/incident.ts');
+  const {PointLight}=await import('three');
+  const light=new PointLight(), incident=new IncidentLight();
+  const fires=new Map([[1,{room:'dormitorios',tx:8,ty:8,i:1}],[2,{room:'dormitorios',tx:12,ty:8,i:1}]]);
+  const w={emerg:{fires,breaches:[]},logbook:{},pack:{},t:0};
+  const frame=(x,room='dormitorios',fx=false)=>{
+    w.t+=1/60;
+    incident.update(light,w,room,x,8.5,0xff8844,1,w.t,1/60,fx);
+  };
+  frame(10.47);
+  for(let i=0;i<80;i++) {
+    frame(10.5+(i%2===0?.025:-.025));
+    assert.equal(light.position.x,8.5);
+    assert.equal(light.intensity,6.4);
+  }
+  let dimmed=false;
+  for(let i=0;i<80;i++) {
+    const prev=light.position.x;
+    frame(12);
+    if(light.position.x!==prev) {
+      assert.ok(light.intensity<1.6);
+      dimmed=true;
+    }
+  }
+  assert.ok(dimmed && light.position.x===12.5 && light.intensity>6.39);
+  w.emerg.breaches=[{id:7,room:'pasillo',x:12*16,y:8*16,seal:.2,sealed:false}];
+  for(let i=0;i<90;i++) frame(12,'pasillo');
+  assert.equal(light.color.getHex(),0x52d3ff);
+  w.emerg.breaches[0].sealed=true;
+  w.logbook.surge={prop:{room:'pasillo',id:10,tx:12,ty:8,w:1,h:1}};
+  for(let i=0;i<90;i++) frame(12,'pasillo');
+  assert.equal(light.color.getHex(),0xff912e);
+  w.logbook.surge=undefined;
+  for(let i=0;i<90;i++) frame(12,'pasillo');
+  assert.ok(Math.abs(light.intensity-3.1)<.01);
+});
+
+test('Caza en pareja · rutas transitables en distintas naves, sin sumar por retirada ni atravesar mamparos', async () => {
+  const {PackHunt}=await vite.ssrLoadModule('/src/systems/PackHunt.ts');
+  for(let seed=1;seed<=24;seed++){
+    const rng=new Rng(seed),map=new ShipMap(rng),nav=new Navigation(map);
+    const start=seed%2===0 ? map.spawn : rng.pick(rng.pick(map.rooms).floorTiles);
+    const at=(x,y)=>({x,y,vx:0,vy:0,tile(){return {tx:Math.floor(this.x/16),ty:Math.floor(this.y/16)}}});
+    const {x,y}=map.tileCenter(start.tx,start.ty);
+    const p={...at(x,y),active:true,vx:seed%3===0?36:0};
+    const w={map,nav,rng,started:true,ship:{zeroG:false},t:7,netRole:'host',watch:{enabled:true,data:{}},
+      players:[p],player:p,crew:[],creatures:[],rules:new Set(['cerco']),emerg:{fireAt(){}},
+      logbook:{shot(){}},soundAt(){},stats:{packsBroken:0,story:[]},
+      spawnCreature(species,x,y){
+        const c={...at(x,y),species,alive:true,setEmote(){},retreat(){this.state='escape'}};
+        w.creatures.push(c);
+        return c;
+      }};
+    const hunt=new PackHunt(w);
+    w.netRole='client';
+    hunt.update();
+    assert.equal(w.creatures.length,0);
+    w.netRole='host';
+    hunt.update();
+    const a=hunt.active;
+    assert.ok(a,'Falta ruta en semilla '+seed);
+    assert.equal(hunt.scan(p),false);
+    for(const c of [a.lead,a.wing]){
+      assert.ok(c.path.length>0);
+      assert.ok(c.path.every(s=>map.isWalkable(s.tx,s.ty)));
+    }
+    const before=hunt.packet();
+    w.ship.zeroG=true;
+    hunt.update();
+    assert.ok(!hunt.active && !hunt.packet());
+    assert.equal(w.stats.packsBroken,0);
+    w.t=18;
+    w.ship.zeroG=false;
+    hunt.update();
+    assert.ok(hunt.active);
+    const {lead,wing}=hunt.active;
+    assert.notEqual(lead,a.lead);
+    assert.equal(hunt.round,1);
+    const replica=new PackHunt({...w,t:8,netRole:'client'});
+    replica.remote=before;
+    assert.ok(replica.inRange({...p,x:before.a.x,y:before.a.y}));
+    assert.equal(replica.scan(p),false);
+    const wall=map.rooms.flatMap(r=>r.floorTiles).find(t=>map.isWalkable(t.tx+2,t.ty) && !map.isWalkable(t.tx+1,t.ty));
+    if(wall){
+      Object.assign(p,map.tileCenter(wall.tx,wall.ty));
+      Object.assign(lead,map.tileCenter(wall.tx+2,wall.ty));
+      Object.assign(wing,{x:lead.x,y:lead.y});
+      assert.equal(hunt.scan(p),false);
+    }
+    Object.assign(p,{x:lead.x,y:lead.y});
+    assert.equal(hunt.scan(p),true);
+    assert.equal(hunt.scan(p),false);
+    assert.equal(w.stats.packsBroken,1);
+  }
+});

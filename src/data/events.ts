@@ -167,6 +167,13 @@ export const EVENTS: EventDef[] = [
     run: w => w.emerg.hull.start(),
   },
   {
+    id: 'derivacion', name: 'Sobrecarga en cadena', cat: 'tecnico', sev: 2, weight: 4, cooldown: 160, minTime: 90,
+    incompatible: ['apagon','reactor','cortocircuito','sobrepresion'],
+    cond: w => w.logbook.canChain,
+    mod: w => w.logbook.drain>0 ? 1.6 : 1,
+    run: w => w.logbook.chain(),
+  },
+  {
     id: 'sobrepresion', name: 'Golpe de ariete', cat: 'tecnico', sev: 2, weight: 4, cooldown: 165, minTime: 95,
     incompatible: ['tuberia', 'apagon', 'gravedad'],
     cond: w => w.ship.gravity && w.ship.integrity > 35 && !w.emerg.hull.current && !w.emerg.pressure && w.emerg.blackoutT <= 0 &&

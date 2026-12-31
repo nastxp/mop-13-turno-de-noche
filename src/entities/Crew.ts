@@ -47,6 +47,9 @@ export class Crew extends Actor {
   private comfortAfter = 0;
   private coverAfter = 0;
   private coverUntil = 0;
+  private reaction = 0;
+  private bearing = 0;
+  private lookUntil = 0;
   morale = 70;
   relation = 50;
   sick = 0;
@@ -569,6 +572,17 @@ export class Crew extends Actor {
     if (w.stats.story.length < 80) w.stats.story.push(this.name + ' distrajo a una criatura para proteger a ' + t.name);
   }
 
+  savedFromPack() {
+    this.remember('protected');
+    this.fear *= .4;
+    this.relievedUntil = this.w.t + 8;
+    this.gratefulUntil = this.w.t + 45;
+    this.angerUntil = 0;
+    this.relation = Math.min(100,this.relation + 16);
+    this.setEmote('heart',1.45);
+    this.say(this.bravery>.65 ? 'Me cubriste. A la próxima te cubro yo.' : '¡Gracias! Pensé que no salía de esa.',true);
+  }
+
   private perceive() {
     const w = this.w;
     const room = this.room();
@@ -576,11 +590,32 @@ export class Crew extends Actor {
     let reason: 'fire' | 'creature' | 'breach' = 'fire';
     const fires = w.emerg.firesNear(this.x, this.y, 70);
     const breach = room && w.emerg.breachIn(room);
+    // Las señales visuales emplean el mismo intervalo de percepción que el miedo.
+    // Una pared puede ocultar un incendio aunque se oiga la alarma.
+    let nearest=96;
+    const face = (x:number,y:number,d:number,gesture:number) => {
+      if (d>=nearest || d<2) return;
+      nearest=d;
+      this.bearing=Math.round(1000*Math.atan2(x-this.x,y-this.y));
+      this.lookUntil=w.t+.63;
+      this.reaction=Expression.Focus | gesture;
+    };
+    if (fires) for (const f of w.emerg.fires.values()) {
+      const x=f.tx*TILE+8, y=f.ty*TILE+8, d=Math.hypot(x-this.x,y-this.y);
+      if (d<67 && visible(w,this,{x,y})) face(x,y,d,d<46 && this.organic ? Expression.Shield : 0);
+    }
+    if (breach && !w.ship.zeroG) for (const b of w.emerg.breaches) {
+      if (!b.sealed && b.room===room) {
+        const d=Math.hypot(this.x-b.x,this.y-b.y);
+        if (d<72 && visible(w,this,{x:b.x,y:b.y+4})) face(b.x,b.y,d,Expression.Brace);
+      }
+    }
     if (fires) { threat += 22 * fires; reason = 'fire'; }
     for (const c of w.creatures) {
-      if (!c.alive || c.hidden) continue;
+      if (!c.alive || c.hidden || c.state==='escape') continue;
       const d = Math.hypot(c.x - this.x, c.y - this.y);
       if (d < 100 && visible(w, this, c)) {
+        if (c.aggressive) face(c.x,c.y,d,0);
         threat += (40 * c.size * (100 - d)) / 100 + (c.aggressive ? 30 : 0);
         reason = 'creature';
         if (room && !fires && !breach && d > 18 && d < 80 && c.state === 'chase') this.coverAlly(c, room);
@@ -980,14 +1015,15 @@ export class Crew extends Actor {
     }
     this.updateSprite(dt);
     if (this.available && !this.hidden && this.frozenT <= 0 && this.slugT <= 0 && !cues.has(this.sprite)) {
-      const flags = (this.coverUntil > w.t ? Expression.Cover : 0) |
+      const reaction = w.t < this.lookUntil ? this.reaction : 0;
+      const flags = reaction | (this.coverUntil > w.t ? Expression.Cover : 0) |
         (this.speakingUntil > w.t ? Expression.Speaking : 0) |
         (this.fear > 24 || this.state === 'flee' || this.helping === w.emerg.hull.current?.id ? Expression.Alert : 0) |
         (this.health < this.healthMax * .52 || this.disease ? Expression.Hurt : 0) |
         (this.relievedUntil > w.t ? Expression.Reassured : 0) |
         (this.angerUntil > w.t ? Expression.Angry : 0) |
         (this.gratefulUntil > w.t && this.fear < 20 ? Expression.Grateful : 0);
-      if (flags) cues.set(this.sprite, ['mood', flags]);
+      if (flags) cues.set(this.sprite, reaction ? ['mood', flags, this.bearing] : ['mood', flags]);
     }
     if (this.slugT > 0) this.sprite.setFrame(Math.floor(this.animT * 4) % 4).setAngle(0).setFlipX(this.vx < -3);
     if (this.state === 'act' && this.activity?.pose === 'sleep' && this.spot?.prop && this.slugT <= 0) {

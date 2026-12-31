@@ -62,6 +62,7 @@ export class MissionManager {
     const dur = w.cfg.duration ?? 600;
     const rules = w.rules;
     const mission = w.mission;
+    if (rules.has('cerco')) this.add({ kind: 'stat', title: 'Romper 2 de los 3 cercos', target: 2, reward: 30, stat: 'packsBroken' });
     if (rules.has('fusion')) this.add({ kind: 'stat', title: 'Enfriar 2 equipos con espuma', target: 2, reward: 30, stat: 'equipmentCooled' });
     if (rules.has('fatiga')) this.add({ kind: 'stat', title: 'Reforzar 2 de las 3 fisuras', target: 2, reward: 30, stat: 'cracksRepaired' });
     // las tareas de limpieza nunca deben empezar ya cumplidas
@@ -200,7 +201,7 @@ export class MissionManager {
     }
   }
 
-  /** Solo en Desafíos. La misma condición alimenta el aviso inicial y el expediente. */
+  /** La misma condición alimenta el aviso inicial y el expediente de cada misión. */
   challengeGoal() {
     // Los cuatro desafíos de supervivencia ya restringen los medios o el tiempo.
     if (!this.w.mission) return {
@@ -208,7 +209,7 @@ export class MissionManager {
       done: this.tasks.some(t => t.kind === 'survive' && t.done),
     };
     const required = this.tasks.find(t => t.kind === 'boss' || t.kind === 'banquet' ||
-      t.kind === 'morale' || t.stat === 'floatingCollected' || t.stat === 'cracksRepaired' || t.stat === 'equipmentCooled');
+      t.kind === 'morale' || t.stat === 'floatingCollected' || t.stat === 'cracksRepaired' || t.stat === 'equipmentCooled' || t.stat === 'packsBroken');
     return required ? { title: required.title, done: required.done } : {
       title: 'Completar al menos una tarea con recompensa',
       done: this.tasks.some(t => t.done && t.reward > 0),

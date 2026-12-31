@@ -1,7 +1,7 @@
 /** Misiones especiales, campaña y desafíos (Fase 3 y 4). */
 export type MissionRule =
   | 'plaga' | 'banquete' | 'gravedad_cero' | 'epidemia' | 'inspector' | 'moho' | 'rebelion' | 'inundacion'
-  | 'fiesta_total' | 'diplomaticos' | 'invasion' | 'sin_agua' | 'oscuridad' | 'expres' | 'solo_fregona' | 'zen' | 'caos' | 'fatiga' | 'fusion';
+  | 'fiesta_total' | 'diplomaticos' | 'invasion' | 'sin_agua' | 'oscuridad' | 'expres' | 'solo_fregona' | 'zen' | 'caos' | 'fatiga' | 'fusion' | 'cerco';
 
 export interface MissionDef {
   id: string;
@@ -60,6 +60,11 @@ export const MISSIONS: Record<string, MissionDef> = {
     id: 'fiesta', name: 'Fiesta intergaláctica', rules: ['fiesta_total', 'diplomaticos'], forced: ['fiesta', 'fiesta'],
     desc: 'Una celebración diplomática multiespecie. Lo que pueda salir mal, saldrá mal.',
     memo: 'Hoy se celebra la Fiesta de la Amistad Intergaláctica. Asisten tres especies con costumbres higiénicas incompatibles. Termina con la moral de la tripulación al 60 % o más.',
+  },
+  cerco: {
+    id: 'cerco', name: 'Romper el cerco', rules: ['cerco'], forced: [], duration: 150,
+    desc: 'Tu baliza atrae a tres parejas de Rasgadores. Rompe dos cercos y sobrevive al turno.',
+    memo: 'Una criatura te sigue y la otra se adelanta. Tienes 12 segundos por pareja. Cuando el reloj indique PULSO, tócalo o pulsa G. El radar alcanza cuatro casillas sin obstáculos. También puedes rociar a uno con espuma (2).',
   },
   fusion: {
     id: 'fusion', name: 'Punto de fusión', rules: ['fusion'], forced: [], duration: 150,

@@ -145,7 +145,7 @@ export function opportunities(w: GameScene, vacuum: number, spray: number, waiti
   }
   if (!safe) return out;
   for (const f of fauna) {
-    if (f.rageT > 0 || (f.state === 'eat' && f.species !== 'rata')) continue;
+    if (f.packRole || f.rageT > 0 || (f.state === 'eat' && f.species !== 'rata')) continue;
     const room = w.map.roomAtPx(f.x, f.y);
     if (!room) continue;
     for (const p of players) {

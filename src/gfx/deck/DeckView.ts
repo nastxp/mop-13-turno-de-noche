@@ -9,6 +9,7 @@ import { Parts, quarter } from './parts';
 import { buildDeck } from './ship';
 import { buildCast } from './crew';
 import { Atmosphere } from './atmosphere';
+import { IncidentLight } from './incident';
 import { DeckReflection } from './reflection';
 import { MobileBudget } from './mobile';
 import { library, Paint } from './models';
@@ -48,6 +49,9 @@ export class DeckView {
   private follow = new T.Vector2();
   private turnH = 0;
   private turnV = 0;
+  private incident = new IncidentLight();
+  private alarmTint = new T.Color(0xff2e1d);
+  private shotTint = new T.Color(0xff673a);
   private bounce = new T.PointLight(0xff7a34, 3.8, 6);
   private ceiling = new T.PointLight(0xbcdeff, 5, 6.6);
   private lightLevel = 1;
@@ -514,24 +518,13 @@ export class DeckView {
     this.lightLevel += (target - this.lightLevel) * (dt ? blend(7, dt) : 1);
     const level = this.lightLevel;
     const power = level > 0.35;
+    const supply = T.MathUtils.smoothstep(level,.18,.52);
     const pulse = fx ? 0.83 + 0.17 * Math.sin(t * 5) : 1;
     this.scene.environmentIntensity = 0.04 + 0.32 * level;
     this.parts.finishes.rim.setHex(this.hull.rim).multiplyScalar(0.13 * level);
     this.ceiling.position.set(x + Math.sin(this.yaw) * 4, 2.25, z + Math.cos(this.yaw) * 4);
     this.ceiling.intensity = this.pov ? 5.2 * level : 0;
-    this.bounce.position.set(x - 1.54, 1.67, z + 2);
-    this.bounce.color.setHex(room === 'ingenieria' ? 0xff5516 : room === 'hidroponico' ? 0x74ffb2 : this.hull.spill);
-    this.bounce.intensity = 3.1 * level;
-    let closest = 25;
-    for (const f of w.emerg.fires.values()) {
-      const dist = (x - f.tx - 0.5) ** 2 + (z - f.ty - 0.5) ** 2;
-      if (dist >= closest) continue;
-      closest = dist;
-      this.bounce.position.set(f.tx + 0.5, 0.8, f.ty + 0.5);
-      this.bounce.color.setHex(0xff6420);
-      const flicker = fx ? .41 * Math.sin(t*7.7) + .29 * Math.sin(t*13.4) : 0;
-      this.bounce.intensity = (6.4 + flicker) * Math.min(1.15, .16 + .84*f.i);
-    }
+    this.incident.update(this.bounce,w,room,x,z,this.hull.spill,level,t,dt,fx);
     // Centrar en texeles completos en el espacio del sol. La misma esquina
     // de la nave conserva su muestra de sombra cuando la cámara avanza.
     const shadow = this.sun.shadow;
@@ -542,11 +535,11 @@ export class DeckView {
     this.sun.intensity = 1.48 * level * this.hull.brightness;
     this.fill.intensity = 0.085 + level * 0.29;
     this.rim.position.set(x + 1.24, 2.1, z - 1.42);
-    this.rim.intensity = power ? 8.8 * level : 2 * pulse;
-    this.rim.color.setHex(power ? this.hull.rim : 0xff2e1d);
-    if (shot) { this.rim.color.lerp(new T.Color(0xff673a),shot); this.rim.intensity += 7*shot; }
+    this.rim.intensity = T.MathUtils.lerp(2*pulse,8.8*level,supply);
+    this.rim.color.setHex(this.hull.rim).lerp(this.alarmTint,1-supply);
+    if (shot) { this.rim.color.lerp(this.shotTint,shot); this.rim.intensity += 7*shot; }
     this.spill.position.set(x - 2.66, 1.6, z + 0.7);
-    this.spill.intensity = power ? 6.4 : 1.6 * pulse;
+    this.spill.intensity = T.MathUtils.lerp(1.6*pulse,6.4,supply);
     const lampY = this.pov ? cam.position.y : 1.34 + h;
     this.lamp.position.set(x, lampY, z);
     this.lamp.target.position.set(
@@ -554,7 +547,7 @@ export class DeckView {
       this.pov ? lampY + 2.3 * Math.tan(this.pitch) : 0,
       z + p.aim.y * 2.3,
     );
-    this.lamp.intensity = power ? (this.pov ? 4.7 : 3.7) : 15;
+    this.lamp.intensity = T.MathUtils.lerp(15,this.pov ? 4.7 : 3.7,supply);
     const span = this.pov ? 17 : Math.min(24, Math.ceil(this.distance * cam.aspect * 0.58) + 3);
     const k = this.parts;
     k.begin(cam, this.visibleRooms(room), x, z);

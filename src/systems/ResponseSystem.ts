@@ -53,7 +53,7 @@ export class ResponseSystem {
   valid(tk: RespTask): boolean {
     const w = this.w;
     switch (tk.kind) {
-      case 'fight': return tk.target.alive && !tk.target.hidden;
+      case 'fight': return tk.target.alive && !tk.target.hidden && tk.target.state !== 'escape';
       case 'fire': return w.emerg.roomFireCount(tk.room) > 0;
       case 'breach': return !tk.target.sealed;
       case 'fixture': return tk.target.broken || tk.target.leaking;
@@ -91,7 +91,7 @@ export class ResponseSystem {
     this.t = 0.8;
     // combate
     for (const c of w.creatures) {
-      if (!c.alive || c.hidden || this.assignee(c)) continue;
+      if (!c.alive || c.hidden || c.state === 'escape' || this.assignee(c)) continue;
       const room = w.map.roomAtPx(c.x, c.y) ?? 'pasillo';
       this.give(['combate'], 'fight', room, c, c.x, c.y);
     }

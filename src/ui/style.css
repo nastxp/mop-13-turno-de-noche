@@ -716,9 +716,16 @@ button { font-weight: 700; font-size: 13px; letter-spacing: .06em; border-width:
 .clock .scan:hover small { color:#ffd587; }
 .clock button.scan.has-echo { background:#13463e; color:#baffec; box-shadow:0 0 0 1px #78f7c7; }
 .clock .scan.has-echo small { display:inline; color:#95ffcf; }
+.clock button.scan.hunting:not(.pack-pulse) { background:#471b24; color:#ffdfca; box-shadow:0 0 0 1px #ff8667; }
+.clock .scan.hunting:not(.pack-pulse) small { color:#ffcab2; }
+.clock button.scan.pack-pulse { background:#ffc34f; color:#171923; box-shadow:0 0 0 2px #ffe4a8; }
+.clock .scan.pack-pulse small { color:#171923; font-weight:800; }
 @media (max-width:820px), (max-height:560px) {
   .clock button.scan.has-echo { gap:3px; font-size:13px; min-height:22px; }
   .clock .scan.has-echo small {font-size:9px; letter-spacing:0;}
+  #hud .clock button.scan.hunting { min-height:32px; flex-direction:column; gap:2px; margin:0 0 3px; font-size:12px; }
+  #hud .clock .scan.hunting small {font-size:10px; font-weight:700; line-height:1;}
+  #hud .clock:has(.hunting) .sub { font-size:12px; white-space:nowrap; }
 }
 @media (max-width:820px), (max-height:560px) {
   .clock .scan small { display:none; }

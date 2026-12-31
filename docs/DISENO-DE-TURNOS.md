@@ -56,7 +56,7 @@ Salir sin actividad no genera nóminas ni turnos en el historial. En Infinito, s
 
 ### Desafíos de la cuadrilla
 
-El anfitrión puede elegir los 14 desafíos desde la sala. Termina a las 06:00 y cumple el objetivo del parte para registrar la victoria en cada perfil. Los desafíos con jefe exigen vencerlo. El banquete pide un 70 % de limpieza en dos de las tres inspecciones. En Gravedad cero recoge 15 residuos flotantes y en Fiesta termina con un 60 % de moral. En [Fatiga del casco](FATIGA-DEL-CASCO.md) hace falta reforzar dos fisuras antes de su rotura. Las otras misiones piden una tarea con recompensa. En Sin agua, A oscuras, Turno exprés y Solo fregona basta sobrevivir con sus reglas especiales. Las victorias antiguas se mantienen. El avance de Historia sigue dependiendo de sobrevivir hasta las 06:00.
+El anfitrión puede elegir los desafíos desde la sala. Termina a las 06:00 y cumple el objetivo del parte para registrar la victoria en cada perfil. Los desafíos con jefe exigen vencerlo. El banquete pide un 70 % de limpieza en dos de las tres inspecciones. En Gravedad cero recoge 15 residuos flotantes y en Fiesta termina con un 60 % de moral. En Fatiga del casco hace falta reforzar dos fisuras antes de su rotura. En [Punto de fusión y Romper el cerco](BETA-7.md) hay que enfriar dos equipos o interrumpir dos emboscadas, respectivamente. Las otras misiones piden una tarea con recompensa. En Sin agua, A oscuras, Turno exprés y Solo fregona basta sobrevivir con sus reglas especiales. Las victorias antiguas se mantienen. El avance de Historia sigue dependiendo de sobrevivir hasta las 06:00.
 
 ### Comprobación antes de publicar
 

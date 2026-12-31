@@ -346,13 +346,20 @@ export class UI {
       audio.sfx('echoBeacon');
     }
     const radar = this.$.scan;
-    radar.classList.toggle('has-echo',target);
-    radar.setAttribute('aria-label', target ? 'Rastrear eco de la caja negra' : 'Escanear residuos');
-    this.$.scanHint.textContent = target
+    const hunt = scene?.pack?.echo;
+    const countdown = hunt && scene ? Math.max(0, Math.ceil(hunt.until-scene.t)) : 0;
+    const pulse = !!(countdown && scene?.pack.inRange(scene.player) && remaining <= 0);
+    radar.classList.toggle('has-echo',target || !!countdown);
+    radar.classList.toggle('hunting',!!countdown);
+    radar.title=pulse ? 'Romper el cerco · G' : 'Escanear residuos · G';
+    radar.classList.toggle('pack-pulse',pulse);
+    radar.setAttribute('aria-label', pulse ? 'Romper el cerco con el radar' : target ? 'Rastrear eco de la caja negra' : 'Escanear residuos');
+    this.$.scanHint.textContent = pulse ? (this.touch.enabled ? 'PULSO' : 'G · PULSO')
+      : countdown ? (remaining>0 ? 'ESPUMA' : 'ACÉRCATE') : target
       ? remaining > 0 ? `${Math.ceil(remaining)}s` : this.touch.enabled ? 'ECO' : 'G · ECO'
       : remaining > 0 ? (remaining > 5.5 ? 'RASTREO' : `${Math.ceil(remaining)} s`)
       : this.touch.enabled ? 'RADAR' : 'G · RADAR';
-    this.$.sub.textContent = s.subStr;
+    this.$.sub.textContent = countdown ? 'Cerco · ' + countdown + ' s' : s.subStr;
     (this.$.prog as HTMLElement).style.width = `${Math.round(s.progress * 100)}%`;
     this.$.zerog.classList.toggle('hidden', !s.zeroG);
     const col = (v: number) => (v >= 70 ? '#5dff9b' : v >= 40 ? '#ffd23f' : '#ff4d5a');
@@ -489,8 +496,11 @@ export class UI {
       if (sx > 40 && sy > 40 && sx < W - 40 && sy < H - 40) continue;
       const cx = W / 2, cy = H / 2;
       const ang = Math.atan2(sy - cy, sx - cx);
-      const m = 60;
-      const t = Math.min(Math.abs((W / 2 - m) / Math.cos(ang)), Math.abs((H / 2 - m) / Math.sin(ang)));
+      // Mantener la flecha y su distancia fuera de los joysticks y los botones laterales.
+      const touch = this.touch.enabled, portrait = touch && H>W;
+      const marginX = touch ? Math.min(W*.25,portrait ? 84 : 130) : 60;
+      const marginY = Math.min(H*.42, portrait ? (sy<cy ? 148 : 258) : touch ? 134 : 60);
+      const t = Math.min(Math.abs((cx - marginX) / Math.cos(ang)), Math.abs((cy - marginY) / Math.sin(ang)));
       const ax = cx + Math.cos(ang) * t, ay = cy + Math.sin(ang) * t;
       const col = a.id === this.pinned || a.sev === 2 ? '#ffd23f' : '#ff4d5a';
       const dist = p ? Math.round(Math.hypot(a.x - p.x, a.y - p.y) / 16) : 0;
@@ -1212,6 +1222,8 @@ private clearPreview?: () => void;
       <p>Pulsa E, A en el mando o el botón de interacción junto a una avería para abrir su panel. Ajusta la presión del inodoro, gira los contactos, alinea las válvulas, fija el parche o equilibra el reactor. Puedes activar la guía para ver el siguiente paso. El turno sigue en marcha. Esc o B te permite salir.</p>
       <p>En gravedad cero flotan también la tripulación, los bichos y los drones. Frena con impulsos cortos en sentido contrario y aléjate de las brechas. Si falla el generador, repara el panel del puente. En la misión Gravedad cero dura todo el turno.</p>
       <p>Pulsa G, la derecha de la cruceta o el reloj para iluminar los residuos cercanos. El azul indica manchas, el ámbar con una barra indica sólidos y la cruz roja marca peligros eléctricos o corrosivos. Se recarga en nueve segundos.</p>
+      <p>En un cerco, los Rasgadores se separan. El reloj marca los segundos que quedan. Acércate a uno a menos de cuatro casillas con la línea de visión despejada. Cuando aparezca PULSO, toca el reloj o pulsa G. Si se está recargando, usa la espuma.</p>
+      <p>Una sobrecarga en cadena calienta un equipo conectado a un panel averiado. Reparar el panel también salva el equipo. La espuma lo enfría y deja el panel para después.</p>
       <h3>RACHAS Y PRIMAS</h3>
       <p>Encadena cuatro residuos con un máximo de 12 segundos entre ellos. Espera 9 segundos para cobrar 12 CR o pulsa F, B en el mando o el aviso para triplicar la prima. Entrará una plaga y tendrás 45 segundos para retirar otros seis residuos. Solo arriesgas esa prima. Hay dos oportunidades por turno y las decide el anfitrión. Las huellas, la espuma, el hielo y el agua no cuentan. En Zen no hay primas.</p>
       <h3>PACTOS Y CAJA NEGRA</h3>
@@ -1568,6 +1580,7 @@ private clearPreview?: () => void;
         ${watchReport(r,this.scene?.shipStyle??d.settings.ship,d.workbench[this.scene?.shipStyle??d.settings.ship])}
         ${r.doors ? `<strong>Puertas gemelas · ${r.doors.pairs}/${PAIRS}${r.doors.seconds ? ' · ' + fmtTime(r.doors.seconds) : ''}</strong>` : ''}
         ${r.personal?.routeBest ? `<span>${r.personal.newRoute ? 'Nueva mejor ruta' : 'Mejor ruta'} ${r.doors?.team ? 'en equipo' : 'en solitario'} · ${fmtTime(r.personal.routeBest)}</span>` : ''}
+        ${r.assignment ? `<span>${r.assignment.done ? 'Misión cumplida' : 'Misión pendiente'} · ${esc(r.assignment.title)}</span>` : ''}
         ${r.challenge ? `<span>${r.challenge.done ? 'Desafío superado' : 'Desafío pendiente'} · ${esc(r.challenge.title)}</span>` : ''}
         ${earned.length ? `<strong>Sellos nuevos · ${earned.join(' · ')}</strong>` : ''}
         <span>Pasaporte ${stampCount(d.passport)}/${totalStamps} · ${nextGoal(d.passport, this.scene?.shipStyle ?? d.settings.ship, r.mode === 'zen')}</span>

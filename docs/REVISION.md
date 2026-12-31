@@ -53,22 +53,31 @@ El servidor también entrega la presentación PDF con `application/pdf` para que
 
 La lógica de movimiento y limpieza sigue operando sobre el plano de la nave. La inclinación del casco permite inspeccionar el suelo. El alcance se calcula según la herramienta y la dirección horizontal. Esto mantiene las mismas reglas para todos los participantes. Los personajes llevan cascos cerrados y se distinguen por el uniforme y los accesorios. Algunas expresiones y efectos del modo clásico conservan representaciones simplificadas en 3D.
 
-## Riesgos y mejoras pendientes
+## Seguimiento de la Beta 7.3 · 31 de diciembre de 2026
 
-Las prioridades propuestas separan decisiones de diseño de fallos reproducidos. No se han cambiado las recompensas ni los criterios de victoria en Historia y Desafío.
+La revisión de diciembre detectó varios riesgos que ya tienen cobertura en el código. Los controles que se pueden repetir están en `tests/game.test.mjs`, `tests/world.test.mjs` y `tests/desktop.test.mjs`.
 
-| Prioridad | Hallazgo y efecto | Próximo paso y criterio de aceptación |
-|---|---|---|
-| Alta | `Evaluation.buildReport` bonifica la limpieza final y calcula XP incluso al abandonar enseguida. `GameScene.endShift` aplica el informe al perfil. Se puede cobrar por el estado inicial de la nave. | Comparar en la misma semilla una salida inmediata y una salida después de limpiar. Basar la parte variable en acciones y tiempo efectivos manteniendo la salida libre de Zen. Un turno sin actividad debería dejar el saldo y la XP intactos. |
-| Alta | `GameScene.endShift` registra misiones y noches al llegar a la hora final. Vencer al jefe aparece como tarea separada. Una misión puede quedar completada con el jefe activo. | Definir en `src/data/missions.ts` qué objetivos son obligatorios por modo. Distinguir en el informe «sobreviviste» y «misión cumplida». Probar cada jefe vivo y vencido a las 06:00. |
-| Alta | `GameScene` y `DeckView` mantienen recursos de Phaser y Three durante el turno. Las piezas se actualizan por fotograma y la carga depende de la sala y del dispositivo. | Medir tiempos de fotograma, memoria y cambios de sala en móvil y escritorio con ambas cámaras. Probar diez reinicios, restauración de WebGL y un turno de Caos. Si domina la CPU, conservar lotes estáticos por sala. |
-| Media | `src/net/Sync.ts` recibe del invitado su equipo y estado de movimiento. El anfitrión dirige el mundo y el progreso es local. | Antes de añadir clasificación pública, validar los límites de movimiento, el equipo permitido por el modo y los resultados en una autoridad de confianza. Mantener el cooperativo casual compatible. |
-| Media | En `deploy/server.js` la sala vive en memoria y termina al salir el anfitrión. `Net.recvLoop` puede seguir reintentando ante un fallo persistente. | Añadir un estado visible de reconexión con espera progresiva y opción de volver a la sala. Probar pérdida temporal de red, cierre del anfitrión y caída del servidor con cuatro usuarios. |
-| Media | La voz depende de WebRTC y de la configuración ICE. Si se configura TURN con valores estáticos, el cliente recibe esas credenciales para conectarse. | Usar credenciales de corta duración si se habilita TURN. Verificar voz entre redes diferentes, permiso denegado, silenciamiento y liberación del micrófono al salir. |
-| Media | `SaveManager.save` tolera fallos de almacenamiento sin informar al jugador. La siguiente visita puede perder avances. | Avisar una vez si el navegador impide guardar. Probar cuota agotada, perfil parcial y recuperación mediante exportación e importación con versión. |
-| Media | Las imágenes de personajes en 2D tienen más variantes que los modelos de casco. Las manos y herramientas pueden acercarse a una pared al girar en espacios pequeños. | Revisar en POV cada herramienta, accesorio y jefe con una semilla fija. Ajustar el repliegue de las manos cerca de paneles y añadir variantes de casco identificables en cooperativo. |
-| Baja | La semilla fija el mapa, pero varias decisiones y efectos usan `Math.random()`. Una semilla no reproduce por sí sola el historial exacto de una partida. | Separar generadores para simulación y decoración si se implementan repeticiones. Comparar dos ejecuciones con los mismos pasos de tiempo y entradas. |
-| Baja | `GameScene.ts` y `UI.ts` concentran reglas, navegación y presentación. La presentación HyperFrames y el PDF conservan el diseño original. En el README falta la URL pública del vídeo. | Separar las reglas de fin de turno y los paneles de navegación en módulos comprobables. Actualizar el material académico cuando se apruebe la estética y se disponga del vídeo. |
+| Área | Comportamiento que se comprueba |
+|---|---|
+| Progreso | Salir de inmediato de un turno sin actividad deja el saldo y la experiencia intactos. En Historia sobrevivir permite avanzar. El parte distingue la misión pendiente y el progreso de noche incluso si el jefe queda vivo. |
+| Personajes | Al salvar a una persona de un cerco se reduce su miedo, aumenta la relación y queda un recuerdo del lugar. Seguridad deja de perseguir a las criaturas que ya se retiran. |
+| Criaturas | Las parejas respetan los obstáculos y dejan de coordinarse en gravedad cero. Romper un cerco exige una intervención. Se prueba el radar fuera de alcance, el impacto de espuma y el vencimiento del plazo. |
+| Luz y entorno | El foco activo conserva prioridad al caminar entre dos llamas. Se comprueba la separación de las capas del mamparo en Dormitorios y el cambio entre calor y despresurización. |
+| Variación del turno | Una sobrecarga se puede cortar desde el panel, incluso si lo arregla ingeniería. Enfriar el equipo con espuma deja el circuito pendiente. El daño exige una soldadura si se agota el tiempo. |
+| Sonido | Cada aviso de caza sale de la posición de una criatura. Se mantienen los filtros de obstáculos y el cálculo de dirección en cada cámara. La intensidad de la mezcla aumenta al acercarse el salto. |
+| Conservación del perfil | El bloqueo del almacenamiento muestra un aviso y el juego conserva los perfiles de versiones posteriores. La pasarela local del cliente portátil encamina las solicitudes de sala al servidor configurado. |
+
+### Qué queda para valorar el objetivo de 99/100
+
+El número de pruebas superadas no mide la calidad percibida. Para evaluar el objetivo de GÉNESIS falta contrastar los resultados con partidas en equipos físicos.
+
+| Prueba | Criterio observable |
+|---|---|
+| iPhone y Windows x64 | Comparar Cubierta 3D y POV en Aurora con la semilla `SALA`. Registrar la cadencia y los tirones al pasar por Dormitorios, cambiar de sala y jugar con varias emergencias. Medir también el calentamiento tras un turno completo. |
+| Estabilidad | Repetir diez reinicios en cada plataforma, comprobar la liberación de recursos y restaurar el contexto gráfico sin perder la partida. |
+| Cooperativo | Probar cuatro participantes en redes distintas, una pérdida temporal de conexión y la salida del anfitrión. Comprobar la voz, los permisos, el silencio y el cierre del micrófono. |
+| Jugabilidad | Pedir a jugadores nuevos que resuelvan un cerco y una sobrecarga sin indicaciones externas. Recoger tiempo de reacción, uso del radar y causas de los fallos para ajustar la dificultad. |
+| Repeticiones y distribución | La semilla fija el mapa. Para reproducir la simulación completa habría que separar toda la aleatoriedad de la decoración. El lanzamiento en Steam sigue pendiente de la configuración de la aplicación y las pruebas de la compilación nativa. |
 
 ## Validación reproducible
 

@@ -88,6 +88,7 @@ class Instinct {
   skid = 0;
   threat = 0;
   listen = 0;
+  stalk = 0;
   walk = 0;
   phase = 0;
   constructor(p: Pose) {
@@ -106,6 +107,7 @@ class Instinct {
     );
     this.slump = follow(this.slump, flags & Hunt.Dead ? 1 : flags & Hunt.Stunned ? 0.55 : 0, 13);
     this.skid = follow(this.skid, flags & Hunt.Skidding ? 1 : 0, 10);
+    this.stalk = follow(this.stalk, flags & Hunt.Stalking ? 1 : 0, 9);
     this.listen = follow(this.listen, flags & Hunt.Listening ? 1 : 0, 7);
     this.threat = follow(this.threat, flags & Hunt.Threat ? 1 : 0, 9);
     this.walk = immobile || this.slump > 0.3 ? 0 : p.weight * (1 - this.coil) * (1 - this.leap);
@@ -209,7 +211,7 @@ export function drawCreature(k: Parts, id: object, key: string, p: Pose, size: n
   take('muerte', 0, a.slump);
   take('salto', 0, a.leap);
   take('mordisco', 0, a.bite);
-  take('acecho', wrap(a.t), a.coil + a.listen * .42);
+  take('acecho', wrap(a.t), Math.min(1, a.coil + a.listen * .42 + a.stalk * .65));
   take('andar', wrap(a.phase / (3.35 * kind.gait * size)), a.walk * (1 - 0.25 * a.threat));
   take('amenaza', wrap(a.t / 1.5), a.threat);
   take('reposo', wrap(a.t / 3 + rig.seed), 1);
@@ -229,7 +231,10 @@ export function drawCreature(k: Parts, id: object, key: string, p: Pose, size: n
       rig.twist('cola1', 0, .17 * Math.sin(a.t * 6.7) * alert, 0);
     } else {
       rig.twist('cuello', .16 * a.coil - .19 * a.listen, -.13 * scan, -.08 * sniff);
-      const spread = a.threat * .24 + a.bite * .49 + a.listen * (.27 + .14 * Math.sin(a.t * 11));
+      const call = a.stalk * (.5 + .5*Math.sin(a.t*5));
+      rig.twist('cuello', -.22 * call, 0, -.09 * a.stalk);
+      rig.twist('aguijon', .32 * a.stalk, .2 * call, 0);
+      const spread = .3 * call + a.threat * .24 + a.bite * .49 + a.listen * (.27 + .14 * Math.sin(a.t * 11));
       rig.twist('queliceroL', -.08 * a.listen, spread, 0);
       rig.twist('queliceroR', -.08 * a.listen, -spread, 0);
       rig.twist('aguijon', .25 * a.coil, a.listen * .35 * Math.sin(a.t * 5), 0);

@@ -88,6 +88,7 @@ export class EmergencySystem {
   private fixTo(f: Fixture) {
     if (f.kind === 'panel') {
       f.broken = false;
+      this.w.logbook.resetPanel(f.id);
       f.graceT = 25;
       const c = this.w.map.tileCenter(f.spot.tx, f.spot.ty);
       if (this.w.dirt.near(c.x, c.y - 4, 20).some((d) => RESIDUES[d.type].conductive)) this.w.floatText(c.x, c.y - 24, 'Seca el suelo junto al panel o volverá a fallar', 'bad');
@@ -183,8 +184,12 @@ export class EmergencySystem {
 
   musicPressure() {
     const q = this.pressure;
+    const hunt=this.w.pack?.active;
+    const ambush=hunt ? Math.max(0,1-(hunt.until-this.w.t)/6) : 0;
     const urgency = q && q.pipe.frozenT <= this.w.t && !this.w.ship.zeroG ? .48 * (1 - q.left / 36) : 0;
-    return Math.min(1, this.threatLoad() / 4 + (this.w.bosses.active ? .4 : 0) + urgency + (this.hull.current ? .44 * Math.max(0, 1 - this.hull.current.left / 32) : 0));
+    // El acecho deja margen para que la intensidad suba antes del salto.
+    const load=this.threatLoad()-(hunt ? 4 : 0);
+    return Math.min(1, Math.max(0,load) / 4 + (hunt ? .45+.52*ambush : 0) + (this.w.bosses.active ? .4 : 0) + urgency + (this.hull.current ? .44 * Math.max(0, 1 - this.hull.current.left / 32) : 0));
   }
 
   clogToilet(p: Prop, by?: Crew) {
@@ -438,6 +443,7 @@ export class EmergencySystem {
     for (const f of this.fires.values()) if (f.room) rooms.set(f.room, (rooms.get(f.room) ?? 0) + 1);
     for (const n of rooms.values()) load += 1.2 + n * 0.06;
     if (this.hull.current) load += 1.15;
+    if (w.logbook?.surge) load += 1.35;
     load += this.breaches.filter((b) => !b.sealed).length * 2.5;
     for (const f of w.map.fixtures) {
       if (f.broken) load += f.isGravity ? 2 : 0.6;
@@ -445,7 +451,7 @@ export class EmergencySystem {
     }
     for (const p of w.map.props) if (p.kind === 'toilet' && p.state.clog) load += p.state.overflow ? 0.6 : 0.4;
     if (this.overheating) load += 1.5;
-    for (const c of w.creatures) if (c.alive) load += 1 + (c.aggressive ? 1 : 0);
+    for (const c of w.creatures) if (c.alive && c.state!=='escape') load += 1 + (c.aggressive ? 1 : 0);
     if (this.blackoutT > 0) load += 0.8;
     if (this.stormT > 0) load += 0.3;
     if (this.partyT > 0) load += 0.5;
@@ -477,9 +483,9 @@ export class EmergencySystem {
     const hot = w.logbook.surge;
     if (hot) {
       const equipment = hot.prop;
-      out.push({id:'heat:'+equipment.id, icon:'panel', title:'Enfriar con espuma · ' + Math.round(100*equipment.state.heat) + ' % de calor',
+      out.push({id:'heat:'+equipment.id, icon:'panel', title:(hot.circuit ? 'Panel o espuma · ' : 'Enfriar con espuma · ') + Math.round(100*equipment.state.heat) + ' % de calor',
         sev:3, room:equipment.room, x:(equipment.tx + equipment.w/2)*TILE, y:(equipment.ty + equipment.h/2)*TILE,
-        timer:Math.max(0,hot.until-w.t), timerLabel:'Fallo en', risk:'Apunta al equipo con espuma (2) y baja el calor al 15 %.'});
+        timer:Math.max(0,hot.until-w.t), timerLabel:'Fallo en', risk:hot.circuit ? 'Repara el panel de la sala o enfría este equipo al 15 % con espuma. El panel seguirá averiado si usas espuma.' : 'Apunta al equipo con espuma (2) y baja el calor al 15 %.'});
     }
     for (const p of w.logbook.damaged) {
       const spot = p.spots[0];
@@ -520,10 +526,17 @@ export class EmergencySystem {
       out.push({ id: 'reactor', icon: 'reactor', title: `Reactor a ${Math.round(this.reactorHeat)} %`, room: 'ingenieria', x: (rc?.tx ?? 0) * TILE + 8, y: (rc?.ty ?? 0) * TILE + 8, sev: 3,
         risk: 'Purga la consola del reactor con [E].', timer: (100 - this.reactorHeat) / rate, timerLabel: 'Explosión en' });
     }
+    const hunt=w.pack?.active;
+    if (hunt) {
+      const {x,y}=hunt.lead;
+      out.push({id:'cerco',icon:'invasor',title:'Cerco · Radar o espuma',room:w.map.roomAtPx(x,y) ?? 'pasillo',
+        x,y,sev:3,timer:Math.max(0,hunt.until-w.t),timerLabel:'Ataque en',
+        risk:'Cuando veas PULSO en el reloj, tócalo o pulsa G. También puedes usar espuma sobre cualquiera de los dos.'});
+    }
     // criaturas agrupadas por especie y sala (un enjambre = una alerta)
     const groups = new Map<string, { c: (typeof w.creatures)[number]; n: number; room: RoomId; hidden: boolean }>();
     for (const c of w.creatures) {
-      if (!c.alive || c === w.bosses.glorp) continue;
+      if (!c.alive || c === w.bosses.glorp || c.packRole || c.state==='escape') continue;
       const room = w.map.roomAtPx(c.x, c.y) ?? 'pasillo';
       const key = `creatures:${c.species}:${room}`;
       const g = groups.get(key);

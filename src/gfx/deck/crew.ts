@@ -225,7 +225,8 @@ export function buildCast(
       const nearby = !w.player.hidden && !w.player.dead && !down &&
         Math.abs(pose.x - localPose.x) < 3.4 && Math.abs(pose.z - localPose.z) < 3.4 &&
         w.map.roomAtPx(pose.x * 16, pose.z * 16) === w.map.roomAtPx(w.player.x, w.player.y);
-      crewmate(k, go, arch.id, pose, index, tilt, nearby ? localPose : undefined, cue?.[0] === 'mood' ? cue[1] : 0);
+      crewmate(k, go, arch.id, pose, index, tilt, nearby ? localPose : undefined, cue?.[0] === 'mood' ? cue[1] : 0,
+        cue?.[0] === 'mood' ? cue[2] : undefined);
     } else if (creatureSize[key]) {
       const cue = cues.get(go);
       const animal = cue?.[0] === 'hunt';

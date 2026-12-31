@@ -9,7 +9,7 @@ import { saves } from './SaveManager';
 const fragile = new Set(['console','coffee','bench','vending','counter','table','plantBed','locker']);
 type Cue = { n: number; t: number; x: number; y: number; title: string; tag: string };
 // En la red solo viajan equipos afectados. Cada par es un id y un nivel de 1 a 15.
-type Packet = { damage: number[]; cue?: Cue; warm?: number[]; rebuilt?: number[]; surge?: [number, number] };
+type Packet = { damage: number[]; cue?: Cue; warm?: number[]; rebuilt?: number[]; surge?: [number, number, boolean?] };
 const failure = 5.5;
 const critical = .6 * failure;
 export class ShipLog {
@@ -23,7 +23,7 @@ export class ShipLog {
   private rebuilt = new Set<number>();
   private tested = new Set<number>();
   private round = 0;
-  surge?: { prop: Prop; until: number };
+  surge?: { prop: Prop; until: number; circuit?: boolean };
   private faults = new Map<string,Prop>();
   private byId = new Map<number,Prop>();
   private scars = new Set<Prop>();
@@ -103,13 +103,20 @@ export class ShipLog {
   }
   /** La espuma extrae calor antes de que ceda el soporte. Después hace falta soldar. */
   cool(p: Prop, amount: number, byPlayer: boolean) {
+    if (this.surge?.prop===p && this.w.t>=this.surge.until) return false;
     const current = this.heat.get(p.id);
     if (!current || p.state.burnt || amount <= 0 || (!byPlayer && this.surge?.prop === p) || this.w.netRole === 'client') return false;
     const remaining = Math.max(0, current - amount);
     const danger = this.warned.has(p.id);
     this.setHeat(p, remaining);
     if (remaining <= failure * .15 && danger) {
-      if (this.surge?.prop === p) this.surge = undefined;
+      if (this.surge?.prop === p) {
+        if (this.surge.circuit) {
+          this.w.stats.story.push('La espuma salvó el equipo antes de que cediera el soporte.');
+          this.shot('Equipo a salvo','Queda reparar el panel de la sala',p.tx*16,p.ty*16,true);
+        }
+        this.surge = undefined;
+      }
       this.warned.delete(p.id);
       if (byPlayer && !this.cooled.has(p.id)) {
         this.cooled.add(p.id);
@@ -135,6 +142,31 @@ export class ShipLog {
     this.w.fx.sparks(x,y-8,12); this.w.soundAt('repair',x,y);
     this.w.floatText(x,y-12,'Soldadura completa · +2 casco','good');
   }
+  get canChain() {
+    const w=this.w;
+    return ['historia','infinito','caos'].includes(w.cfg.mode) && w.netRole!=='client' &&
+      w.started && !w.over && w.ship.gravity && w.ship.integrity>40 && w.emerg.blackoutT<=0 &&
+      !this.surge && !w.emerg.pressure && !w.emerg.hull.current && !w.emerg.overheating &&
+      !w.pack.active && !w.bosses.active && w.player.available.includes('espuma') &&
+      (!w.cfg.duration || w.cfg.duration-w.t>36);
+  }
+
+  chain() {
+    if (!this.canChain) return false;
+    return this.ignite(true);
+  }
+
+  /** Restablecer el circuito corta la entrada de calor, también si lo hace ingeniería. */
+  resetPanel(id:number) {
+    const surge=this.surge,w=this.w;
+    if (!surge?.circuit || w.map.room(surge.prop.room).panel?.id!==id || w.netRole==='client') return;
+    if (w.t>=surge.until) { this.heatAt(surge.prop,failure); return; }
+    this.surge=undefined;
+    this.setHeat(surge.prop,0);
+    w.stats.story.push('La reparación del panel detuvo una sobrecarga en '+w.map.room(surge.prop.room).name+'.');
+    this.shot('Circuito estable','El equipo se ha enfriado',surge.prop.tx*16,surge.prop.ty*16,true);
+  }
+
   /** Tres sobrecargas espaciadas. Cada turno usa equipos distintos con acceso a pie. */
   private overload() {
     const w = this.w;
@@ -147,25 +179,47 @@ export class ShipLog {
       }
       return;
     }
-    if (this.round >= 3 || w.t < 5 + this.round*50) return;
+    if (!w.rules.has('fusion') || this.round >= 3 || w.t < 5 + this.round*50) return;
+    this.ignite(false);
+  }
+
+  private ignite(circuit:boolean) {
+    const w=this.w;
     const distance = (p: Prop) => Math.hypot((p.tx+p.w/2)*16-w.player.x, (p.ty+p.h/2)*16-w.player.y);
     const from = w.player.tile();
     const candidates = [...this.byId.values()].filter(p => !p.state.burnt && !this.tested.has(p.id) &&
       !this.cooled.has(p.id) && !w.emerg.roomFireCount(p.room));
     candidates.sort((a,b) => distance(a)-distance(b));
     // Evita señalar un equipo al otro lado de todas las compuertas bloqueadas.
-    const prop = candidates.find(p => p.blocks && p.spots.some(s => w.nav.findPath(from.tx,from.ty,s.tx,s.ty,{maxNodes:1800})));
-    if (!prop) return;
+    const reachable = (s:{tx:number;ty:number}) => !!w.nav.findPath(from.tx,from.ty,s.tx,s.ty,{maxNodes:1800});
+    const options=candidates.filter(p=>{
+      if (!p.blocks || !p.spots.length) return false;
+      if (!circuit) return true;
+      const panel=w.map.room(p.room).panel;
+      return panel && !panel.broken && !panel.isGravity && panel.graceT<=0 && !w.emerg.breachIn(p.room);
+    });
+    const accessible=(p:Prop)=>p.spots.some(reachable) && (!circuit || reachable(w.map.room(p.room).panel!.spot));
+    const prop=circuit ? w.rng.shuffle(options.slice(0,8)).find(accessible) ?? options.slice(8).find(accessible)
+      : options.find(accessible);
+    if (!prop) return false;
+    if (circuit) {
+      const panel=w.map.room(prop.room).panel!;
+      w.emerg.breakPanel(panel,'derivación eléctrica',false);
+      if (!panel.broken) return false;
+    }
     this.tested.add(prop.id);
-    this.round++;
-    this.surge = {prop, until:w.t+32};
+    if (!circuit) this.round++;
+    this.surge = {prop, until:w.t+32,circuit};
     this.heatAt(prop, Math.max(0, 3.95 - (this.heat.get(prop.id) ?? 0)));
-    this.shot('Sobrecarga ' + this.round + ' de 3', w.map.room(prop.room).name + ' · Usa espuma', (prop.tx+prop.w/2)*16, (prop.ty+prop.h/2)*16, true);
+    this.shot(circuit ? 'Sobrecarga en cadena' : 'Sobrecarga ' + this.round + ' de 3',
+      w.map.room(prop.room).name + (circuit ? ' · Repara el panel o usa espuma' : ' · Usa espuma'),
+      (prop.tx+prop.w/2)*16, (prop.ty+prop.h/2)*16, true);
+    return true;
   }
   update() {
     if (this.w.netRole === 'client' || this.w.t < this.lastCheck + 1) return;
     this.lastCheck = this.w.t;
-    if (this.w.rules.has('fusion') && this.w.started && !this.w.over) this.overload();
+    if ((this.surge || this.w.rules.has('fusion')) && this.w.started && !this.w.over) this.overload();
     for (const [id,n] of this.heat) {
       if (this.surge?.prop.id === id) continue;
       const p = this.byId.get(id);
@@ -189,14 +243,14 @@ export class ShipLog {
       msg.warm = [];
       for (const [id, n] of this.heat) msg.warm.push(id, Math.min(15, Math.ceil(15 * n / failure)));
     }
-    if (this.surge) msg.surge = [this.surge.prop.id, this.surge.until];
+    if (this.surge) msg.surge = [this.surge.prop.id, this.surge.until, this.surge.circuit];
     if (this.rebuilt.size) msg.rebuilt = [...this.rebuilt];
     return msg;
   }
   sync(msg?:Packet) {
     if (msg?.cue && this.cue?.n !== msg.cue.n) this.cue = msg.cue;
     const prop = msg?.surge && this.byId.get(msg.surge[0]);
-    this.surge = prop && msg?.surge ? {prop, until: msg.surge[1]} : undefined;
+    this.surge = prop && msg?.surge ? {prop, until: msg.surge[1], circuit:msg.surge[2]} : undefined;
     for (const id of this.heat.keys()) delete this.byId.get(id)!.state.heat;
     this.heat.clear();
     const warm = msg?.warm;

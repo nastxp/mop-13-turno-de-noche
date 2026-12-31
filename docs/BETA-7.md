@@ -1,5 +1,23 @@
 # Beta 7 · El coste de la noche
 
+## Beta 7.3 · Romper el cerco
+
+En **Más modos → Desafíos → Romper el cerco**, tu baliza atrae tres parejas de Rasgadores en un turno de 150 segundos. Cada pareja acecha durante 12 segundos. Una criatura te sigue y la segunda trata de cortarte el paso. Antes de saltar emiten dos avisos desde posiciones diferentes. Los atajos dependen de la distribución de la nave, las compuertas y tu movimiento.
+
+* Acércate a cuatro casillas o menos de cualquiera de los dos, con el camino visual despejado. Cuando el reloj amarillo marque **PULSO**, tócalo. Con teclado usa G y con mando la derecha de la cruceta. El radar tarda nueve segundos en volver a estar disponible.
+* Si el radar se está recargando, usa la pistola de espuma (2). El primer impacto sobre cualquiera de los dos interrumpe el cerco. Si tienes criogenia, el hielo también sirve.
+* Deja que se retiren hacia la ventilación. Si dejas agotar la cuenta atrás te atacarán. Necesitas romper dos cercos y sobrevivir. Una interrupción externa, como perder la gravedad, permite que la pareja vuelva a intentarlo.
+
+### Qué cambia en el resto de la nave
+
+En un abordaje, dos Rasgadores que ven a la misma presa pueden coordinarse durante 4,5 segundos. El tripulante protegido recupera la calma, recuerda el lugar y gana confianza. En las dos cámaras, la tripulación dirige la mirada hacia las amenazas visibles, se cubre frente al fuego y se inclina para resistir la despresurización.
+
+La luz naranja señala calor, la azul acompaña las brechas y la roja sigue el cerco. Los focos de la sala vecina quedan fuera de la selección. Si dos focos están casi a la misma distancia se conserva el anterior. Los cambios de pared se atenúan para evitar que una luz intensa recorra al personaje. El ajuste de efectos reducidos mantiene fija la intensidad del fuego estable.
+
+La **sobrecarga en cadena** puede ocurrir en Historia, Infinito y Caos. Un fallo del panel calienta un equipo de la sala. Hay 32 segundos para reparar el panel o bajar el calor al 15 % con espuma. La reparación de un técnico también corta la sobrecarga. Si solo usas espuma, seguirá faltando reparar el panel. Si el soporte cede, hay que soldarlo.
+
+En Historia, sobrevivir hasta las 06:00 permite avanzar de noche. El parte distingue la misión cumplida de la misión pendiente. Para registrar una misión con jefe también hay que derrotarlo. Las victorias antiguas se conservan.
+
 ## Beta 7.2 · Punto de fusión
 
 En **Más modos → Desafíos → Punto de fusión** hay tres sobrecargas en 150 segundos. Cada alerta marca el equipo y los segundos que quedan. Elige la pistola de espuma (2) y apunta al metal caliente. Baja el calor al 15 % o menos en 32 segundos. Para ganar, enfría dos equipos distintos y sobrevive hasta las 06:00. Si el soporte cede, elimina el fuego y mantén E junto al equipo para soldarlo. La soldadura recupera energía y deja un refuerzo visible. El contador solo reconoce intervenciones preventivas.
@@ -68,7 +86,7 @@ En Cubierta 3D el cartel se aparta al cruzar el umbral y el aviso muestra la sal
 Las salas web aceptan hasta cuatro personas. Tras detectar un corte durante un turno, el servidor conserva el puesto durante 25 segundos. El cliente realiza hasta cuatro intentos automáticos, recupera el estado del anfitrión y descarta las pulsaciones antiguas. Mantén abierta la pestaña. Cerrar la partida, reiniciar el servidor o recargar la página puede interrumpir la sesión.
 
 - `npm run deploy:prepare` genera el paquete Node de la carpeta `deploy` y comprueba la entrada de Express. `npm run check:online` contrasta la versión publicada y el servidor de salas.
-- `npm run build:offline` crea `dist-offline/MOP-13-Beta7.2.html`. Ábrelo en un navegador de escritorio con WebGL 2. Incluye modelos, texturas, fuentes y motor. Solo permite jugar en solitario. El guardado depende del almacenamiento local que permita el navegador.
+- `npm run build:offline` crea `dist-offline/MOP-13-Beta7.3.html`. Ábrelo en un navegador de escritorio con WebGL 2. Incluye modelos, texturas, fuentes y motor. Solo permite jugar en solitario. El guardado depende del almacenamiento local que permita el navegador.
 - La [guía de Windows](../desktop/README.md) explica el paquete portátil y el ensayo de Steam. Para publicar en Steam hacen falta el App ID real y el Depot ID de Windows.
 
 ## Pruebas que conviene repetir antes del lanzamiento

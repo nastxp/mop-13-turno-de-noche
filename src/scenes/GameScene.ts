@@ -28,6 +28,7 @@ import { ContaminationSystem, type Dirt } from '../systems/ContaminationSystem';
 import { CleaningSystem } from '../systems/CleaningSystem';
 import { EmergencySystem, type AlertInfo } from '../systems/EmergencySystem';
 import { EventDirector } from '../systems/EventDirector';
+import { PackHunt } from '../systems/PackHunt';
 import { MissionManager } from '../systems/MissionManager';
 import { HumorSystem } from '../systems/HumorSystem';
 import { ShiftStats } from '../systems/ShiftStats';
@@ -71,6 +72,7 @@ export class GameScene extends Phaser.Scene {
   missions!: MissionManager;
   stats!: ShiftStats;
   logbook!: ShipLog;
+  pack!: PackHunt;
   bonus = new ShiftBonus();
   watch!: Watch;
   pairs = new TwinDoors();
@@ -301,6 +303,7 @@ export class GameScene extends Phaser.Scene {
 
     this.watch = new Watch(this);
     this.logbook = new ShipLog(this);
+    this.pack = new PackHunt(this);
     ui.attach(this);
     this.game.events.on(Phaser.Core.Events.POST_RENDER, this.onPostRender, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.cleanup());
@@ -359,6 +362,7 @@ export class GameScene extends Phaser.Scene {
     else if (c.mode === 'caos') memo = 'El Director de Caos ha tomado demasiado café. Todo ocurrirá más rápido, más fuerte y más pegajoso. Puede fichar la salida desde la pausa.';
     else if (c.mode === 'desafio') memo = this.mission?.memo ?? (c.challengeDesc ?? 'Reglas especiales en vigor.');
     else memo = 'No hay hora de salida. La nave se volverá cada vez más caótica. Puede fichar la salida desde la pausa cuando quiera cobrar. O cuando ya no quede nave.';
+    if (c.mode==='historia' && this.mission) memo += ' Para registrar la misión, completa el objetivo y sobrevive hasta las 06:00. Objetivo del turno · ' + this.missions.challengeGoal().title + '.';
     if (c.mode === 'desafio') memo += this.mission
       ? ` Para superar el desafío, llega a las 06:00 y cumple este objetivo. ${this.missions.challengeGoal().title}.`
       : ' Sobrevive hasta las 06:00 para superar el desafío.';
@@ -1349,6 +1353,7 @@ export class GameScene extends Phaser.Scene {
       this.say(r.p, 'MOP de repuesto incorporado. Sigo fregando donde lo dejó el anterior.');
     }
     for (const c of this.crew) c.update(dt);
+    this.pack.update();
     for (const c of this.creatures) c.update(dt);
     // limpieza de criaturas desaparecidas
     for (let i = this.creatures.length - 1; i >= 0; i--) {
@@ -1667,7 +1672,7 @@ export class GameScene extends Phaser.Scene {
     if (!report.empty) {
       const d = saves.data;
       if (this.cfg.mode === 'historia' && reason === 'time') d.night = Math.max(d.night, this.cfg.night + 1);
-      if (this.mission && reason === 'time' && report.challenge?.done !== false &&
+      if (this.mission && reason === 'time' && report.challenge?.done !== false && report.assignment?.done !== false &&
           !d.missionsDone.includes(this.mission.id)) d.missionsDone.push(this.mission.id);
       if (this.stats.bossesDefeated && this.mission?.boss && !d.bosses.includes(this.mission.boss)) d.bosses.push(this.mission.boss);
       if (this.cfg.mode === 'infinito') d.bestInfinite = Math.max(d.bestInfinite, this.t);

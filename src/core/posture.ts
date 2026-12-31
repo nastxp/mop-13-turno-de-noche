@@ -2,8 +2,8 @@ import { integrateAxis } from './motion';
 import type { Prop } from '../world/ShipMap';
 
 /** Los sprites de un invitado no tienen una instancia local de Crew o Creature. */
-export const Expression = { Speaking: 1, Alert: 2, Hurt: 4, Reassured: 8, Angry: 16, Grateful: 32, Cover: 64 } as const;
-export type Cue = ['mood', number] | ['bed', number] | ['slip', number, number] | ['hunt', number, number];
+export const Expression = { Speaking: 1, Alert: 2, Hurt: 4, Reassured: 8, Angry: 16, Grateful: 32, Cover: 64, Shield: 128, Brace: 256, Focus: 512 } as const;
+export type Cue = ['mood', number, number?] | ['bed', number] | ['slip', number, number] | ['hunt', number, number];
 export const cues = new WeakMap<object, Cue>();
 
 export function canSleep(p: Pick<Prop, 'kind' | 'spots'>) {
@@ -100,4 +100,5 @@ export const Hunt = {
   Listening: 512,
   Impact: 1024,
   FromLeft: 2048,
+  Stalking: 4096,
 } as const;

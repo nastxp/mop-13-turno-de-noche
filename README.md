@@ -4,7 +4,11 @@
 
 **Trabajo Fin de Máster · Máster de Desarrollo con IA**
 
-**[Beta 7.2 · Punto de fusión](docs/BETA-7.md)**
+**[Beta 7.3 · Romper el cerco](docs/BETA-7.md)**
+
+Entra en **Más modos → Desafíos → Romper el cerco**. Dos Rasgadores te siguen por rutas diferentes. Cuando el reloj indique **PULSO**, tócalo o pulsa G. También puedes rociar a uno con espuma. Desbarata dos de las tres emboscadas y sobrevive hasta las 06:00. El turno dura dos minutos y medio.
+
+En Historia, Infinito y Caos puede saltar un panel y calentar un equipo de la misma sala. Repara el panel para resolver ambos problemas o enfría el equipo mientras ingeniería se encarga del circuito. Cuando salves a un compañero de una pareja de Rasgadores, recordará tu ayuda.
 
 Prueba **Más modos → Desafíos → Punto de fusión**. Hay tres sobrecargas en dos minutos y medio. Sigue la alerta y apunta la espuma al equipo hasta que el calor baje al 15 %. Enfría dos equipos y termina el turno para superar el desafío. En móvil, la calidad de la escena 3D se adapta a la carga. Puedes cambiar esta opción antes de empezar el turno.
 

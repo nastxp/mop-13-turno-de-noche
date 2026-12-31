@@ -123,6 +123,10 @@ class Mood {
   alert = 0;
   irritation = 0;
   cover = 0;
+  shield = 0;
+  brace = 0;
+  focus = 0;
+  turn = 0;
   hurt = 0;
   calm = 0;
   update(work: boolean, panic: boolean, dt: number) {
@@ -191,7 +195,7 @@ function blink(rig: Rig, t: number, closed: boolean) {
 }
 
 /** Gestos aditivos sobre el ciclo de marcha. El cliente recibe el mismo estado que el anfitrión. */
-function express(rig: Rig, m: Mood, flags: number, t: number, dt: number) {
+function express(rig: Rig, m: Mood, flags: number, t: number, dt: number, bearing: number) {
   const f = dt ? blend(10, dt) : 1;
   m.voice += (Number(!!(flags & Expression.Speaking)) - m.voice) * f;
   m.alert += (Number(!!(flags & Expression.Alert)) - m.alert) * f;
@@ -199,7 +203,25 @@ function express(rig: Rig, m: Mood, flags: number, t: number, dt: number) {
   m.irritation += (Number(!!(flags & Expression.Angry)) - m.irritation) * f;
   m.calm += (Number(!!(flags & (Expression.Reassured | Expression.Grateful))) - m.calm) * f;
   m.cover += (Number(!!(flags & Expression.Cover)) - m.cover) * f;
-  if (m.irritation + m.alert + m.voice + m.calm + m.hurt + m.cover < .005) return;
+  m.shield += (Number(!!(flags & Expression.Shield)) - m.shield) * f;
+  m.brace += (Number(!!(flags & Expression.Brace)) - m.brace) * f;
+  m.focus += (Number(!!(flags & Expression.Focus)) - m.focus) * f;
+  if (m.irritation + m.alert + m.voice + m.calm + m.hurt + m.cover + m.focus + m.brace + m.shield < .005) return;
+  // El cuello inicia la mirada. Para mirar atrás mantiene el hombro elegido
+  // aunque la dirección cruce el corte de +π a −π entre dos muestras.
+  let angle = Math.atan2(Math.sin(bearing),Math.cos(bearing));
+  if (Math.abs(angle)>2.58 && Math.abs(m.turn)>.35) angle=Math.sign(m.turn)*Math.abs(angle);
+  m.turn += (T.MathUtils.clamp(angle,-1.13,1.13)-m.turn)*f;
+  const turn = m.turn*m.focus*(1-.5*m.work);
+  const free = (1-m.work)*(1-.73*m.panic)*(1-m.cover);
+  const shield = m.shield*free;
+  const brace = m.brace*free;
+  rig.twist('cabeza',.17*shield,.74*turn,-.055*turn-.16*shield);
+  rig.twist('pecho',.09*shield-.15*brace,.26*turn,-.13*brace*turn);
+  rig.twist('brazoL',-1.11*shield-.43*brace,.27*shield,.24*shield+.59*brace);
+  rig.twist('antebrazoL',-1.13*shield-.47*brace,-.55*shield,-.42*shield);
+  rig.twist('brazoR',-.25*brace,0,-.52*brace);
+  rig.twist('antebrazoR',-.39*brace,0,0);
   const beat = t + rig.seed * 5, syllable = Math.max(0, .54 + .37 * Math.sin(beat * 24) + .24 * Math.sin(beat * 17));
   const mouth = rig.bone('labios');
   if (mouth) mouth.scale.y *= 1 + m.voice * syllable * 2.45 + m.alert * .47;
@@ -217,20 +239,20 @@ function express(rig: Rig, m: Mood, flags: number, t: number, dt: number) {
   rig.twist('cejaL', 0, 0, brow + .18 * m.voice * syllable);
   rig.twist('cejaR', 0, 0, -brow - .08 * m.voice);
   const nod = m.voice * .082 * Math.sin(beat * 6.4) + m.calm * .067 * Math.sin(beat * 4);
-  rig.twist('cabeza', nod + .18 * m.hurt - .09 * m.alert, .18 * m.alert * Math.sin(beat * 4.3), .09 * m.calm);
+  rig.twist('cabeza', nod + .18 * m.hurt - .09 * m.alert, .18 * (1-m.focus) * m.alert * Math.sin(beat * 4.3), .09 * m.calm);
   rig.twist('pecho', .17 * m.hurt + .04 * m.alert, .05 * nod, -.09 * m.hurt);
-  const guard = (1 - m.panic) * (1 - m.work) * Math.max(m.alert * .6, m.hurt, .52 * m.voice);
+  const guard = (1 - m.shield) * (1 - m.brace) * (1 - m.panic) * (1 - m.work) * Math.max(m.alert * .6, m.hurt, .52 * m.voice);
   rig.twist('brazoL', -.41 * guard, .15 * guard, -.09 * guard);
   rig.twist('antebrazoL', -.82 * guard, -.27 * guard, -.18 * guard);
 }
 
-export function crewmate(k: Parts, id: object, role: ProfessionId, pose: Pose, frame: number, tilt: number, watch?: Pose, flags = 0) {
+export function crewmate(k: Parts, id: object, role: ProfessionId, pose: Pose, frame: number, tilt: number, watch?: Pose, flags = 0, bearing?: number) {
   const h = pose.float;
   const y = h + 0.2 * Math.sin(Math.abs(pose.roll));
   const rig = dressed(k, id, crewLook(role), pose.x, y, pose.z);
   if (!rig) return;
   let attention = 0;
-  if (watch && frame < 5) {
+  if (watch && frame < 5 && !(flags & Expression.Focus)) {
     const dx = watch.x - pose.x, dz = watch.z - pose.z;
     const bearing = Math.atan2(dx, dz) - pose.yaw;
     const angle = Math.atan2(Math.sin(bearing), Math.cos(bearing));
@@ -241,7 +263,8 @@ export function crewmate(k: Parts, id: object, role: ProfessionId, pose: Pose, f
         * (1 - T.MathUtils.smoothstep(distance, 1.8, 3.4));
   }
   stand(k, rig, pose, frame === 5 || frame === 6, frame === 7 || frame >= 10, attention);
-  if (frame !== 8 && frame !== 9) express(rig, moods.get(pose)!, flags, k.animation.time, k.animation.dt);
+  if (frame !== 8 && frame !== 9) express(rig, moods.get(pose)!, flags, k.animation.time, k.animation.dt,
+    bearing === undefined ? 0 : bearing / 1000 - pose.yaw);
   blink(rig, k.animation.time, frame === 8 || frame === 9);
   rig.place(pose.x, y, pose.z, pose.yaw, 0.94, pose.roll + tilt * 0.53, -h * 0.3);
 }

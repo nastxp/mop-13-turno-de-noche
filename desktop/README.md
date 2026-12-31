@@ -1,6 +1,10 @@
 # MOP-13 · Preparación de Steam para Windows x64
 
-La beta portátil 0.7.2 se abre extrayendo la carpeta completa y ejecutando `MOP-13.exe`. Se puede jugar en solitario sin red. La edición de Steam tiene su propio perfil, salas privadas y enlaces nativos. Los comandos del proyecto construyen y revisan archivos locales. Ninguno inicia sesión, cobra, envía contenido a Valve ni cambia una rama pública.
+La beta portátil 0.7.3 se abre extrayendo la carpeta completa y ejecutando `MOP-13.exe`. Se puede jugar en solitario sin red. La edición de Steam tiene su propio perfil, salas privadas y enlaces nativos. Los comandos del proyecto construyen y revisan archivos locales. Ninguno inicia sesión, cobra, envía contenido a Valve ni cambia una rama pública.
+
+### Beta 7.3 · Romper el cerco
+
+En Más modos → Desafíos → Romper el cerco pulsa G cuando aparezca PULSO en el reloj o dispara espuma a un Rasgador. Sobrevive y rompe dos cercos en 150 segundos. En Historia puedes salvar a los tripulantes de una emboscada y cortar una sobrecarga reparando el panel de la sala.
 
 ### Beta 7.2 · Punto de fusión
 

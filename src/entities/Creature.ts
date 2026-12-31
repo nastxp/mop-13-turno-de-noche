@@ -130,6 +130,8 @@ export class Creature extends Actor {
   private fed = 0;
   private broodAfter = 0;
   private coverTarget: Crew | null = null;
+  packRole:0|1|2 = 0;
+  get canJoinPack() { return this.w.t >= this.distractedUntil; }
   private distractedUntil = 0;
   private nextDistraction = 0;
 
@@ -238,7 +240,7 @@ export class Creature extends Actor {
     const target = this.state === 'chase' ? this.chaseTarget : null;
     const bite = this.biteCd > ATTACK[this.species].cd - .163;
     if (!this.stunned && this.alive) {
-      if (target && (bite || this.windupT > 0)) this.heading = Math.atan2(target.x-this.x, target.y-this.y);
+      if (target && (bite || this.windupT > 0 || (this.packRole && !this.moving))) this.heading = Math.atan2(target.x-this.x, target.y-this.y);
       else if (this.moving && Math.hypot(this.vx,this.vy)>3) this.heading = Math.atan2(this.vx,this.vy);
     }
     const flags = !this.alive ? Hunt.Dead : this.freezeT > 0 ? Hunt.Frozen :
@@ -246,7 +248,7 @@ export class Creature extends Actor {
       (target ? Hunt.Threat : 0) | (this.windupT > 0 ? Hunt.Windup : 0) | (this.lungeT > 0 ? Hunt.Pounce : 0)
       | (this.listening ? Hunt.Listening : 0) | (bite ? Hunt.Bite : 0) | (this.state === 'eat' || this.state === 'chew' ? Hunt.Eating : 0);
     const hit = this.w.t < this.recoilUntil && this.alive && this.freezeT <= 0 ? Hunt.Impact | this.recoilSide : 0;
-    cues.set(this.sprite, ['hunt', Math.round(this.heading*1000), flags | hit]);
+    cues.set(this.sprite, ['hunt', Math.round(this.heading*1000), flags | hit | (this.packRole && !this.stunned ? Hunt.Stalking : 0)]);
   }
 
   private follow(dt: number, speed: number): boolean {
@@ -314,6 +316,26 @@ export class Creature extends Actor {
     } else if (from !== 'other') this.provoke(from, by);
   }
 
+  /** La retirada sigue un camino existente hasta una rejilla abierta. */
+  private regroup = false;
+  retreat(regroup = false) {
+    this.regroup = regroup;
+    this.rageT = this.lungeT = this.windupT = 0;
+    this.rageTarget = this.chaseTarget = this.coverTarget = null;
+    this.stunT = Math.max(this.stunT,.65);
+    this.setEmote('dizzy',1.25);
+    const vents = this.w.map.props.filter(p=>p.kind==='vent' && !(p.state.sealedT>this.w.t));
+    const d = (p:Prop)=>Math.hypot(p.tx*TILE-this.x,p.ty*TILE-this.y);
+    for (const v of vents.sort((a,b)=>d(a)-d(b))) {
+      if (v.spots.some(s=>this.goTo(s.tx,s.ty))) { this.state='escape'; return; }
+    }
+    // Si han sellado todas las salidas, queda desorientado en su sala.
+    this.state='wander';
+    this.thinkT=4;
+    this.path=[];
+    this.pathI=0;
+  }
+
   /** ¿sigue siendo una presa alcanzable? */
   private validTarget(t: Player | Crew | null): t is Player | Crew {
     if (!t) return false;
@@ -367,6 +389,7 @@ export class Creature extends Actor {
 
   foam(amount: number, byPlayer = false) {
     if (!this.alive || this.state === 'hiding') return;
+    if (byPlayer && this.packRole) this.w.pack.stop(this,'espuma');
     this.foamT = Math.min(6 * this.foamMul, this.foamT + amount * this.foamMul);
     if (this.species === 'insecto') { this.die(); return; }
     if (byPlayer) this.provoke('player');
@@ -374,6 +397,7 @@ export class Creature extends Actor {
 
   freeze(amount: number, byPlayer = false) {
     if (!this.alive || this.state === 'hiding') return;
+    if (byPlayer && this.packRole) this.w.pack.stop(this,'hielo');
     this.freezeT = Math.min(7, this.freezeT + amount);
     if (byPlayer) this.provoke('player');
   }
@@ -579,7 +603,7 @@ export class Creature extends Actor {
       bus.emit('creature:noticed', this);
     }
 
-    if (this.thinkT <= 0 && this.state !== 'escape') {
+    if (!this.packRole && this.thinkT <= 0 && this.state !== 'escape') {
       this.thinkT = this.rageT > 0 ? 0.3 : 0.5;
       this.think(dp);
     }
@@ -645,6 +669,16 @@ export class Creature extends Actor {
       case 'chase': {
         const tgt = this.chaseTarget;
         if (!this.validTarget(tgt)) { this.windupT = this.lungeT = 0; this.state = 'wander'; break; }
+        // Durante el cerco se ve el acecho antes del salto. El guía mantiene la
+        // distancia y el segundo ocupa un lateral, sin infligir daño en esta fase.
+        if (this.packRole) {
+          const close = Math.hypot(tgt.x-this.x,tgt.y-this.y) < (this.packRole===1 ? 34 : 24);
+          if ((close && visible(w,this,tgt)) || this.follow(dt,speed*(this.packRole===1 ? .63 : .79))) {
+            this.moving=false;
+            this.vx=this.vy=0;
+          }
+          break;
+        }
         const atk = ATTACK[this.species];
         const enraged = this.rageT > 0;
         const dx = tgt.x - this.x, dy = tgt.y - this.y, dist = Math.hypot(dx, dy);
@@ -737,12 +771,14 @@ export class Creature extends Actor {
       }
       case 'escape': {
         if (this.follow(dt, 70)) {
+          // Una puerta bloqueada puede invalidar la ruta durante la retirada.
+          if (this.species==='invasor' && !this.path.length) { this.retreat(this.regroup); break; }
           this.state = 'gone';
           this.sprite.setVisible(false);
           this.shadow.setVisible(false);
           this.emote.setVisible(false);
           audio.sfx('flush');
-          bus.emit('creature:fled', this);
+          if (!this.regroup) bus.emit('creature:fled', this);
           return;
         }
         break;

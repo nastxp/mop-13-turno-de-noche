@@ -26,6 +26,7 @@ export interface Report {
   voyage?: { wear: number; faults: number; ending?: import('../core/campaign').Ending };
   empty?: boolean;
   challenge?: { title: string; done: boolean };
+  assignment?: { title: string; done: boolean };
   stamps?: number;
   watch?: WatchState;
   doors?: { pairs: number; seconds?: number; team: boolean };
@@ -44,7 +45,7 @@ export function hasActivity(w: GameScene) {
   const s = w.stats;
   // Un hallazgo es trabajo válido si se ficha la salida de un turno sin reloj.
   if (!w.cfg.duration && w.watch?.enabled && w.watch.data.part === 2) return true;
-  return s.welds + s.residuesRemoved + s.binsEmptied + s.crewRescued + s.creaturesCaptured +
+  return s.packsBroken + s.equipmentCooled + s.cracksRepaired + s.welds + s.residuesRemoved + s.binsEmptied + s.crewRescued + s.creaturesCaptured +
     s.creaturesRepelled + s.fireCellsOut + s.panelsRepaired + s.breachesSealed + s.bodiesRecovered +
     s.curedByPlayer + s.bossesDefeated + s.secretsFound + s.tasksDone > 0;
 }
@@ -161,6 +162,7 @@ export function buildReport(w: GameScene, reason: EndReason): Report {
   const xp = Math.round(Math.max(10, score * 2) * share);
   const dailyScore = w.cfg.mode === 'diaria' && reason === 'time'
     ? s.residuesRemoved * 10 + w.bonus.best * 15 + w.bonus.completed * 120 + clean * 2 + s.tasksDone * 75 : undefined;
+  if (s.packsBroken) stats.push({ label: 'Cercos deshechos', value: String(s.packsBroken), cls: 'good' });
   if (s.covers) stats.push({ label: 'Intervenciones de la tripulación', value: String(s.covers), cls: 'good' });
   if (s.births) stats.push({ label: 'Crías nacidas en la nave', value: String(s.births) });
   if (s.equipmentCooled) stats.push({label:'Equipos enfriados a tiempo',value:String(s.equipmentCooled),cls:'good'});
@@ -169,14 +171,16 @@ export function buildReport(w: GameScene, reason: EndReason): Report {
   if (w.bonus.completed) stats.push({ label: 'Primas triplicadas', value: String(w.bonus.completed), cls: 'good' });
   if (dailyScore !== undefined) stats.unshift({ label: 'Guardia diaria', value: `${dailyScore} puntos`, cls: 'good' });
   const challenge = w.cfg.mode === 'desafio' ? w.missions.challengeGoal() : undefined;
+  const assignment = w.cfg.mode === 'historia' && w.mission ? w.missions.challengeGoal() : undefined;
   if (challenge && reason !== 'time') challenge.done = false;
+  if (assignment && reason !== 'time') assignment.done = false;
   const survived = w.cfg.duration ? (reason === 'time' ? 'Turno completado (06:00)' : `Turno interrumpido a los ${fmtTime(w.t)}`) : `${reason === 'quit' ? 'Salida registrada' : 'Turno interrumpido'} tras ${fmtTime(w.t)} de ${untimedMode}`;
   return {
     empty, stamps: !empty && (reason === 'time' || (reason === 'quit' && !earlyDeparture))
       ? earnStamps(s.residuesRemoved, s.tasksDone, w.bonus.best) : 0,
     doors: w.pairs.completed ? { pairs: w.pairs.completed, team: w.netRole !== 'solo',
       seconds: w.pairs.perfectAt === null ? undefined : Math.ceil(w.pairs.perfectAt) } : undefined,
-    reason, challenge, dailyScore, mode: w.cfg.mode, night: w.cfg.night, seed: w.cfg.seed, grade, gradeLine: pick(GRADE_LINES[grade]), corporate, cleanPct: clean,
+    reason, challenge, assignment, dailyScore, mode: w.cfg.mode, night: w.cfg.night, seed: w.cfg.seed, grade, gradeLine: pick(GRADE_LINES[grade]), corporate, cleanPct: clean,
     stats, ledger, total, xp, badges: empty ? [] : badges, playerCaused: s.playerCaused.slice(0, 6), survived, story: s.story.slice(-6),
   };
 }
