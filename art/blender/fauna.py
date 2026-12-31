@@ -247,6 +247,7 @@ def rasgador(coll):
         B.limb(n, *arms[n], 'cuello')
         B.bone('hoz' + s, mir((0.44, -0.42, 0.72), g), mir((0.30, -0.62, 0.28), g), n + '_2')
         B.bone('quelicero' + s, mir((0.10, -0.40, 0.80), g), mir((0.07, -0.56, 0.62), g), 'cabeza')
+        B.bone('valva' + s, mir((0.115, -0.02, 0.63), g), mir((0.195, -0.02, 0.96), g), 'torax')
     B.rig()
 
     def body(m):
@@ -327,6 +328,32 @@ def rasgador(coll):
             q = curve([c + Vector((0, 0.03, 0.03)), c + Vector((g * 0.05, -0.13, -0.05)), c + Vector((g * 0.02, -0.22, -0.23)), mir((0.27, -0.60, 0.24), g)], 16)
             m.add(tube(q, lambda t: 0.052 * (1 - t) ** 0.55 + 0.002, 10, flat=0.34), 'hueso', 'hoz' + s, 1, lambda p: lerp(1.05, 0.42, smooth(0.46, 0.74, p.z)))
     B.put('invasor', body, reach=0.3)
+
+    def shell(m):
+        # Los dos escudos descansan en el tórax. La garganta queda expuesta al abrirse.
+        for s, g in LR:
+            n = 'valva' + s
+            m.add(ball(0.081, 0.077, 0.067, 14, 8).move((g * 0.121, -0.024, 0.65)), 'tendon', 'torax')
+            for i in range(3):
+                x = 0.156 + i * 0.034
+                y = -0.078 + 0.082 * i
+                h = 0.989 + (0.087 if i == 1 else 0)
+                shaft = [mir(p, g) for p in ((0.108, -0.02, 0.638), (x, y, 0.743),
+                                              (x + 0.063, y + 0.04, h - 0.09), (x + 0.045, y + 0.13, h),
+                                              (x - 0.019, y + 0.2, h + 0.066))]
+                m.add(tube(shaft, [0.038, 0.085, 0.094, 0.048, 0.002], 10, flat=0.65), 'quitina2', n)
+                m.add(spike(shaft[2], shaft[4] + Vector((g * 0.054, 0.04, 0.063)), 0.038, 8,
+                            (g * 0.051, 0.018, 0.036)), 'hueso', n)
+                m.add(tube([p + Vector((g * d, -0.034, 0.01)) for d, p in
+                            zip((0.03, 0.05, 0.06, 0.032), shaft)], [0.002, 0.012, 0.015, 0.003], 6), 'brillo', n)
+            # Láminas sensoriales sobre el cuello y espolones de la mandíbula.
+            for j in range(3):
+                z = 0.68 + j * 0.038
+                m.add(tube([mir(p, g) for p in ((0.018, -0.228, z), (0.084, -0.204, z + 0.021),
+                      (0.121, -0.165, z + 0.053))], [0.004, 0.015, 0.003], 7), 'brillo', 'cuello')
+            m.add(spike(mir((0.086, -0.253, 0.958), g), mir((0.186, -0.21, 1.21), g),
+                        0.05, 10, (g * 0.038, -0.072, 0.025), n=9), 'hueso', 'cabeza')
+    B.put('coraza', shell, reach=0.3)
 
     def set_legs(a, k, lift=0.13):
         for s, g in LR:

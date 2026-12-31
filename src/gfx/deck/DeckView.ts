@@ -47,6 +47,8 @@ export class DeckView {
   private distance = 7.72;
   private zoomTarget = this.distance;
   private follow = new T.Vector2();
+  private huntFrame = 0;
+  private huntOffset = 0;
   private turnH = 0;
   private turnV = 0;
   private incident = new IncidentLight();
@@ -506,9 +508,22 @@ export class DeckView {
       const d = this.distance * Math.max(1, Math.min(1.38, 0.84 / cam.aspect));
       // Plano breve hacia el incidente sin quitar el control ni abandonar al conserje.
       const cue = w.logbook?.cue;
-      const dx = cue ? clamp(cue.x/16 - x, -2.4,2.4) * .28 * shot : 0;
+      // En vertical han de caber los dos flancos. La cámara no persigue a una sola
+      // criatura al cruzarse, ni suma el zoom del aviso al del encuentro.
+      const hunt = w.pack?.echo;
+      let wide = 0, center = 0;
+      if (fx && cam.aspect < .93 && hunt && hunt.until > w.t && !p.isDown) {
+        const a = hunt.a.x / 16 - x, b = hunt.b.x / 16 - x;
+        const nearest = Math.min(Math.hypot(a, hunt.a.y/16 - z), Math.hypot(b, hunt.b.y/16 - z));
+        wide = (1 - T.MathUtils.smoothstep(nearest, 4.5, 7)) * (1 - T.MathUtils.smoothstep(cam.aspect, .62, .93));
+        center = clamp((a + b) * .15, -.62, .62) * wide;
+      }
+      const pull = fx && dt ? blend(5, dt) : 1;
+      this.huntFrame += (wide - this.huntFrame) * pull;
+      this.huntOffset += (center - this.huntOffset) * pull;
+      const dx = this.huntOffset + (cue ? clamp(cue.x/16 - x, -2.4,2.4) * .28 * shot * (1-this.huntFrame) : 0);
       const dz = cue ? clamp(cue.y/16 - z, -1.6,1.6) * .25 * shot : 0;
-      const dolly = d * (1 + shot * .115);
+      const dolly = d * (1 + Math.max(shot * .115, this.huntFrame * .21));
       cam.position.set(this.follow.x + dx, dolly * .736, this.follow.y + dolly * .676 + dz);
       cam.lookAt(this.follow.x + dx, .56, this.follow.y + dz);
     }

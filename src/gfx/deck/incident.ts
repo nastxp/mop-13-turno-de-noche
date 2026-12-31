@@ -59,8 +59,9 @@ export class IncidentLight {
     const e = w.pack?.echo;
     if (e && w.t < e.until) {
       const strength = 4.2 + 1.6 * Math.max(0, 1 - (e.until - w.t) / 4);
-      if (w.map.roomAtPx(e.a.x, e.a.y) === room) this.offer('lead', e.a.x / 16, 1.52, e.a.y / 16, 0xff3650, strength);
-      if (w.map.roomAtPx(e.b.x, e.b.y) === room) this.offer('wing', e.b.x / 16, 1.52, e.b.y / 16, 0xff3650, strength);
+      const glow = e.armored ? (e.openUntil > w.t ? 0x4ceafa : 0xff932d) : 0xff3650;
+      if (w.map.roomAtPx(e.a.x, e.a.y) === room) this.offer('lead', e.a.x / 16, 1.52, e.a.y / 16, glow, strength);
+      if (w.map.roomAtPx(e.b.x, e.b.y) === room) this.offer('wing', e.b.x / 16, 1.52, e.b.y / 16, glow, strength);
     }
     const change = this.choice !== this.current;
     if (this.init && change && light.position.distanceToSquared(this.at) > 2.25 && light.intensity > 0.38) {

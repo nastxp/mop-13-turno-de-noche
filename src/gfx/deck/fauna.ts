@@ -65,6 +65,9 @@ const machines: Record<string, Palette> = {
   rogue: { [Paint.Uniform]: 0xe75a27, [Paint.Accent]: 0x3a3f48, [Paint.Skin]: 0x8a8078, [Paint.Light]: 0xff3a24 },
   rey: { [Paint.Uniform]: 0xb02f44, [Paint.Accent]: 0xffd23f, [Paint.Skin]: 0x7a3a40, [Paint.Light]: 0xff4a24 },
 };
+const shells = ['invasor', 'coraza'];
+const closed: Palette = { [Paint.Uniform]: 0x452726, [Paint.Skin]: 0x452726, [Paint.Accent]: 0xd78130, [Paint.Light]: 0xff6811 };
+const exposed: Palette = { [Paint.Uniform]: 0x253349, [Paint.Skin]: 0x253349, [Paint.Accent]: 0x439bb9, [Paint.Light]: 0x48faff };
 const palettes = new Map<string, Palette>();
 function paletteOf(key: string, ship: ShipStyle) {
   if (machines[key]) return machines[key];
@@ -89,6 +92,7 @@ class Instinct {
   threat = 0;
   listen = 0;
   stalk = 0;
+  aperture = 0;
   walk = 0;
   phase = 0;
   constructor(p: Pose) {
@@ -107,6 +111,7 @@ class Instinct {
     );
     this.slump = follow(this.slump, flags & Hunt.Dead ? 1 : flags & Hunt.Stunned ? 0.55 : 0, 13);
     this.skid = follow(this.skid, flags & Hunt.Skidding ? 1 : 0, 10);
+    if (!immobile) this.aperture = follow(this.aperture, flags & Hunt.Exposed ? 1 : 0, 10);
     this.stalk = follow(this.stalk, flags & Hunt.Stalking ? 1 : 0, 9);
     this.listen = follow(this.listen, flags & Hunt.Listening ? 1 : 0, 7);
     this.threat = follow(this.threat, flags & Hunt.Threat ? 1 : 0, 9);
@@ -197,7 +202,9 @@ export function drawCreature(k: Parts, id: object, key: string, p: Pose, size: n
   const rig = k.rigs.get(id, kind.file);
   if (!rig) return;
   const far = k.far(p.x, p.float + size * .4, p.z);
-  rig.wear(k.finishes, paletteOf(key, ship), kind.parts, [], far);
+  const armored = key === 'invasor' && (flags & Hunt.Armored);
+  if (armored) rig.wear(k.finishes, flags & Hunt.Exposed ? exposed : closed, shells, [], far);
+  else rig.wear(k.finishes, paletteOf(key, ship), kind.parts, [], far);
   let a = movement.get(p);
   if (!a) movement.set(p, (a = new Instinct(p)));
   a.update(p, flags, k.animation.dt * (ship === 'nexo' ? 1.21 : ship === 'aurora' ? 0.9 : 1));
@@ -239,6 +246,16 @@ export function drawCreature(k: Parts, id: object, key: string, p: Pose, size: n
       rig.twist('queliceroR', -.08 * a.listen, -spread, 0);
       rig.twist('aguijon', .25 * a.coil, a.listen * .35 * Math.sin(a.t * 5), 0);
     }
+  }
+  if (armored) {
+    // Bisagras independientes. La mandíbula se destensa al separar las placas.
+    const open = a.aperture;
+    const breath = reduced ? 0 : .035 * Math.sin(4.5 * a.t + rig.seed);
+    const hinge = .07 + open * .94 + breath;
+    rig.twist('valvaL', -.17 * open, .16 * open, -hinge);
+    rig.twist('valvaR', -.17 * open, -.16 * open, hinge);
+    rig.twist('cuello', -.15 * open, 0, 0);
+    rig.twist('mandibula', -.28 * open, 0, 0);
   }
   if (!far) articulate(rig, key, a, flags, reduced);
   const tilt = lifted * Math.sin(k.animation.time * 1.81 + p.x + 0.62 * p.z);

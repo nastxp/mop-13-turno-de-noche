@@ -6,6 +6,7 @@ import type { Prop } from '../../world/ShipMap';
 import { blend } from '../../core/motion';
 import type { Pose } from './motion';
 import type { Rig } from './rig';
+import { Footing } from './footing';
 import { library, Paint, type Palette } from './models';
 import { Mote } from './effects';
 import { linen } from './ship';
@@ -115,6 +116,7 @@ function dressed(k: Parts, id: object, look: Look, x: number, y: number, z: numb
 
 /** Transiciones suaves entre andar, trabajar y salir corriendo con los brazos en alto. */
 class Mood {
+  readonly feet = new Footing();
   work = 0;
   panic = 0;
   gaze = 0;
@@ -140,7 +142,7 @@ const moods = new WeakMap<Pose, Mood>();
 const wrap = (u: number) => u - Math.floor(u);
 
 /** Postura de pie: respiración, zancada, trabajo, pánico, ingravidez y desmayo. */
-function stand(k: Parts, rig: Rig, pose: Pose, working: boolean, scared: boolean, attention = 0) {
+function stand(k: Parts, rig: Rig, pose: Pose, working: boolean, scared: boolean, attention = 0, scale = 0) {
   let mood = moods.get(pose);
   if (!mood) moods.set(pose, (mood = new Mood()));
   mood.update(working, scared, k.animation.dt);
@@ -171,6 +173,7 @@ function stand(k: Parts, rig: Rig, pose: Pose, working: boolean, scared: boolean
     rig.twist('cadera', 0, hips, 0);
     rig.twist('espalda', 0, -hips, 0);
   }
+  mood.feet.update(rig, pose, phase, scale, t);
   // La atención se reparte entre cuello y torso. Pánico, trabajo y caída tienen prioridad.
   mood.gaze += (attention - mood.gaze) * blend(8, k.animation.dt);
   const turn = mood.gaze * calm * up * (1 - 0.48 * run);
@@ -262,7 +265,8 @@ export function crewmate(k: Parts, id: object, role: ProfessionId, pose: Pose, f
       attention = T.MathUtils.clamp(angle, -0.96, 0.96) * (1 - T.MathUtils.smoothstep(Math.abs(angle), 1.15, 1.93))
         * (1 - T.MathUtils.smoothstep(distance, 1.8, 3.4));
   }
-  stand(k, rig, pose, frame === 5 || frame === 6, frame === 7 || frame >= 10, attention);
+  stand(k, rig, pose, frame === 5 || frame === 6, frame === 7 || frame >= 10, attention,
+    !tilt && !k.far(pose.x, .8, pose.z, 7) ? .94 : 0);
   if (frame !== 8 && frame !== 9) express(rig, moods.get(pose)!, flags, k.animation.time, k.animation.dt,
     bearing === undefined ? 0 : bearing / 1000 - pose.yaw);
   blink(rig, k.animation.time, frame === 8 || frame === 9);
@@ -357,7 +361,7 @@ export function janitor(k: Parts, id: object, pose: Pose, look: Look, p: Holder,
   const fold = pose.fold;
   const lift = pov ? -0.13 - 0.08 * fold : 0,
     ahead = pov ? 0.13 - 0.22 * fold : 0;
-  stand(k, rig, pose, false, false);
+  stand(k, rig, pose, false, false, 0, pov || down ? 0 : 1);
   const yaw = pose.yaw;
   k.origin(x, y, z, yaw, 1, pose.roll);
   if (down) {

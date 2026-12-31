@@ -101,4 +101,6 @@ export const Hunt = {
   Impact: 1024,
   FromLeft: 2048,
   Stalking: 4096,
+  Armored: 8192,
+  Exposed: 16384,
 } as const;

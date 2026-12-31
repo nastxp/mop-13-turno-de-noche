@@ -730,6 +730,12 @@ test('Vestuario y fauna 3D, selección de nave, cambios y cancelación', { timeo
     await p.click('[data-ship=' + ship + ']');
     assert.equal(await p.getAttribute('[data-ship=' + ship + ']', 'aria-pressed'), 'true');
   }
+  await p.click('[data-specimen=centinela]');
+  assert.equal(await p.innerText('[data-k=species]').then(s=>s.toLowerCase()), 'centinela');
+  for(const name of ['zoom','action']) {
+    await p.click('[data-preview='+name+']');
+    assert.equal(await p.getAttribute('[data-preview='+name+']','aria-pressed'),'true');
+  }
   await p.click('[data-specimen=rata]');
   await click(p, 'select');
   await p.reload();
@@ -1229,7 +1235,13 @@ test('Desafío con jefe desde sala, intento fallido, revancha y victoria en el e
   await click(p, 'mp');
   await click(p, 'create');
   await click(p, 'coopchallenge');
-  assert.equal(await p.locator('[data-ch]').count(), 14);
+  const modes=await p.locator('[data-ch]').evaluateAll(nodes=>nodes.map(n=>n.dataset.ch));
+  assert.equal(new Set(modes).size,modes.length);
+  assert.deepEqual(modes.sort(),[
+    'sin_agua','oscuridad','expres','solo_fregona','m_invasion','m_inspeccion','m_plaga_bano',
+    'm_banquete','m_gravedad_cero','m_reina_moho','m_ultima_descarga','m_rebelion','m_fiesta',
+    'm_fatiga','m_fusion','m_cerco','m_coraza',
+  ].sort());
   await click(p, 'back');
   await click(p, 'coopchallenge');
   await p.click('[data-ch=m_reina_moho]');
@@ -1952,6 +1964,36 @@ test('Cooperativo · un cuerpo, reconexión inicial y radar compartido sin dupli
     const h = __mop.scene().emerg.hull;
     return !h.current && h.plates.length === 1;
   });
+  // Segunda intervención. El invitado juega por HTTP con latencia y el anfitrión por WebSocket.
+  await guest.waitForFunction(()=>__mop.scene().scanLeft<=0);
+  const cdp=await guest.context().newCDPSession(guest);
+  await cdp.send('Network.enable');
+  await cdp.send('Network.emulateNetworkConditions', {
+    offline:false,latency:80,downloadThroughput:650000,uploadThroughput:170000,
+  });
+  const score=await host.evaluate(()=>{
+    const w=__mop.scene(), target=w.players.find(p=>p.kind==='remote');
+    const summon=()=>w.spawnCreature('invasor',target.x,target.y,1,'la baliza',true);
+    w.rules.add('coraza');
+    w.pack.start(summon(),summon(),target,true);
+    return w.stats.packsBroken;
+  });
+  await guest.waitForFunction(()=>{
+    const w=__mop.scene();
+    return w.pack.echo?.armored && w.pack.inRange(w.player);
+  });
+  await guest.evaluate(()=>__mop.scene().scan());
+  await host.waitForFunction(()=>__mop.scene().pack.active?.openUntil>__mop.scene().t);
+  await guest.waitForFunction(()=>__mop.scene().pack.echo?.openUntil>__mop.scene().t);
+  const scored=await host.evaluate(()=>{
+    const w=__mop.scene(), {lead,wing}=w.pack.active;
+    lead.foam(.4,true);
+    wing.foam(.4,true);
+    return w.stats.packsBroken;
+  });
+  assert.equal(scored,score+1);
+  await guest.waitForFunction(()=>!__mop.scene().pack.echo);
+  await cdp.detach();
 });
 
 test(
@@ -2574,4 +2616,75 @@ test('Beta 7.3 · rescate de un compañero, sobrecarga en cadena y misión de Hi
   assert.deepEqual(a.late,{before:true,open:false,burnt:true,panel:true,cooled:1});
   assert.equal(a.night,5);
   assert.equal(a.recorded,false);
+});
+
+test('Beta 7.4 · Coraza viva en móvil, cambio a POV y retirada por impacto real', {timeout:200000}, async t=>{
+  const p=await page(t,{touch:true,save:{settings:{view:'deck',viewSet:true,ship:'aurora',master:0,lightMode:true}}});
+  p.setDefaultTimeout(105000);
+  await p.setViewportSize({width:390,height:644});
+  await p.fill('[data-k=seed]','SALA');
+  await click(p,'modes');
+  await click(p,'challenges');
+  await p.tap('[data-ch=m_coraza]');
+  assert.match(await p.innerText('.brief'),/Dispersar 2 parejas de Centinelas/);
+  await click(p,'go');
+  await p.waitForFunction(()=>__mop.scene().started);
+  const first=await p.evaluate(()=>{
+    const w=__mop.scene(), h=w.player;
+    w.game.loop.sleep();
+    w.t=6.1;
+    w.pack.update();
+    const {lead,wing}=w.pack.active;
+    for(let i=0;i<600 && !w.pack.inRange(h);i++){
+      w.t+=1/60;
+      w.pack.update();
+      lead.update(1/60);wing.update(1/60);
+    }
+    lead.foam(.5,true);wing.freeze(.5,true);
+    w.ui.updateHud(w.hudState());
+    w.deck.render();
+    return [w.pack.packet()?.armored,lead.foamT,wing.freezeT,w.stats.packsBroken,w.cfg.duration];
+  });
+  assert.deepEqual(first,[true,0,0,0,150]);
+  assert.match(await p.innerText('[data-k=scanHint]'),/PULSO/);
+  await p.tap('[data-k=scan]');
+  const state=await p.evaluate(()=>{
+    const w=__mop.scene();
+    w.ui.updateHud(w.hudState());
+    const a=w.emerg.alerts().find(a=>a.id==='cerco');
+    return [w.stats.packsBroken,Math.round(a.timer),a.timerLabel];
+  });
+  assert.deepEqual(state,[0,7,'Cierre en']);
+  assert.match(await p.innerText('[data-k=scanHint]'),/ESPUMA/);
+  await p.tap('[data-k=scan]');
+  assert.equal(await p.evaluate(()=>__mop.scene().player.tool),'espuma');
+  const end=await p.evaluate(()=>{
+    const w=__mop.scene(), h=w.player;
+    w.deck.toggle();
+    const shots=[];
+    for(const t of [0,56]){
+      if(t){
+        w.t=t;
+        w.pack.update();
+      }
+      const {lead,wing}=w.pack.active;
+      h.x=12*16+8;
+      h.y=13*16+10;
+      h.facing='right';
+      h.aim={x:1,y:0};
+      Object.assign(wing,{x:h.x+30,y:h.y});
+      if(t) w.watch.scan(h);
+      lead.update(.016);wing.update(.016);
+      if(!t) w.deck.render();
+      for(let i=0;i<55 && w.pack.active;i++){
+        w.cleaning.use(h,1/60);
+        w.cleaning.update(1/60);
+      }
+      w.cleaning.stopLoops();
+      w.missions.update(1);
+      shots.push([w.stats.packsBroken,wing.foamT>0,w.missions.challengeGoal().done]);
+    }
+    return [shots,w.view,!w.pack.packet()];
+  });
+  assert.deepEqual(end,[[[1,true,false],[2,true,true]],'pov',true]);
 });

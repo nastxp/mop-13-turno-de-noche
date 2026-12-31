@@ -131,6 +131,7 @@ export class Creature extends Actor {
   private broodAfter = 0;
   private coverTarget: Crew | null = null;
   packRole:0|1|2 = 0;
+  carapace = false;
   get canJoinPack() { return this.w.t >= this.distractedUntil; }
   private distractedUntil = 0;
   private nextDistraction = 0;
@@ -248,7 +249,9 @@ export class Creature extends Actor {
       (target ? Hunt.Threat : 0) | (this.windupT > 0 ? Hunt.Windup : 0) | (this.lungeT > 0 ? Hunt.Pounce : 0)
       | (this.listening ? Hunt.Listening : 0) | (bite ? Hunt.Bite : 0) | (this.state === 'eat' || this.state === 'chew' ? Hunt.Eating : 0);
     const hit = this.w.t < this.recoilUntil && this.alive && this.freezeT <= 0 ? Hunt.Impact | this.recoilSide : 0;
-    cues.set(this.sprite, ['hunt', Math.round(this.heading*1000), flags | hit | (this.packRole && !this.stunned ? Hunt.Stalking : 0)]);
+    const plating = this.carapace ? Hunt.Armored |
+      (!this.packRole || (this.w.pack.active?.openUntil ?? 0) > this.w.t ? Hunt.Exposed : 0) : 0;
+    cues.set(this.sprite, ['hunt', Math.round(this.heading*1000), flags | hit | plating | (this.packRole && !this.stunned ? Hunt.Stalking : 0)]);
   }
 
   private follow(dt: number, speed: number): boolean {
@@ -389,7 +392,7 @@ export class Creature extends Actor {
 
   foam(amount: number, byPlayer = false) {
     if (!this.alive || this.state === 'hiding') return;
-    if (byPlayer && this.packRole) this.w.pack.stop(this,'espuma');
+    if (byPlayer && this.packRole && this.w.pack.stop(this,'espuma')) return;
     this.foamT = Math.min(6 * this.foamMul, this.foamT + amount * this.foamMul);
     if (this.species === 'insecto') { this.die(); return; }
     if (byPlayer) this.provoke('player');
@@ -397,7 +400,7 @@ export class Creature extends Actor {
 
   freeze(amount: number, byPlayer = false) {
     if (!this.alive || this.state === 'hiding') return;
-    if (byPlayer && this.packRole) this.w.pack.stop(this,'hielo');
+    if (byPlayer && this.packRole && this.w.pack.stop(this,'hielo')) return;
     this.freezeT = Math.min(7, this.freezeT + amount);
     if (byPlayer) this.provoke('player');
   }

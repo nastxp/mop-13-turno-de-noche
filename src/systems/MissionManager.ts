@@ -62,7 +62,8 @@ export class MissionManager {
     const dur = w.cfg.duration ?? 600;
     const rules = w.rules;
     const mission = w.mission;
-    if (rules.has('cerco')) this.add({ kind: 'stat', title: 'Romper 2 de los 3 cercos', target: 2, reward: 30, stat: 'packsBroken' });
+    if (rules.has('coraza')) this.add({ kind: 'stat', title: 'Dispersar 2 parejas de Centinelas', target: 2, reward: 30, stat: 'packsBroken' });
+    else if (rules.has('cerco')) this.add({ kind: 'stat', title: 'Romper 2 de los 3 cercos', target: 2, reward: 30, stat: 'packsBroken' });
     if (rules.has('fusion')) this.add({ kind: 'stat', title: 'Enfriar 2 equipos con espuma', target: 2, reward: 30, stat: 'equipmentCooled' });
     if (rules.has('fatiga')) this.add({ kind: 'stat', title: 'Reforzar 2 de las 3 fisuras', target: 2, reward: 30, stat: 'cracksRepaired' });
     // las tareas de limpieza nunca deben empezar ya cumplidas

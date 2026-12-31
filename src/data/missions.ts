@@ -1,7 +1,7 @@
 /** Misiones especiales, campaña y desafíos (Fase 3 y 4). */
 export type MissionRule =
   | 'plaga' | 'banquete' | 'gravedad_cero' | 'epidemia' | 'inspector' | 'moho' | 'rebelion' | 'inundacion'
-  | 'fiesta_total' | 'diplomaticos' | 'invasion' | 'sin_agua' | 'oscuridad' | 'expres' | 'solo_fregona' | 'zen' | 'caos' | 'fatiga' | 'fusion' | 'cerco';
+  | 'fiesta_total' | 'diplomaticos' | 'invasion' | 'sin_agua' | 'oscuridad' | 'expres' | 'solo_fregona' | 'zen' | 'caos' | 'fatiga' | 'fusion' | 'cerco' | 'coraza';
 
 export interface MissionDef {
   id: string;
@@ -60,6 +60,11 @@ export const MISSIONS: Record<string, MissionDef> = {
     id: 'fiesta', name: 'Fiesta intergaláctica', rules: ['fiesta_total', 'diplomaticos'], forced: ['fiesta', 'fiesta'],
     desc: 'Una celebración diplomática multiespecie. Lo que pueda salir mal, saldrá mal.',
     memo: 'Hoy se celebra la Fiesta de la Amistad Intergaláctica. Asisten tres especies con costumbres higiénicas incompatibles. Termina con la moral de la tripulación al 60 % o más.',
+  },
+  coraza: {
+    id: 'coraza', name: 'Coraza viva', rules: ['coraza'], forced: [], duration: 150,
+    desc: 'Dos Centinelas te rodean. Abre sus placas con el radar y rocía a uno con espuma. Supera dos de los tres cercos.',
+    memo: 'Elige la espuma (2). A menos de cuatro casillas y sin paredes en medio, toca PULSO en el reloj o pulsa G. Cuando las placas se abran y brillen en azul, apunta a cualquiera de los dos y rocía. Tienes hasta 7 segundos. Si fallas un cerco, la siguiente pareja te dará más tiempo.',
   },
   cerco: {
     id: 'cerco', name: 'Romper el cerco', rules: ['cerco'], forced: [], duration: 150,

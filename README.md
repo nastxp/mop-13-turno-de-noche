@@ -4,7 +4,11 @@
 
 **Trabajo Fin de Máster · Máster de Desarrollo con IA**
 
-**[Beta 7.3 · Romper el cerco](docs/BETA-7.md)**
+**[Beta 7.4 · Coraza viva](docs/BETA-7.md)**
+
+En **Más modos → Desafíos → Coraza viva**, espera a que el reloj indique PULSO. Tócalo o pulsa G para abrir las placas de los Centinelas. Cuando veas el azul, toca ESPUMA en el reloj o pulsa 2 y rocía a uno. Dispersa dos de las tres parejas y sobrevive al turno.
+
+En **Mi conserje → Vestuario** usa Detalle y Acción para ver el respirador y el trabajo con la fregona. En **Nave → Centinela** puedes abrir las placas y girar la criatura para examinar las branquias. El apoyo de las botas se corrige durante la zancada del conserje y de los tripulantes cercanos.
 
 Entra en **Más modos → Desafíos → Romper el cerco**. Dos Rasgadores te siguen por rutas diferentes. Cuando el reloj indique **PULSO**, tócalo o pulsa G. También puedes rociar a uno con espuma. Desbarata dos de las tres emboscadas y sobrevive hasta las 06:00. El turno dura dos minutos y medio.
 

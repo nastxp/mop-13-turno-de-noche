@@ -434,6 +434,23 @@ def helmet(m, dark_visor):
     m.add(box(0.137, 0.025, 0.049, 0.009, 2).warp(lambda p: (p.x, p.y - 2.4 * p.x * p.x, p.z)).move(HC + Vector((0, 0.193, -0.026))), 'oscuro', H)
     for j in range(-2, 3):
         m.add(box(0.015, 0.005, 0.017, 0.002, 1).move(HC + Vector((j * 0.022, 0.206 - 0.00115 * j * j, -0.026))), 'luz' if abs(j) < 2 else 'metal', H)
+    if dark_visor:
+        # Reguladores de aire laterales, racores y dos latiguillos protegidos.
+        # Todo gira con el casco, incluso al mirar hacia una consola.
+        for g in (1, -1):
+            c = HC + Vector((g * 0.113, -0.113, -0.111))
+            axis = rot(math.pi / 2 + 0.28, 0, g * 0.45)
+            for r, depth, offset, mat in ((0.048, 0.044, 0, 'goma'), (0.043, 0.026, 0.025, 'metal'),
+                                          (0.036, 0.013, 0.04, 'negro')):
+                m.add(cyl(r, depth, seg=16, bev=0.003).move((0, 0, offset)).move(c, axis), mat, H)
+            m.add(ring(0.036, 0.003, 18, 5).move((0, 0, 0.045)).move(c, axis), 'laton', H)
+            for i in range(-2, 3):
+                m.add(box(0.058 - 0.005 * i * i, 0.005, 0.005).move((0, i * 0.011, 0.047)).move(c, axis), 'metal', H)
+            pts = curve([c, HC + Vector((g * 0.174, -0.093, -0.111)),
+                         HC + Vector((g * 0.211, -0.037, -0.084)), HC + Vector((g * 0.20, 0.01, -0.04))], 18)
+            m.add(tube(pts, lambda t: 0.012 + 0.0016 * math.cos(16 * math.pi * t), 8), 'goma', H)
+            for i in (4, 14):
+                m.add(tube(pts[i:i+2], 0.015, 9), 'laton', H)
     # mentonera y anillo de cuello
     m.add(box(0.150, 0.056, 0.040, 0.014, 2, 0.05).warp(lambda p: (p.x, p.y + 2.6 * p.x * p.x, p.z)).move(HC + Vector((0, -0.127, -0.150)), (-0.5, 0, 0)), 'oscuro', H)
     for i in range(5):

@@ -529,9 +529,12 @@ export class EmergencySystem {
     const hunt=w.pack?.active;
     if (hunt) {
       const {x,y}=hunt.lead;
-      out.push({id:'cerco',icon:'invasor',title:'Cerco · Radar o espuma',room:w.map.roomAtPx(x,y) ?? 'pasillo',
-        x,y,sev:3,timer:Math.max(0,hunt.until-w.t),timerLabel:'Ataque en',
-        risk:'Cuando veas PULSO en el reloj, tócalo o pulsa G. También puedes usar espuma sobre cualquiera de los dos.'});
+      const open = hunt.openUntil > w.t;
+      const title = hunt.armored ? (open ? 'Placas abiertas · Espuma' : 'Centinelas · Radar') : 'Cerco · Radar o espuma';
+      out.push({id:'cerco',icon:'invasor',title,room:w.map.roomAtPx(x,y) ?? 'pasillo',
+        x,y,sev:3,timer:Math.max(0,(open ? hunt.openUntil : hunt.until)-w.t),timerLabel:open ? 'Cierre en' : 'Ataque en',
+        risk:hunt.armored ? (open ? 'Apunta con la espuma a cualquiera de los dos antes del cierre.' :
+          'Acércate a uno. Toca PULSO en el reloj o pulsa G y luego rocía con espuma.') : 'Cuando veas PULSO en el reloj, tócalo o pulsa G. También puedes usar espuma sobre cualquiera de los dos.'});
     }
     // criaturas agrupadas por especie y sala (un enjambre = una alerta)
     const groups = new Map<string, { c: (typeof w.creatures)[number]; n: number; room: RoomId; hidden: boolean }>();

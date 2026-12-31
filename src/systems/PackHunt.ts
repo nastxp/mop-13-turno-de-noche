@@ -6,8 +6,9 @@ import type { GameScene } from '../scenes/GameScene';
 import { visible } from './watchActions';
 
 type Point = { x: number; y: number };
-type Pair = { lead: Creature; wing: Creature; target: Player | Crew; until: number; side: number; beacon: boolean };
-type Echo = { a: Point; b: Point; until: number };
+type Shell = { armored: boolean; openUntil: number };
+type Pair = Shell & { lead: Creature; wing: Creature; target: Player | Crew; until: number; side: number; beacon: boolean };
+type Echo = Shell & { a: Point; b: Point; until: number };
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const coords = (p: Point) => ({ x: Math.round(p.x), y: Math.round(p.y) });
 
@@ -20,18 +21,20 @@ export class PackHunt {
   private round = 0;
   private waveAt = 6;
   private responseAt = 0;
+  private grace = 0;
+  private blockAt = 0;
   private reachable = true;
   private warning = false;
   constructor(private w: GameScene) {}
 
   get echo(): Echo | undefined {
     const a = this.active;
-    return a ? { a: a.lead, b: a.wing, until: a.until } : this.remote;
+    return a ? { a: a.lead, b: a.wing, until: a.until, armored: a.armored, openUntil: a.openUntil } : this.remote;
   }
 
   packet() {
     const a = this.active;
-    if (a) return { a: coords(a.lead), b: coords(a.wing), until: a.until };
+    if (a) return { a: coords(a.lead), b: coords(a.wing), until: a.until, armored: a.armored, openUntil: a.openUntil };
   }
 
   inRange(p: Player) {
@@ -43,6 +46,19 @@ export class PackHunt {
 
   scan(p: Player) {
     if (this.w.netRole === 'client' || !this.active || !this.inRange(p) || this.w.ship.zeroG || this.w.over) return false;
+    const a = this.active, w = this.w;
+    if (a.armored) {
+      // Un segundo jugador no acumula pulsos. Un pulso al límite aún permite cambiar de herramienta.
+      if (w.t < a.openUntil) return false;
+      a.until = Math.max(a.until, w.t + 4);
+      a.openUntil = Math.min(a.until, w.t + 7);
+      a.side = -a.side;
+      this.planAt = w.t;
+      this.warning = false;
+      w.soundAt('break', a.lead.x, a.lead.y, 0.8, 1.3);
+      w.logbook.shot('Placas abiertas', 'Rocía a uno con espuma · ' + Math.ceil(a.openUntil - w.t) + ' s', a.lead.x, a.lead.y, true);
+      return true;
+    }
     this.end('radar');
     return true;
   }
@@ -56,8 +72,18 @@ export class PackHunt {
       a &&
       this.w.t < a.until &&
       (a.lead === c || a.wing === c)
-    )
+    ) {
+      if (a.armored && this.w.t >= a.openUntil) {
+        if (this.w.t >= this.blockAt) {
+          this.blockAt = this.w.t + 2.5;
+          this.w.soundAt('stalk', c.x, c.y, 0.62, 1.32);
+          this.w.logbook.shot('Coraza cerrada', 'Usa el pulso del reloj a corta distancia', c.x, c.y, true);
+        }
+        return true;
+      }
       this.end(tool);
+    }
+    return false; // El líquido solo rebota si las placas están cerradas.
   }
 
   private end(reason: 'radar' | 'espuma' | 'hielo' | 'timeout' | 'lost') {
@@ -76,6 +102,7 @@ export class PackHunt {
     if (won) {
       if ('health' in a.target && a.target.available && !a.target.hidden) a.target.savedFromPack();
       w.stats.packsBroken++;
+      if (a.armored) this.grace = Math.max(-2, this.grace - 1);
       if (w.stats.story.length < 80) w.stats.story.push('Cerco roto con ' + reason + '. Los Rasgadores se retiraron.');
       w.logbook.shot('Cerco roto', 'La pareja se retira · ' + reason, a.target.x, a.target.y, true);
       w.soundAt('doorReady', a.lead.x, a.lead.y, 0.6);
@@ -84,6 +111,7 @@ export class PackHunt {
       this.round--;
       this.waveAt = w.t + 10;
     } else if (reason === 'timeout') {
+      if (a.armored) this.grace = Math.min(4, this.grace + 2);
       w.logbook.shot('¡Al ataque!', 'Esquiva el salto o usa espuma', a.target.x, a.target.y, a.beacon);
     }
   }
@@ -91,10 +119,16 @@ export class PackHunt {
   private start(lead: Creature, wing: Creature, target: Player | Crew, beacon: boolean) {
     const w = this.w;
     const cross = (lead.x - target.x) * (wing.y - target.y) - (lead.y - target.y) * (wing.x - target.x);
-    this.active = { lead, wing, target, until: w.t + (beacon ? 12 : 4.5), side: cross < 0 ? -1 : 1, beacon };
+    const armored = beacon ? w.rules.has('coraza') :
+      (lead.carapace || wing.carapace || (w.rules.has('invasion') && w.t > 75 &&
+        w.player.available.includes('espuma') && w.stats.packsBroken > 0));
+    const duration = armored ? 16 + this.grace : beacon ? 12 : 4.5;
+    this.active = { lead, wing, target, armored, openUntil: 0, until: w.t + duration, side: cross < 0 ? -1 : 1, beacon };
+    this.blockAt = 0;
     lead.packRole = 1;
     wing.packRole = 2;
     for (const c of [lead, wing]) {
+      c.carapace = armored;
       c.state = 'chase';
       c.chaseTarget = target;
       c.setEmote('alert', 1.25);
@@ -105,7 +139,7 @@ export class PackHunt {
     w.soundAt('stalk', lead.x, lead.y, 0.95, 0.8);
     w.logbook.shot(
       beacon ? 'Cerco ' + this.round + ' de 3' : 'Caza en pareja',
-      'Acércate y usa el radar o la espuma',
+      armored ? 'Centinelas · Primero radar, luego espuma' : 'Acércate y usa el radar o la espuma',
       lead.x,
       lead.y,
       beacon,
@@ -205,6 +239,11 @@ export class PackHunt {
         this.end('lost');
       else if (w.t >= a.until) this.end('timeout');
       else {
+        if (a.openUntil && w.t >= a.openUntil) {
+          a.openUntil = 0;
+          w.soundAt('stalk', a.lead.x, a.lead.y, 0.8, 0.6);
+          w.logbook.shot('Placas cerradas', 'Espera a que el radar vuelva a estar listo', a.lead.x, a.lead.y, a.beacon);
+        }
         // El segundo chasquido llega desde el flanco real, también para cada invitado.
         if (w.t >= this.responseAt) {
           this.responseAt = Infinity;
@@ -223,7 +262,7 @@ export class PackHunt {
     }
     if (w.t < this.next || w.ship.zeroG) return;
     this.next = w.t + 0.5;
-    if (w.rules.has('cerco')) return this.wave(w.player);
+    if (w.rules.has('cerco') || w.rules.has('coraza')) return this.wave(w.player);
     if (w.watch.data.pace === 'respiro') return;
     // En un abordaje normal solo coordinan cazadores que ya han visto a la misma presa.
     const ready = (c: Creature) =>

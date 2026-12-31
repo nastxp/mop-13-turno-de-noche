@@ -15,7 +15,7 @@ export interface Exhibit {
   ship: ShipStyle;
   uniform?: string;
   hat?: HatStyle;
-  specimen?: 'invasor' | 'rata' | 'glorp';
+  specimen?: 'invasor' | 'centinela' | 'rata' | 'glorp';
 }
 
 /** El vestuario y el catálogo usan la misma malla, los mismos materiales y el mismo equipo que la partida. */
@@ -43,7 +43,8 @@ export function showroom(canvas: HTMLCanvasElement, model: Exhibit, reduced: boo
   const env = hangar();
   scene.environment = env;
   scene.background = new T.Color(0x07121b);
-  scene.fog = new T.Fog(0x07121b, 3.8, 7.3);
+  const depth = new T.Fog(0x07121b, 3.8, 7.3);
+  scene.fog = depth;
   renderer.toneMapping = T.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
   renderer.setPixelRatio(Math.min(lite ? 1 : 3, window.devicePixelRatio || 1));
@@ -52,7 +53,7 @@ export function showroom(canvas: HTMLCanvasElement, model: Exhibit, reduced: boo
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
   key.castShadow = true;
-  const shadowSize = lite ? 768 : 2048;
+  const shadowSize = lite ? 768 : matchMedia('(pointer: coarse)').matches ? 1024 : 2048;
   key.shadow.mapSize.set(shadowSize, shadowSize);
   Object.assign(key.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: .1, far: 14 });
   key.shadow.camera.updateProjectionMatrix();
@@ -104,6 +105,15 @@ export function showroom(canvas: HTMLCanvasElement, model: Exhibit, reduced: boo
       options,
     ),
   );
+  let detail = false, action = false, zoom = 0;
+  parent.querySelectorAll<HTMLButtonElement>('[data-preview]').forEach(button => {
+    button.addEventListener('click', () => {
+      if (button.dataset.preview === 'zoom') detail = !detail;
+      else action = !action;
+      button.setAttribute('aria-pressed', String(button.dataset.preview === 'zoom' ? detail : action));
+      dirty = true;
+    }, options);
+  });
   parent.addEventListener(
     'click',
     () => {
@@ -134,16 +144,19 @@ export function showroom(canvas: HTMLCanvasElement, model: Exhibit, reduced: boo
     )
       renderer.setSize(w, h, false);
     const hull = fleet[model.ship];
-    const creature = model.specimen;
+    const sentinel = model.specimen === 'centinela';
+    const creature = sentinel ? 'invasor' : model.specimen;
     rim.color.setHex(hull.lamp);
     side.color.setHex(hull.spill);
     camera.aspect = w / h;
-    const look = creature ? 0.67 : 0.8;
-    camera.position.set(
-      0,
-      creature ? 1.26 : 1.04,
-      Math.max(creature ? 3.32 : 3.61, (creature ? 3.34 : 2.22) / camera.aspect),
-    );
+    zoom = reduced ? Number(detail) : T.MathUtils.damp(zoom, Number(detail), 13, dt);
+    const look = creature ? 0.67 + .13 * zoom : 0.8 + .438 * zoom;
+    const full = Math.max(creature ? 3.32 : 3.61, (creature ? 3.34 : 2.22) / camera.aspect);
+    const close = Math.max(creature ? 2.25 : 1.56, (creature ? 2.26 : 1.26) / camera.aspect);
+    camera.position.set(0, creature ? 1.26 + .21 * zoom : 1.04 + .36 * zoom, T.MathUtils.lerp(full, close, zoom));
+    // La pared retrocede en la bruma sin velar la cara al acercar el objetivo.
+    depth.near = camera.position.z + .42;
+    depth.far = camera.position.z + 2.92;
     camera.lookAt(0, look, 0);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
@@ -167,7 +180,8 @@ export function showroom(canvas: HTMLCanvasElement, model: Exhibit, reduced: boo
     if (creature) {
       // Una secuencia breve muestra la anticipación y el apoyo al aterrizar.
       const cycle = t % 6;
-      const cue = cycle < 1.8 ? Hunt.Listening : cycle < 3.4 ? Hunt.Threat :
+      const cue = sentinel ? Hunt.Armored | (action ? Hunt.Exposed : Hunt.Stalking)
+        : action ? Hunt.Windup | Hunt.Threat : cycle < 1.8 ? Hunt.Listening : cycle < 3.4 ? Hunt.Threat :
         cycle < 4.04 ? Hunt.Threat | Hunt.Windup : cycle < 4.32 ? Hunt.Pounce :
         cycle < 4.57 ? Hunt.Bite : 0;
       drawCreature(
@@ -180,7 +194,12 @@ export function showroom(canvas: HTMLCanvasElement, model: Exhibit, reduced: boo
         model.ship,
         reduced,
       );
-    } else janitor(kit, pose, pose, heroLook(model.uniform!, model.hat!), holder, false, 0, 0, false);
+    } else {
+      pose.use = reduced ? Number(action) : T.MathUtils.damp(pose.use, Number(action), 12, dt);
+      pose.swing = reduced ? .84 : t * 7.5;
+      holder.using = action;
+      janitor(kit, pose, pose, heroLook(model.uniform!, model.hat!), holder, false, 0, 0, false);
+    }
     kit.finish();
     renderer.render(scene, camera);
   }

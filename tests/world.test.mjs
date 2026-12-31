@@ -910,3 +910,130 @@ test('Caza en pareja · rutas transitables en distintas naves, sin sumar por ret
     assert.equal(w.stats.packsBroken,1);
   }
 });
+
+test('Beta 7.4 · las botas del GLB mantienen el apoyo y las placas tienen dos bisagras', async t => {
+  const { Footing } = await vite.ssrLoadModule('/src/gfx/deck/footing.ts');
+  const { AnimationMixer, Vector3, Quaternion } = await import('three');
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+  const { MeshoptDecoder } = await import('three/addons/libs/meshopt_decoder.module.js');
+  const { readFile } = await import('node:fs/promises');
+  const load = async name => {
+    const bytes = await readFile('src/gfx/deck/models/' + name + '.glb');
+    return new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(Uint8Array.from(bytes).buffer, '');
+  };
+  const alien = (await load('invasor')).scene;
+  for (const side of ['L','R']) {
+    const bone = alien.getObjectByName('valva'+side);
+    assert.equal(bone.parent.name, 'torax');
+    for (const key of ['coraza','coraza~']) {
+      const mesh = alien.getObjectByName(key);
+      const slot = mesh.skeleton.bones.indexOf(bone);
+      assert.ok(slot >= 0);
+      assert.ok(mesh.geometry.attributes.skinIndex.array.includes(slot));
+    }
+  }
+  const model = await load('traje');
+  const rig = {bone:n=>model.scene.getObjectByName(n)};
+  const clip = model.animations.find(c=>c.name==='correr');
+  const mixer = new AnimationMixer(model.scene);
+  mixer.clipAction(clip).play();
+  for (const hz of [30,60,90,144]) {
+    const feet = new Footing();
+    const pose = new Pose(0,0,0);
+    pose.weight = 1;
+    const stride = 2*stepLength(3.875);
+    let anchor, raw=0, corrected=0, count=0;
+    for (let frame=0;frame<2*hz;frame++) {
+      const time = frame/hz;
+      pose.z = 3.875*time;
+      const phase = (pose.z/stride)%1;
+      mixer.setTime(phase*clip.duration);
+      const cycle = (phase+.75)%1, contact = cycle%.5;
+      const side = cycle<.5?'L':'R';
+      const [a,b,c] = ['muslo','espinilla','pie'].map(n=>rig.bone(n+side));
+      const saved = [a,b,c].map(n=>n.quaternion.clone());
+      const point = () => c.getWorldPosition(new Vector3()).add(new Vector3(0,0,pose.z));
+      const before = point(), angle = c.getWorldQuaternion(new Quaternion());
+      feet.update(rig,pose,phase,1,time);
+      const after = point();
+      assert.ok(c.getWorldQuaternion(new Quaternion()).angleTo(angle)<.0001);
+      if (contact>=.36) {
+        assert.ok(before.distanceTo(after)<1e-6);
+        anchor = undefined;
+      } else if (!anchor) anchor=before;
+      else if (contact>=.065 && contact<=.22) {
+        raw+=Math.abs(before.z-anchor.z);
+        corrected+=Math.abs(after.z-anchor.z);
+        count++;
+      }
+      [a,b,c].forEach((n,i)=>n.quaternion.copy(saved[i]));
+    }
+    t.diagnostic(hz+' Hz, deriva media en casillas '+(raw/count).toFixed(4)+' → '+(corrected/count).toFixed(4));
+    assert.ok(count>10 && raw>.01 && corrected < raw*.65);
+    for(const state of [{float:.2,roll:0},{float:0,roll:.5},{float:0,roll:0,weight:0}]){
+      Object.assign(pose,state);
+      feet.update({bone(){throw Error('Se intentó fijar la bota en el aire o al caer')}},pose,.4,1,3);
+    }
+  }
+});
+
+test('Beta 7.4 · placas cerradas, pulso compartido, cierre, compensación y huida', async () => {
+  const {PackHunt}=await vite.ssrLoadModule('/src/systems/PackHunt.ts');
+  const rng=new Rng(1234), map=new ShipMap(rng), nav=new Navigation(map);
+  const at=(x,y)=>({x,y,vx:0,vy:0,tile(){return {tx:Math.floor(this.x/16),ty:Math.floor(this.y/16)}}});
+  const q=map.tileCenter(map.spawn.tx, map.spawn.ty);
+  const p={...at(q.x,q.y),active:true};
+  const w={map,nav,rng,started:true,ship:{zeroG:false},t:7,netRole:'host',watch:{enabled:true,data:{}},
+    players:[p],player:p,crew:[],creatures:[],rules:new Set(['coraza']),emerg:{fireAt(){}},
+    logbook:{shot(){}},soundAt(){},stats:{packsBroken:0,story:[]},
+    spawnCreature(species,x,y){
+      const c={...at(x,y),species,alive:true,setEmote(){},retreat(){this.state='escape'},provoke(){this.state='attack'}};
+      w.creatures.push(c);
+      return c;
+    }};
+  const hunt=new PackHunt(w);
+  hunt.update();
+  let a=hunt.active;
+  assert.ok(a.armored && a.lead.carapace && a.wing.carapace);
+  assert.equal(hunt.scan(p),false);
+  assert.equal(hunt.stop(a.lead,'espuma'),true);
+  assert.equal(hunt.stop(a.wing,'hielo'),true);
+  Object.assign(a.lead,q);
+  assert.ok(hunt.scan(p));
+  assert.equal(w.stats.packsBroken,0);
+  assert.equal(hunt.packet().openUntil,w.t+7);
+  const replica=new PackHunt({...w,netRole:'client'});
+  replica.remote=hunt.packet();
+  assert.ok(replica.echo.armored && replica.echo.openUntil===a.openUntil);
+  assert.equal(replica.scan(p),false);
+  w.t++;
+  assert.equal(hunt.scan(p),false);
+  w.t=a.openUntil;
+  assert.equal(hunt.stop(a.lead,'espuma'),true);
+  hunt.update();
+  assert.equal(hunt.packet().openUntil,0);
+  w.t=a.until;
+  hunt.update();
+  assert.equal(w.stats.packsBroken,0);
+  assert.equal(a.lead.state,'attack');
+  w.t=56;
+  hunt.update();
+  a=hunt.active;
+  assert.equal(a.until-w.t,18);
+  Object.assign(a.wing,q);
+  w.t=a.until-.1;
+  assert.equal(hunt.scan(p),true);
+  assert.equal(a.openUntil,a.until);
+  assert.equal(a.until-w.t,4);
+  assert.equal(hunt.stop(a.wing,'espuma'),false);
+  hunt.stop(a.lead,'hielo');
+  assert.equal(w.stats.packsBroken,1);
+  assert.ok(!hunt.packet() && a.wing.state==='escape');
+  w.t=108;
+  hunt.update();
+  assert.equal(hunt.active.until-w.t,17);
+  w.ship.zeroG=true;
+  hunt.update();
+  assert.equal(hunt.round,2);
+  assert.equal(w.stats.packsBroken,1);
+});

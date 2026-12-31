@@ -1,5 +1,21 @@
 # Beta 7 · El coste de la noche
 
+## Beta 7.4 · Coraza viva
+
+En **Más modos → Desafíos → Coraza viva**, tres parejas de Centinelas intentan cercarte durante un turno de 150 segundos. Necesitas dispersar dos y sobrevivir. El primer cerco dura 16 segundos. Una retirada conseguida resta un segundo al margen siguiente y un ataque fallido te concede dos segundos más. El margen se mantiene entre 14 y 20 segundos.
+
+1. Acércate a cuatro casillas de uno de los dos, con la línea de visión despejada. El reloj mostrará **PULSO**. Tócalo o pulsa G. El radar abre las placas de ambos y cambia el sentido del flanqueo.
+2. Mira las placas y el reloj. Cuando pasen del ámbar al azul, toca **ESPUMA** en el reloj o pulsa 2 para equiparla. Apunta a uno de ellos y dispara. En móvil arrastra el control derecho hacia la criatura. La criogenia también sirve si la tienes desbloqueada.
+3. Tienes hasta siete segundos. Si pulsas en el último instante, la cuenta te deja al menos cuatro segundos para disparar. Si las placas se cierran, espera a que vuelva a estar listo el radar. Una placa cerrada desvía el chorro y un pulso por sí solo no suma puntos.
+
+En cooperativo, un jugador puede usar el radar y otro la espuma. El anfitrión determina la apertura, el cierre y el impacto. En la misión de invasión puede aparecer una pareja acorazada pasados 75 segundos si ya has roto un cerco y tienes espuma. El desafío Romper el cerco conserva su duración y sus reglas.
+
+### Modelos, movimiento y cámara
+
+El traje tiene dos reguladores con rejillas, conexiones y latiguillos. En **Mi conserje → Vestuario**, usa Detalle y Acción para ver el casco y la fregona. En **Nave → Centinela**, utiliza Abrir placas para comprobar la articulación y el color. Puedes arrastrar para girar los modelos. Con efectos reducidos, cada botón muestra una pose fija.
+
+Al apoyar el pie, la animación del traje ajusta el muslo y la espinilla, manteniendo el ángulo de la bota. El apoyo se suelta en el despegue, al caer y al flotar. Se omite en los brazos de primera persona y los tripulantes lejanos. En Cubierta 3D vertical, la cámara se abre suavemente durante el cerco para dejar espacio en ambos flancos. La opción Reducir efectos desactiva ese movimiento.
+
 ## Beta 7.3 · Romper el cerco
 
 En **Más modos → Desafíos → Romper el cerco**, tu baliza atrae tres parejas de Rasgadores en un turno de 150 segundos. Cada pareja acecha durante 12 segundos. Una criatura te sigue y la segunda trata de cortarte el paso. Antes de saltar emiten dos avisos desde posiciones diferentes. Los atajos dependen de la distribución de la nave, las compuertas y tu movimiento.
@@ -86,7 +102,7 @@ En Cubierta 3D el cartel se aparta al cruzar el umbral y el aviso muestra la sal
 Las salas web aceptan hasta cuatro personas. Tras detectar un corte durante un turno, el servidor conserva el puesto durante 25 segundos. El cliente realiza hasta cuatro intentos automáticos, recupera el estado del anfitrión y descarta las pulsaciones antiguas. Mantén abierta la pestaña. Cerrar la partida, reiniciar el servidor o recargar la página puede interrumpir la sesión.
 
 - `npm run deploy:prepare` genera el paquete Node de la carpeta `deploy` y comprueba la entrada de Express. `npm run check:online` contrasta la versión publicada y el servidor de salas.
-- `npm run build:offline` crea `dist-offline/MOP-13-Beta7.3.html`. Ábrelo en un navegador de escritorio con WebGL 2. Incluye modelos, texturas, fuentes y motor. Solo permite jugar en solitario. El guardado depende del almacenamiento local que permita el navegador.
+- `npm run build:offline` crea `dist-offline/MOP-13-Beta7.4.html`. Ábrelo en un navegador de escritorio con WebGL 2. Incluye modelos, texturas, fuentes y motor. Solo permite jugar en solitario. El guardado depende del almacenamiento local que permita el navegador.
 - La [guía de Windows](../desktop/README.md) explica el paquete portátil y el ensayo de Steam. Para publicar en Steam hacen falta el App ID real y el Depot ID de Windows.
 
 ## Pruebas que conviene repetir antes del lanzamiento

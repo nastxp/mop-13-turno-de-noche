@@ -1,5 +1,5 @@
 MOP-13 · TURNO DE NOCHE
-Windows x64 · Beta 7.3
+Windows x64 · Beta 7.4
 
 1. Extrae la carpeta completa. Abre MOP-13.exe en esa carpeta.
 2. En Nave, elige Aurora, Fragua o Nexo. Arrastra el modelo para inspeccionarlo.
@@ -25,6 +25,15 @@ Mantén E para el resto de interacciones.
 Q cambia de herramienta. C cambia de cámara. G o el reloj activan el radar.
 M abre el mapa. Tab muestra las tareas. Esc abre la pausa.
 F11 o Alt + Intro alternan la pantalla completa.
+
+Novedades de la Beta 7.4
+
+- Más modos → Desafíos → Coraza viva. Pulsa G cuando aparezca PULSO.
+  Con las placas azules, dispara espuma (2) a un Centinela antes del cierre.
+  Sobrevive y dispersa dos de las tres parejas.
+- En Mi conserje → Vestuario puedes acercarte al casco y probar la fregona.
+  En Nave → Centinela puedes examinar el movimiento de las placas.
+- Las botas ajustan el apoyo al caminar y al correr por la cubierta.
 
 Novedades de la Beta 7.3
 

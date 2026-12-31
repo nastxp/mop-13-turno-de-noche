@@ -1,6 +1,10 @@
 # MOP-13 · Preparación de Steam para Windows x64
 
-La beta portátil 0.7.3 se abre extrayendo la carpeta completa y ejecutando `MOP-13.exe`. Se puede jugar en solitario sin red. La edición de Steam tiene su propio perfil, salas privadas y enlaces nativos. Los comandos del proyecto construyen y revisan archivos locales. Ninguno inicia sesión, cobra, envía contenido a Valve ni cambia una rama pública.
+La beta portátil 0.7.4 se abre extrayendo la carpeta completa y ejecutando `MOP-13.exe`. Se puede jugar en solitario sin red. La edición de Steam tiene su propio perfil, salas privadas y enlaces nativos. Los comandos del proyecto construyen y revisan archivos locales. Ninguno inicia sesión, cobra, envía contenido a Valve ni cambia una rama pública.
+
+### Beta 7.4 · Coraza viva
+
+En Más modos → Desafíos → Coraza viva, acércate a un Centinela y pulsa G cuando aparezca PULSO. Mientras sus placas estén abiertas, equipa la espuma (2) y dispara a uno de los dos. Tienes hasta siete segundos. Sobrevive y dispersa dos de las tres parejas. Usa Detalle en Mi conserje → Vestuario para ver el respirador y en Nave → Centinela para examinar la coraza.
 
 ### Beta 7.3 · Romper el cerco
 

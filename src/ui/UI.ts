@@ -216,7 +216,13 @@ export class UI {
     this.toastsEl = this.hud.querySelector('.toasts')!;
     this.arrowsEl = this.$.arrows;
     this.minimap = new Minimap(this.$.mmc as HTMLCanvasElement, 3);
-    this.$.scan.addEventListener('click', () => { this.scene?.scan(); this.$.scan.blur(); });
+    this.$.scan.addEventListener('click', () => {
+      const w = this.scene;
+      if (w?.started && !w.over && !this.modal && (w.pack.echo?.openUntil ?? 0) > w.t) {
+        if (w.player.tool !== 'espuma') w.player.setTool('espuma');
+      } else w?.scan();
+      this.$.scan.blur();
+    });
     this.$.rush.addEventListener('click', () => { this.scene?.acceptRush(); this.$.rush.blur(); });
     this.$.mm.style.pointerEvents = 'auto';
     this.$.mm.addEventListener('click', () => this.toggleMap());
@@ -348,18 +354,22 @@ export class UI {
     const radar = this.$.scan;
     const hunt = scene?.pack?.echo;
     const countdown = hunt && scene ? Math.max(0, Math.ceil(hunt.until-scene.t)) : 0;
-    const pulse = !!(countdown && scene?.pack.inRange(scene.player) && remaining <= 0);
+    const opening = hunt && scene ? Math.max(0, Math.ceil(hunt.openUntil-scene.t)) : 0;
+    const pulse = !!(countdown && !opening && scene?.pack.inRange(scene.player) && remaining <= 0);
     radar.classList.toggle('has-echo',target || !!countdown);
     radar.classList.toggle('hunting',!!countdown);
-    radar.title=pulse ? 'Romper el cerco · G' : 'Escanear residuos · G';
+    radar.title=opening ? 'Equipar espuma' : pulse ? (hunt?.armored ? 'Abrir placas · G' : 'Romper el cerco · G') : 'Escanear residuos · G';
     radar.classList.toggle('pack-pulse',pulse);
-    radar.setAttribute('aria-label', pulse ? 'Romper el cerco con el radar' : target ? 'Rastrear eco de la caja negra' : 'Escanear residuos');
-    this.$.scanHint.textContent = pulse ? (this.touch.enabled ? 'PULSO' : 'G · PULSO')
+    radar.classList.toggle('pack-open',!!opening);
+    radar.setAttribute('aria-label', opening ? 'Placas abiertas, equipar espuma' : pulse ? (hunt?.armored ? 'Abrir placas con el radar' : 'Romper el cerco con el radar') : target ? 'Rastrear eco de la caja negra' : 'Escanear residuos');
+    this.$.scanHint.textContent = opening ? 'ESPUMA' : pulse ? (this.touch.enabled ? 'PULSO' : 'G · PULSO')
+      : countdown && hunt?.armored ? (remaining>0 ? Math.ceil(remaining)+' s' : 'ACÉRCATE')
       : countdown ? (remaining>0 ? 'ESPUMA' : 'ACÉRCATE') : target
       ? remaining > 0 ? `${Math.ceil(remaining)}s` : this.touch.enabled ? 'ECO' : 'G · ECO'
       : remaining > 0 ? (remaining > 5.5 ? 'RASTREO' : `${Math.ceil(remaining)} s`)
       : this.touch.enabled ? 'RADAR' : 'G · RADAR';
-    this.$.sub.textContent = countdown ? 'Cerco · ' + countdown + ' s' : s.subStr;
+    this.$.sub.textContent = opening ? 'Cierre · ' + opening + ' s'
+      : countdown ? (hunt?.armored ? 'Coraza · ' : 'Cerco · ') + countdown + ' s' : s.subStr;
     (this.$.prog as HTMLElement).style.width = `${Math.round(s.progress * 100)}%`;
     this.$.zerog.classList.toggle('hidden', !s.zeroG);
     const col = (v: number) => (v >= 70 ? '#5dff9b' : v >= 40 ? '#ffd23f' : '#ff4d5a');
@@ -398,6 +408,7 @@ export class UI {
       const el = this.hud.querySelector<HTMLElement>(`[data-slot="${t}"]`)!;
       const st = s.tools[t];
       el.classList.toggle('on', s.tool === t);
+      el.classList.toggle('suggested', !!opening && t === 'espuma' && s.tool !== t);
       el.classList.toggle('broken', st.broken);
       const fill = el.querySelector<HTMLElement>('.cap i')!;
       const v = st.charge / st.cap;
@@ -1028,7 +1039,8 @@ private clearPreview?: () => void;
     return `<div class="model-bay">
       <canvas class="preview" aria-label="${label}"></canvas>
       <div class="turntable"><button data-rotate="-1" aria-label="Girar a la izquierda">↶</button>
-      <span>Girar modelo</span><button data-rotate="1" aria-label="Girar a la derecha">↷</button></div></div>`;
+      <button data-preview="zoom" aria-pressed="false">Detalle</button>
+      <button data-preview="action" aria-pressed="false">Acción</button><button data-rotate="1" aria-label="Girar a la derecha">↷</button></div></div>`;
   }
 
   private showFleet() {
@@ -1038,13 +1050,15 @@ private clearPreview?: () => void;
       <section><div class="ship-list">${shipIds.map(id => `<button data-ship="${id}">
         <i>${fleet[id].number}</i><span>${fleet[id].name}<small>${fleet[id].type}</small></span></button>`).join('')}</div>
         <h3 data-k="species"></h3><p data-k="log"></p>
-        <div class="opts"><button data-specimen="invasor">Rasgador</button><button data-specimen="rata">Rata</button><button data-specimen="glorp">Glorp</button></div>
+        <div class="opts"><button data-specimen="invasor">Rasgador</button><button data-specimen="centinela">Centinela</button><button data-specimen="rata">Rata</button><button data-specimen="glorp">Glorp</button></div>
       </section></div>
       <div class="row-btns"><button class="primary" data-act="select">Elegir nave</button><button data-act="back">Cancelar</button></div></div>`);
     const refresh = () => {
       const current=fleet[model.ship];
-      this.overlay.querySelector<HTMLElement>('[data-k=species]')!.textContent=current.species;
-      this.overlay.querySelector<HTMLElement>('[data-k=log]')!.textContent=current.log;
+      const sentinel=model.specimen==='centinela';
+      this.overlay.querySelector<HTMLElement>('[data-k=species]')!.textContent=sentinel ? 'Centinela' : current.species;
+      this.overlay.querySelector<HTMLElement>('[data-k=log]')!.textContent=sentinel ? 'Sus placas ámbar repelen la espuma. El pulso del radar las abre y deja al descubierto las branquias azules.' : current.log;
+      this.overlay.querySelector<HTMLElement>('[data-preview=action]')!.textContent = sentinel ? 'Abrir placas' : 'Acción';
       this.overlay.querySelector<HTMLElement>('[data-act=select]')!.textContent='Embarcar en ' + current.name;
       this.overlay.querySelectorAll<HTMLElement>('[data-ship], [data-specimen]').forEach(el => {
         el.setAttribute('aria-pressed',String(el.dataset.ship === model.ship || el.dataset.specimen === model.specimen));
@@ -1222,6 +1236,7 @@ private clearPreview?: () => void;
       <p>Pulsa E, A en el mando o el botón de interacción junto a una avería para abrir su panel. Ajusta la presión del inodoro, gira los contactos, alinea las válvulas, fija el parche o equilibra el reactor. Puedes activar la guía para ver el siguiente paso. El turno sigue en marcha. Esc o B te permite salir.</p>
       <p>En gravedad cero flotan también la tripulación, los bichos y los drones. Frena con impulsos cortos en sentido contrario y aléjate de las brechas. Si falla el generador, repara el panel del puente. En la misión Gravedad cero dura todo el turno.</p>
       <p>Pulsa G, la derecha de la cruceta o el reloj para iluminar los residuos cercanos. El azul indica manchas, el ámbar con una barra indica sólidos y la cruz roja marca peligros eléctricos o corrosivos. Se recarga en nueve segundos.</p>
+      <p>Los Centinelas tienen placas ámbar. Usa el radar cerca de uno para abrirlas. Cuando veas el azul, rocía a uno con espuma antes de que termine la cuenta de cierre.</p>
       <p>En un cerco, los Rasgadores se separan. El reloj marca los segundos que quedan. Acércate a uno a menos de cuatro casillas con la línea de visión despejada. Cuando aparezca PULSO, toca el reloj o pulsa G. Si se está recargando, usa la espuma.</p>
       <p>Una sobrecarga en cadena calienta un equipo conectado a un panel averiado. Reparar el panel también salva el equipo. La espuma lo enfría y deja el panel para después.</p>
       <h3>RACHAS Y PRIMAS</h3>
