@@ -28,6 +28,7 @@ import { ContaminationSystem, type Dirt } from '../systems/ContaminationSystem';
 import { CleaningSystem } from '../systems/CleaningSystem';
 import { EmergencySystem, type AlertInfo } from '../systems/EmergencySystem';
 import { EventDirector } from '../systems/EventDirector';
+import { RamAttack } from '../systems/RamAttack';
 import { EchoTraps } from '../systems/EchoTraps';
 import { PackHunt } from '../systems/PackHunt';
 import { MissionManager } from '../systems/MissionManager';
@@ -75,6 +76,7 @@ export class GameScene extends Phaser.Scene {
   logbook!: ShipLog;
   pack!: PackHunt;
   echoes!: EchoTraps;
+  ram!: RamAttack;
   bonus = new ShiftBonus();
   watch!: Watch;
   pairs = new TwinDoors();
@@ -307,7 +309,9 @@ export class GameScene extends Phaser.Scene {
     this.logbook = new ShipLog(this);
     this.pack = new PackHunt(this);
     this.echoes = new EchoTraps(this);
+    this.ram = new RamAttack(this);
     if (this.rules.has('ecos')) this.player.setTool('trampa', true);
+    if (this.rules.has('ariete')) this.player.setTool('espuma', true);
     ui.attach(this);
     this.game.events.on(Phaser.Core.Events.POST_RENDER, this.onPostRender, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.cleanup());
@@ -1361,6 +1365,7 @@ export class GameScene extends Phaser.Scene {
     for (const c of this.crew) c.update(dt);
     this.pack.update();
     this.echoes.update();
+    this.ram.update();
     for (const c of this.creatures) c.update(dt);
     // limpieza de criaturas desaparecidas
     for (let i = this.creatures.length - 1; i >= 0; i--) {

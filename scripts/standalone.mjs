@@ -18,4 +18,4 @@ const html = page.source
   .replace(/<\/body>\s*<\/html>\s*$/,()=>'<template id="licencias"><pre>'+copyright.join('\n\n').replaceAll('&','&amp;').replaceAll('<','&lt;')+'</pre></template></body></html>');
 if (html.includes('<script type="module" crossorigin') || !html.includes('<script type="module">')) throw Error('El módulo del juego no está incrustado');
 await mkdir('dist-offline',{recursive:true});
-await writeFile('dist-offline/MOP-13-Beta7.5.html',html);
+await writeFile('dist-offline/MOP-13-Beta7.6.html',html);

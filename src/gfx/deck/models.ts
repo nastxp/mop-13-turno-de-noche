@@ -298,6 +298,9 @@ function forShip(ship: ShipStyle) {
 }
 
 export const library = {
+  preview(subject: string) {
+    return request(subject);
+  },
   /** Descarga anticipada desde la portada. Un fallo se reintenta al empezar el turno. */
   prefetch(ship: ShipStyle, renderer?: T.WebGLRenderer) {
     for (const name of forShip(ship)) request(name).catch(() => {});

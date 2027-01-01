@@ -331,6 +331,7 @@ export class HostSync {
       logbook: w.logbook.packet(),
       pack: w.pack.packet(),
       lure: w.echoes.pulse,
+      ram: w.ram.current,
       fx: w.map.fixtures.map((f) => (f.broken ? 1 : 0) | (f.leaking ? 2 : 0)).join(''),
       pipe: w.map.fixtures.map(f => f.patched ? 1 : f.leaking && f.frozenT > w.t ? 2 : 0).join(''),
       dl: w.map.doors.map((d) => (d.locked ? 1 : 0)).join(''),
@@ -617,6 +618,7 @@ export class ClientSync {
     w.logbook.sync(wd.logbook);
     w.pack.remote = wd.pack;
     w.echoes.remote = wd.lure;
+    w.ram.current = wd.ram;
     const fx = String(wd.fx ?? '');
     w.map.fixtures.forEach((f, i) => {
       const v = Number(fx[i] ?? 0);

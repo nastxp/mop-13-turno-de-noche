@@ -15,7 +15,7 @@ export interface Exhibit {
   ship: ShipStyle;
   uniform?: string;
   hat?: HatStyle;
-  specimen?: 'invasor' | 'centinela' | 'rata' | 'glorp';
+  specimen?: 'invasor' | 'centinela' | 'ariete' | 'rata' | 'glorp';
 }
 
 /** El vestuario y el catálogo usan la misma malla, los mismos materiales y el mismo equipo que la partida. */
@@ -125,6 +125,26 @@ export function showroom(canvas: HTMLCanvasElement, model: Exhibit, reduced: boo
     dirty = true;
   });
   observer.observe(canvas);
+  const status=document.createElement('span');
+  status.className='model-loading';
+  status.setAttribute('role','status');
+  canvas.insertAdjacentElement('afterend',status);
+  let requested='';
+  function reveal(subject:string) {
+    const ready=!!library.actor(subject);
+    if(requested!==subject) {
+      requested=subject;
+      status.textContent='Cargando modelo 3D…';
+      if (!ready) library.preview(subject).then(()=>{ dirty=true; }).catch(()=>{
+        if(requested===subject) status.textContent='Vista previa no disponible';
+      });
+    }
+    if (canvas.getAttribute('aria-busy')!==String(!ready)) {
+      canvas.setAttribute('aria-busy',String(!ready));
+      status.hidden=ready;
+    }
+    return ready;
+  }
   let frame = 0,
     last = 0;
   function paint(now: number) {
@@ -145,7 +165,8 @@ export function showroom(canvas: HTMLCanvasElement, model: Exhibit, reduced: boo
       renderer.setSize(w, h, false);
     const hull = fleet[model.ship];
     const sentinel = model.specimen === 'centinela';
-    const creature = sentinel ? 'invasor' : model.specimen;
+    const ram=model.specimen==='ariete';
+    const creature = sentinel || ram ? 'invasor' : model.specimen;
     rim.color.setHex(hull.lamp);
     side.color.setHex(hull.spill);
     camera.aspect = w / h;
@@ -177,10 +198,12 @@ export function showroom(canvas: HTMLCanvasElement, model: Exhibit, reduced: boo
     kit.part('seal', 'light', hull.lamp, 0, -0.008, 0, 1.91, 1.91, 0.083, quarter);
     kit.shade(0, 0, 1.33, 1.28);
     pose.yaw = yaw + (drag === null ? Math.sin(t * 0.61) * 0.12 : 0);
+    if (!reveal(creature ?? 'traje')) return;
     if (creature) {
       // Una secuencia breve muestra la anticipación y el apoyo al aterrizar.
       const cycle = t % 6;
-      const cue = sentinel ? Hunt.Armored | (action ? Hunt.Exposed : Hunt.Stalking)
+      const cue = ram ? Hunt.Ram | (action || cycle<1.6 ? Hunt.Windup : cycle<2.1 ? Hunt.Pounce :
+        cycle<2.45 ? Hunt.Impact : Hunt.Stalking | Hunt.Threat) : sentinel ? Hunt.Armored | (action ? Hunt.Exposed : Hunt.Stalking)
         : action ? Hunt.Windup | Hunt.Threat : cycle < 1.8 ? Hunt.Listening : cycle < 3.4 ? Hunt.Threat :
         cycle < 4.04 ? Hunt.Threat | Hunt.Windup : cycle < 4.32 ? Hunt.Pounce :
         cycle < 4.57 ? Hunt.Bite : 0;
@@ -207,6 +230,7 @@ export function showroom(canvas: HTMLCanvasElement, model: Exhibit, reduced: boo
   return () => {
     cancelAnimationFrame(frame);
     observer.disconnect();
+    status.remove();
     controller.abort();
     key.shadow.dispose();
     kit.dispose();

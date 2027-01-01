@@ -91,7 +91,7 @@ export class ResponseSystem {
     this.t = 0.8;
     // combate
     for (const c of w.creatures) {
-      if (!c.alive || c.hidden || c.state === 'escape' || this.assignee(c)) continue;
+      if (!c.alive || c.hidden || c.ramming || c.state === 'escape' || this.assignee(c)) continue;
       const room = w.map.roomAtPx(c.x, c.y) ?? 'pasillo';
       this.give(['combate'], 'fight', room, c, c.x, c.y);
     }

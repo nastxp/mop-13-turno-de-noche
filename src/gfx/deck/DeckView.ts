@@ -49,6 +49,7 @@ export class DeckView {
   private follow = new T.Vector2();
   private huntFrame = 0;
   private huntOffset = 0;
+  private ramOffset = 0;
   private turnH = 0;
   private turnV = 0;
   private incident = new IncidentLight();
@@ -518,11 +519,25 @@ export class DeckView {
         wide = (1 - T.MathUtils.smoothstep(nearest, 4.5, 7)) * (1 - T.MathUtils.smoothstep(cam.aspect, .62, .93));
         center = clamp((a + b) * .15, -.62, .62) * wide;
       }
+      // Encuadra los dos extremos del carril sin seguir al animal ni girar la cámara.
+      const ram=w.ram?.current;
+      let shift=0;
+      if (ram && !p.isDown && fx) {
+        const across=ram.x/16-x, along=ram.y/16+ram.length*.5-z;
+        const distance=Math.hypot(across,Math.max(0,Math.abs(along)-ram.length*.5));
+        const framing=1-T.MathUtils.smoothstep(distance,2.4,5.6);
+        if (framing>wide) {
+          wide=framing;
+          center=clamp(across*.48,-1.15,1.15)*framing;
+          shift=clamp(along,-2.36,2.5)*framing;
+        }
+      }
       const pull = fx && dt ? blend(5, dt) : 1;
+      this.ramOffset += (shift-this.ramOffset)*pull;
       this.huntFrame += (wide - this.huntFrame) * pull;
       this.huntOffset += (center - this.huntOffset) * pull;
       const dx = this.huntOffset + (cue ? clamp(cue.x/16 - x, -2.4,2.4) * .28 * shot * (1-this.huntFrame) : 0);
-      const dz = cue ? clamp(cue.y/16 - z, -1.6,1.6) * .25 * shot : 0;
+      const dz = this.ramOffset + (cue ? clamp(cue.y/16 - z, -1.6,1.6) * .25 * shot * (1-this.huntFrame) : 0);
       const dolly = d * (1 + Math.max(shot * .115, this.huntFrame * .21));
       cam.position.set(this.follow.x + dx, dolly * .736, this.follow.y + dolly * .676 + dz);
       cam.lookAt(this.follow.x + dx, .56, this.follow.y + dz);

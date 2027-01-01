@@ -459,6 +459,9 @@ test('Audio estéreo, niveles independientes y mezcla de una emergencia sin satu
       mix.cue('step');
       if (danger) {
         mix.cue('alarm');
+        mix.cue('ramBlock');
+        mix.cue('ramTear');
+        mix.cue('ramStep');
         mix.foley.loop('fire', 1, .67, { right: 3, height: -1, front: -2, blocked: true });
         mix.foley.loop('fire', 1, .67, { right: -3, height: -.8, front: 2, blocked: false });
         mix.foley.loop('spray', 0.9);
@@ -1240,7 +1243,7 @@ test('Desafío con jefe desde sala, intento fallido, revancha y victoria en el e
   assert.deepEqual(modes.sort(),[
     'sin_agua','oscuridad','expres','solo_fregona','m_invasion','m_inspeccion','m_plaga_bano',
     'm_banquete','m_gravedad_cero','m_reina_moho','m_ultima_descarga','m_rebelion','m_fiesta',
-    'm_fatiga','m_fusion','m_cerco','m_coraza','m_ecos',
+    'm_fatiga','m_fusion','m_cerco','m_coraza','m_ecos','m_ariete',
   ].sort());
   await click(p, 'back');
   await click(p, 'coopchallenge');
@@ -2798,4 +2801,130 @@ test('Beta 7.5 · enlaces de fauna válidos y vuelta al menú con id desconocido
   await p.goto(origin+'/?reto=desconocido');
   await p.locator('#boot').waitFor({state:'detached'});
   assert.equal(await p.locator('[data-act=story]').count(),1);
+});
+
+test('Beta 7.6 · La embestida, espuma, anclaje mantenido, fisura, esquiva y victoria', {timeout:230000}, async t=>{
+  const p=await page(t,{touch:true,path:'/?reto=ariete',save:{settings:{view:'deck',viewSet:true,ship:'aurora',master:0,reduceFx:true}}});
+  p.setDefaultTimeout(105000);
+  await p.setViewportSize({width:390,height:644});
+  await p.locator('.encounter').waitFor();
+  assert.match(await p.innerText('.encounter'),/La embestida/i);
+  await p.locator('.encounter canvas[aria-busy=false]').waitFor();
+  await p.tap('[data-act=play]');
+  assert.match(await p.innerText('.brief'),/Bloquear 2 embestidas/);
+  await p.tap('[data-act=go]');
+  await p.waitForFunction(()=>__mop.scene().started);
+  const state=await p.evaluate(()=>{
+    const w=__mop.scene(),h=w.player,r=w.ram,d=w.deck, entries=[],dt=1/60;
+    w.game.loop.sleep();
+    const jump=t=>{ w.t=t;r.update();r.actor?.update(dt); };
+    const tool=h.tool;
+    const initial={x:h.x,y:h.y};
+    for (let i=0;i<3;i++) {
+      Object.assign(h,initial);
+      jump([7,54,101][i]);
+      const q=r.current,c=r.actor;
+      if(!q || !c) throw Error('No salió el Ariete '+i);
+      const alert=w.emerg.alerts().find(a=>a.id==='ariete:'+q.id);
+      if(!alert || !c.ramming || c.label!=='Ariete') throw Error('Falta el aviso');
+      const until=q.until;
+      const body=w.ship.integrity, hp=h.hp;
+      if (i===0) {
+        Object.assign(h,{x:c.x,y:c.y-29,facing:'down',aim:{x:0,y:1}});
+        for(let j=0;j<52;j++){ w.cleaning.use(h,dt);w.cleaning.update(dt); }
+        w.cleaning.stopLoops();
+        if (!q.slowed || q.until!==until+4) throw Error('La espuma debe ganar 4 segundos una vez');
+      }
+      Object.assign(h,{x:q.x,y:q.y+8});
+      if (i!==1) {
+        w.interaction.update(dt,false);
+        for(let j=0;j<100 && !q.braced;j++){w.t+=dt;w.interaction.update(dt,true);}
+        if (!q.braced || Math.abs(q.until-w.t-3)>.001 || r.arm(q,h)) throw Error('Anclaje inválido');
+        if(!i) {
+          d.follow.set(q.x/16,(q.y+32)/16);
+          w.ui.updateHud(w.hudState());
+          d.render();
+        }
+        const side=w.map.isWalkable(q.tx+1,q.ty+1)?1:-1;
+        h.x+=side*16;
+      }
+      jump(q.until+.10);
+      jump(q.until+.75);
+      jump(q.until+.89);
+      w.missions.update(1);
+      const crack=w.emerg.hull.current;
+      entries.push([w.stats.ramsBlocked,hp-h.hp,body-w.ship.integrity,!!crack,w.missions.challengeGoal().done]);
+      if (crack) {
+        if(crack.tx!==q.tx || crack.ty!==q.ty || crack.room!==q.room) throw Error('Daño fuera del mamparo');
+        if (!w.interaction.gather().some(it=>it.id==='fatiga:'+crack.id && it.repair==='hull')) throw Error('Sin reparación');
+        w.emerg.hull.reinforce(crack);
+      }
+      jump(q.until+1.6);
+      if (r.current || c.ramming) throw Error('No se retiró');
+    }
+    const plates=w.emerg.hull.plates.length;
+    d.toggle(); d.render();
+    const error=d.renderer.getContext().getError();
+    w.endShift('time');
+    return {tool,entries,plates,error,won:__mop.saves.data.missionsDone.includes('c_m_ariete')};
+  });
+  assert.deepEqual(state,{tool:'espuma',entries:[
+    [1,0,0,false,false],[1,14,4,true,false],[2,0,0,false,true]
+  ],plates:3,error:0,won:true});
+});
+
+test('Beta 7.6 · el invitado fija el amortiguador y ambos reciben la misma placa', {timeout:290000}, async t=>{
+  const host=await page(t);
+  host.setDefaultTimeout(110000);
+  await click(host,'mp'); await click(host,'create');
+  const code=await host.innerText('.mp-codebig');
+  const guest=await page(t,{touch:true,poll:true,path:'/?reto=ariete&sala='+code});
+  guest.setDefaultTimeout(110000);
+  await click(guest,'join');
+  await guest.locator('.mp-codebig').waitFor();
+  await host.waitForFunction(()=>__mop.mp.session.size===2);
+  await click(host,'coopchallenge');
+  await host.click('[data-ch=m_ariete]');
+  const enter=async p=>{
+    await click(p,'go');
+    await p.waitForFunction(()=>__mop.scene().started);
+    await p.evaluate(()=>{const d=__mop.scene().deck, render=d.render.bind(d);
+      d.render=mode=>{if(mode!=='frame') render(mode)};
+    });
+  };
+  await Promise.all([enter(host),enter(guest)]);
+  await guest.waitForFunction(()=>__mop.scene().clientSync.joined);
+  await host.waitForFunction(()=>__mop.scene().players.length===2);
+  const cdp=await guest.context().newCDPSession(guest);
+  await cdp.send('Network.enable');
+  await cdp.send('Network.emulateNetworkConditions',{
+    offline:false,latency:80,downloadThroughput:650000,uploadThroughput:170000,
+  });
+  await host.evaluate(()=>{const w=__mop.scene();w.t=Math.max(7,w.t);w.ram.update();});
+  await guest.waitForFunction(()=>!!__mop.scene().ram.current);
+  const coords=await guest.evaluate(()=>{
+    const w=__mop.scene(),q=w.ram.current;
+    Object.assign(w.player,{x:q.x,y:q.y+8,vx:0,vy:0});
+    return [q.id,q.tx,q.ty,w.map.idx(q.tx,q.ty),!!w.ram.actor];
+  });
+  assert.equal(coords[4],false);
+  await guest.waitForFunction(()=>__mop.scene().clientSync.prompt?.label==='Fijar placa');
+  await guest.keyboard.down('e');
+  await host.waitForFunction(()=>__mop.scene().ram.current?.braced);
+  await guest.waitForFunction(()=>__mop.scene().ram.current?.braced);
+  await guest.keyboard.up('e');
+  await guest.evaluate(()=>{
+    const w=__mop.scene(),q=w.ram.current;
+    w.player.x=q.x+(w.map.isWalkable(q.tx+1,q.ty+1)?16:-16);
+  });
+  await host.waitForFunction(()=>__mop.scene().stats.ramsBlocked===1);
+  await guest.waitForFunction(i=>{
+    const w=__mop.scene();
+    return !w.ram.current && w.emerg.hull.plates.includes(i);
+  },coords[3]);
+  assert.deepEqual(await host.evaluate(()=>{
+    const w=__mop.scene();
+    return [w.stats.ramsBlocked,w.emerg.hull.plates.length,w.emerg.hull.current===null];
+  }),[1,1,true]);
+  await cdp.detach();
 });

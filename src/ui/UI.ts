@@ -370,7 +370,9 @@ export class UI {
       : this.touch.enabled ? 'RADAR' : 'G · RADAR';
     const signal = scene?.echoes?.pulse;
     const lure = signal && scene ? Math.max(0, Math.ceil(signal.until-scene.t)) : 0;
-    this.$.sub.textContent = opening ? 'Cierre · ' + opening + ' s'
+    const ram=scene?.ram?.current;
+    const impact=ram && scene ? Math.max(0,Math.ceil(ram.until-scene.t)) : 0;
+    this.$.sub.textContent = ram && !ram.hitAt ? (impact ? (ram.braced ? '¡Sal! · ' : 'Placa · ')+impact+' s' : '¡Carga!') : opening ? 'Cierre · ' + opening + ' s'
       : countdown ? (hunt?.armored ? 'Coraza · ' : 'Cerco · ') + countdown + ' s' : lure ? 'Cebo · '+lure+' s' : s.subStr;
     (this.$.prog as HTMLElement).style.width = `${Math.round(s.progress * 100)}%`;
     this.$.zerog.classList.toggle('hidden', !s.zeroG);
@@ -1018,8 +1020,12 @@ export class UI {
   /** Acceso a los desafíos de fauna. Solo se eligen fichas conocidas del juego. */
   showSharedChallenge(id: string) {
     const challenge = CHALLENGES.find(c => c.id === 'm_' + id);
-    if (!challenge || !['ecos','coraza','cerco'].includes(id)) return;
-    const profile = id === 'ecos' ? {
+    if (!challenge || !['ariete','ecos','coraza','cerco'].includes(id)) return;
+    const profile = id === 'ariete' ? {
+      specimen: 'ariete' as const, label: 'Ariete',
+      tip: 'Mantén E junto a la pared marcada para fijar una placa. Tienes tres segundos para salir de la franja.',
+      goal: 'Bloquea dos de las tres embestidas.',
+    } : id === 'ecos' ? {
       specimen: 'rata' as const, label: 'Roedor de chatarra',
       tip: 'Coloca una trampa y corre junto a ella. Al ver el aro azul, deja libre el paso.',
       goal: 'Atrae y captura dos ratas por eco.',
@@ -1084,15 +1090,15 @@ private clearPreview?: () => void;
       <section><div class="ship-list">${shipIds.map(id => `<button data-ship="${id}">
         <i>${fleet[id].number}</i><span>${fleet[id].name}<small>${fleet[id].type}</small></span></button>`).join('')}</div>
         <h3 data-k="species"></h3><p data-k="log"></p>
-        <div class="opts"><button data-specimen="invasor">Rasgador</button><button data-specimen="centinela">Centinela</button><button data-specimen="rata">Rata</button><button data-specimen="glorp">Glorp</button></div>
+        <div class="opts"><button data-specimen="invasor">Rasgador</button><button data-specimen="centinela">Centinela</button><button data-specimen="ariete">Ariete</button><button data-specimen="rata">Rata</button><button data-specimen="glorp">Glorp</button></div>
       </section></div>
       <div class="row-btns"><button class="primary" data-act="select">Elegir nave</button><button data-act="back">Cancelar</button></div></div>`);
     const refresh = () => {
       const current=fleet[model.ship];
-      const sentinel=model.specimen==='centinela';
-      this.overlay.querySelector<HTMLElement>('[data-k=species]')!.textContent=sentinel ? 'Centinela' : current.species;
-      this.overlay.querySelector<HTMLElement>('[data-k=log]')!.textContent=sentinel ? 'Sus placas ámbar repelen la espuma. El pulso del radar las abre y deja al descubierto las branquias azules.' : current.log;
-      this.overlay.querySelector<HTMLElement>('[data-preview=action]')!.textContent = sentinel ? 'Abrir placas' : 'Acción';
+      const sentinel=model.specimen==='centinela',ram=model.specimen==='ariete';
+      this.overlay.querySelector<HTMLElement>('[data-k=species]')!.textContent=ram ? 'Ariete' : sentinel ? 'Centinela' : current.species;
+      this.overlay.querySelector<HTMLElement>('[data-k=log]')!.textContent=ram ? 'Repliega la cresta antes de embestir. Usa la espuma para ganar cuatro segundos y fija la placa en la pared.' : sentinel ? 'Sus placas ámbar repelen la espuma. El pulso del radar las abre y deja al descubierto las branquias azules.' : current.log;
+      this.overlay.querySelector<HTMLElement>('[data-preview=action]')!.textContent = ram ? 'Preparar carga' : sentinel ? 'Abrir placas' : 'Acción';
       this.overlay.querySelector<HTMLElement>('[data-act=select]')!.textContent='Embarcar en ' + current.name;
       this.overlay.querySelectorAll<HTMLElement>('[data-ship], [data-specimen]').forEach(el => {
         el.setAttribute('aria-pressed',String(el.dataset.ship === model.ship || el.dataset.specimen === model.specimen));

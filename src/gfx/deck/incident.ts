@@ -54,6 +54,11 @@ export class IncidentLight {
     for (const b of w.emerg.breaches)
       if (!b.sealed && b.room === room)
         this.offer('b' + b.id, b.x / 16, 1.48, b.y / 16 + 0.45, 0x52d3ff, 6.8 - 3.1 * b.seal);
+    const ram=w.ram?.current;
+    if (ram?.room===room) {
+      const strike=ram.hitAt && fx ? Math.max(0,1-(w.t-ram.hitAt)*3) : 0;
+      this.offer('ram'+ram.id,ram.x/16,1.04,ram.y/16+1,ram.braced?0x49dce8:0xff701e,4.7+strike*5.5);
+    }
     const hot = w.logbook?.surge?.prop;
     if (hot && hot.room === room) this.offer('s' + hot.id, hot.tx + hot.w / 2, 1.39, hot.ty + hot.h / 2, 0xff912e, 7.3);
     const e = w.pack?.echo;

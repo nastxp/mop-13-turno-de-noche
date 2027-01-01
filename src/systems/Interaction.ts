@@ -1,3 +1,4 @@
+import { visible } from './watchActions';
 import { makeBoard, stepBoard, type RepairBoard, type RepairKind } from '../core/maintenance';
 import { TILE } from '../config';
 import { audio } from './AudioManager';
@@ -86,6 +87,12 @@ export class Interaction {
       if (f.kind === 'pipe' && f.leaking) {
         out.push({ id: `fix:${f.id}`, x: c.x, y: c.y - 4, repair: 'pipe', label: 'Reparar tubería', dur: 1.4 * rk, prio: 2, act: () => w.emerg.repairFixture(f) });
       }
+    }
+    const ram = w.ram?.current;
+    if (ram && !ram.braced && w.t<ram.until && m.roomAtPx(p.x,p.y)===ram.room &&
+        visible(w,p,{x:ram.x,y:ram.y+8})) {
+      out.push({ id:'ariete:'+ram.id, x:ram.x, y:ram.y+8, label:'Fijar placa', range:24, prio:7,
+        dur:1.15*rk, act:()=>w.ram.arm(ram,p) });
     }
     const crack = w.emerg.hull.current;
     if (crack && m.roomAtPx(p.x, p.y) === crack.room) {

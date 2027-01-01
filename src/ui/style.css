@@ -670,7 +670,9 @@ button { font-weight: 700; font-size: 13px; letter-spacing: .06em; border-width:
   .encounter .row-btns { margin-top:14px; }
 }
 .showroom .wr { display: grid; grid-template-columns: minmax(0, .94fr) minmax(0,1.08fr); gap: 24px; }
-.model-bay { border: 1px solid #45626b; background: #041018; display: flex; flex-direction: column; min-width: 0; }
+.model-loading { position:absolute; inset:0; display:grid; place-content:center; background:#0b1c25; color:#b6dae4; font:600 14px var(--body); }
+.model-loading[hidden] { display:none; }
+.model-bay { position:relative; border: 1px solid #45626b; background: #041018; display: flex; flex-direction: column; min-width: 0; }
 .model-bay canvas { width: 100%; height: clamp(310px, 45vh, 470px); flex: 1; cursor: grab; touch-action: none; }
 .model-bay canvas:active { cursor: grabbing; }
 .turntable { display: flex; align-items: center; justify-content: space-between; color: #b5c8cb;

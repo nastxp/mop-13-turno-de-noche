@@ -1,3 +1,4 @@
+import { drawRam } from './ram';
 import { MAP_W, TILE } from '../../config';
 import type { GameScene } from '../../scenes/GameScene';
 import { Mote } from './effects';
@@ -27,6 +28,10 @@ export function drawHull(
   t: number,
 ) {
   const { current: q, plates, burns } = w.emerg.hull;
+  const ram=w.ram?.current;
+  if (ram && near(ram.x/TILE,ram.y/TILE+ram.length/2) &&
+      k.inView(ram.x/TILE,.7,ram.y/TILE+ram.length/2,ram.length/2+1.5))
+    drawRam(k,ram,w.t,reduced);
   if (!q && !plates.length && !burns.length) return;
   k.origin();
   for (const tile of burns) {

@@ -1,5 +1,19 @@
 # Beta 7 · El coste de la noche
 
+## Beta 7.6 · La embestida
+
+[Jugar a La embestida](https://khaki-elk-914724.hostingersite.com/?reto=ariete) o entrar en **Más modos → Desafíos → La embestida**. El turno dura 150 segundos. Necesitas detener dos de las tres embestidas y sobrevivir. El Ariete busca salas distintas mientras haya una ruta segura y concede tiempo adicional en trayectos largos.
+
+1. Sigue la flecha hasta la pared con anclajes. Las líneas anaranjadas del suelo delimitan la trayectoria del Ariete. Al acercarse el ataque la franja se vuelve roja y el animal recoge las placas del cuello.
+2. Mantén **E** junto a la pared. El panel se enciende en azul y el ruido desencadena la carga. Tienes tres segundos para salir hacia un lado. El amortiguador protege el casco. Si permaneces en la trayectoria, puedes recibir el golpe.
+3. Antes de anclar la placa puedes disparar espuma al Ariete. Ganas cuatro segundos una vez por ataque. En cooperativo un jugador puede frenarlo mientras otro instala la placa.
+4. Si el Ariete golpea la pared desprotegida, la nave pierde cuatro puntos de integridad. Tienes 32 segundos para reparar la fisura en ese mismo lugar. Usa el radar en la sala para ganar otros diez. Reparar la fisura recupera la integridad perdida, aunque la defensa ya ha fallado.
+5. En gravedad cero el Ariete pierde el apoyo y se retira. Al volver la gravedad puede intentar otro ataque, sin consumir la oleada interrumpida.
+
+Los tripulantes que pueden moverse buscan una salida lateral. Un técnico, un robot o alguien que confíe en ti puede distraer al Ariete y darte tres segundos más. Si presencia una defensa exitosa, el compañero que dio la alerta puede aplicar lo aprendido en otro ataque durante ese turno.
+
+El Ariete también puede aparecer una vez a partir de los 110 segundos en Infinito, Caos e Historia desde la tercera noche, cuando el estado de la nave y de los jugadores lo permiten. En **Nave → Ariete** puedes girarlo y probar **Preparar carga**.
+
 ## Beta 7.5 · Ecos de cubierta
 
 En **Más modos → Desafíos → Ecos de cubierta** tienes 150 segundos para capturar dos ratas por eco y sobrevivir al turno.
@@ -116,7 +130,7 @@ En Cubierta 3D el cartel se aparta al cruzar el umbral y el aviso muestra la sal
 Las salas web aceptan hasta cuatro personas. Tras detectar un corte durante un turno, el servidor conserva el puesto durante 25 segundos. El cliente realiza hasta cuatro intentos automáticos, recupera el estado del anfitrión y descarta las pulsaciones antiguas. Mantén abierta la pestaña. Cerrar la partida, reiniciar el servidor o recargar la página puede interrumpir la sesión.
 
 - `npm run deploy:prepare` genera el paquete Node de la carpeta `deploy` y comprueba la entrada de Express. `npm run check:online` contrasta la versión publicada y el servidor de salas.
-- `npm run build:offline` crea `dist-offline/MOP-13-Beta7.5.html`. Ábrelo en un navegador de escritorio con WebGL 2. Incluye modelos, texturas, fuentes y motor. Solo permite jugar en solitario. El guardado depende del almacenamiento local que permita el navegador.
+- `npm run build:offline` crea `dist-offline/MOP-13-Beta7.6.html`. Ábrelo en un navegador de escritorio con WebGL 2. Incluye modelos, texturas, fuentes y motor. Solo permite jugar en solitario. El guardado depende del almacenamiento local que permita el navegador.
 - La [guía de Windows](../desktop/README.md) explica el paquete portátil y el ensayo de Steam. Para publicar en Steam hacen falta el App ID real y el Depot ID de Windows.
 
 ## Pruebas que conviene repetir antes del lanzamiento

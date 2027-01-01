@@ -14,6 +14,8 @@ Cada guion crea una familia de modelos con la API de Blender 5.3 (`pip install b
 | `residuos.py` | Los 27 residuos |
 | `retrato.py`, `tripulacion_ver.py` | Láminas de presentación |
 
+El modelo del Rasgador reúne tres mallas en el mismo esqueleto. La base aparece en todas las variantes. El Centinela incorpora la coraza y el Ariete usa la cresta, los cuernos y las branquias. Para reconstruir solo esta familia ejecuta `blender --background --factory-startup --python-exit-code 1 --python art/blender/fauna.py -- invasor export` desde la raíz y después `node art/blender/compactar.mjs invasor`.
+
 ## Regenerar
 
 ```bash

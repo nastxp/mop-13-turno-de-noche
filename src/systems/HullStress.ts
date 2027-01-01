@@ -57,6 +57,19 @@ export class HullStress {
     this.mark(this.burns, tile, 16);
   }
 
+  protect(tile: number) {
+    this.mark(this.plates,tile,8);
+  }
+
+  fracture(site: Site) {
+    const {x,y,tx,ty,room}=site;
+    if (this.w.netRole==='client' || this.current) return;
+    this.current={x,y,tx,ty,room,id:++this.serial,left:32,elapsed:0,scanned:false,brace:'',warned:false};
+    this.previous=room;
+    this.w.logbook.shot('Impacto del Ariete','Repara la fisura · '+ROOM_NAMES[room],x,y+8,true);
+    this.w.ui.message('¡Ha roto el mamparo! Repara la fisura en '+ROOM_NAMES[room],3);
+  }
+
   eligible() {
     const w = this.w;
     return (
@@ -64,6 +77,7 @@ export class HullStress {
       !w.rules.has('zen') &&
       w.cfg.mode !== 'diaria' &&
       !w.rules.has('fatiga') &&
+      !w.rules.has('ariete') && !w.ram?.current &&
       !this.current &&
       !w.emerg.pressure &&
       w.ship.integrity > 35 &&

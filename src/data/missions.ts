@@ -1,7 +1,7 @@
 /** Misiones especiales, campaña y desafíos (Fase 3 y 4). */
 export type MissionRule =
   | 'plaga' | 'banquete' | 'gravedad_cero' | 'epidemia' | 'inspector' | 'moho' | 'rebelion' | 'inundacion'
-  | 'fiesta_total' | 'diplomaticos' | 'invasion' | 'sin_agua' | 'oscuridad' | 'expres' | 'solo_fregona' | 'zen' | 'caos' | 'fatiga' | 'fusion' | 'cerco' | 'coraza' | 'ecos';
+  | 'fiesta_total' | 'diplomaticos' | 'invasion' | 'sin_agua' | 'oscuridad' | 'expres' | 'solo_fregona' | 'zen' | 'caos' | 'fatiga' | 'fusion' | 'cerco' | 'coraza' | 'ecos' | 'ariete';
 
 export interface MissionDef {
   id: string;
@@ -60,6 +60,11 @@ export const MISSIONS: Record<string, MissionDef> = {
     id: 'fiesta', name: 'Fiesta intergaláctica', rules: ['fiesta_total', 'diplomaticos'], forced: ['fiesta', 'fiesta'],
     desc: 'Una celebración diplomática multiespecie. Lo que pueda salir mal, saldrá mal.',
     memo: 'Hoy se celebra la Fiesta de la Amistad Intergaláctica. Asisten tres especies con costumbres higiénicas incompatibles. Termina con la moral de la tripulación al 60 % o más.',
+  },
+  ariete: {
+    id: 'ariete', name: 'La embestida', rules: ['ariete'], forced: [], duration: 150,
+    desc: 'Aprieta los anclajes y esquiva la embestida. Protege dos de los tres mamparos y sobrevive.',
+    memo: 'Sigue la flecha hasta la pared marcada. Mantén E junto a ella para fijar una placa y sal de la franja en tres segundos. La espuma retrasa la carga una vez por ataque. Si la pared se rompe, repara la fisura. Necesitas bloquear dos de tres embestidas y sobrevivir.',
   },
   ecos: {
     id: 'ecos', name: 'Ecos de cubierta', rules: ['ecos'], forced: [], duration: 150,

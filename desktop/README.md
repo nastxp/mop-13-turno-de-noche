@@ -1,6 +1,10 @@
 # MOP-13 · Preparación de Steam para Windows x64
 
-La beta portátil 0.7.5 se abre extrayendo la carpeta completa y ejecutando `MOP-13.exe`. Se puede jugar en solitario sin red. La edición de Steam tiene su propio perfil, salas privadas y enlaces nativos. Los comandos del proyecto construyen y revisan archivos locales. Ninguno inicia sesión, cobra, envía contenido a Valve ni cambia una rama pública.
+La beta portátil 0.7.6 se abre extrayendo la carpeta completa y ejecutando `MOP-13.exe`. Se puede jugar en solitario sin red. La edición de Steam tiene su propio perfil, salas privadas y enlaces nativos. Los comandos del proyecto construyen y revisan archivos locales. Ninguno inicia sesión, cobra, envía contenido a Valve ni cambia una rama pública.
+
+### Beta 7.6 · La embestida
+
+En **Más modos → Desafíos → La embestida**, localiza la placa iluminada y mantén **E** junto a ella. Apártate de la franja roja en tres segundos. La espuma retrasa cuatro segundos el ataque si se usa antes de fijar la placa. Si el Ariete rompe el casco, usa **E** en la fisura para repararla. Bloquea dos de los tres ataques y sobrevive al turno.
 
 ### Beta 7.5 · Ecos de cubierta
 

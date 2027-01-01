@@ -360,6 +360,23 @@ export class Foley {
         notes.forEach((f, i) => tone(f, 0.39, 0.054, f, i * 0.068, 'triangle', 0.01));
         break;
       }
+      case 'ramStep':
+        noise(410,115,.14,.118,0,1.12);
+        noise(2400,635,.068,.084,.013);
+        tone(109*pitch,.14,.069,54,.005,'triangle');
+        break;
+      case 'ramBlock':
+      case 'ramTear': {
+        // Contacto grave, compresión del amortiguador o desgarro y remaches sueltos.
+        const held=name==='ramBlock';
+        noise(164,57,.49,.28,0,1.34,.005);
+        tone(124*pitch,.31,.16,39,.002,'triangle');
+        noise(held ? 990 : 3300,held ? 144 : 455,held ? .26 : .74,.15,.032,1.25);
+        tone(held ? 417 : 539,.44,.038,held ? 394 : 167,.043);
+        for(let i=0;i<(held?2:5);i++)
+          noise(3100+this.rng.next()*1270,610,.102,.107-i*.012,.065+i*.061,2.7,.002);
+        break;
+      }
       case 'strain':
         noise(220, 73, .78, .23, 0, 1.68, .067);
         tone(186 * pitch, .54, .067, 96, .031, 'triangle', .12);

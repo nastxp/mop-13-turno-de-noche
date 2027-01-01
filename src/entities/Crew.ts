@@ -1,3 +1,4 @@
+import type { Run } from '../systems/RamAttack';
 import { visible } from '../systems/watchActions';
 import { canSleep, cues, Expression } from '../core/posture';
 import Phaser from 'phaser';
@@ -30,7 +31,7 @@ export interface RespTask {
 
 export interface Disease { id: string; t: number; next: number }
 
-interface Memory { kind: 'slip' | 'creature' | 'fire' | 'vomit' | 'death' | 'breach' | 'crack' | 'braced' | 'cover' | 'protected'; x: number; y: number; t: number; room: RoomId | null }
+interface Memory { kind: 'slip' | 'creature' | 'fire' | 'vomit' | 'death' | 'breach' | 'crack' | 'braced' | 'cover' | 'protected' | 'ram'; x: number; y: number; t: number; room: RoomId | null }
 
 /** Tripulante autónomo: necesidades, miedo, memoria, rol en emergencias, enfermedades y (a veces) muerte. */
 export class Crew extends Actor {
@@ -508,6 +509,62 @@ export class Crew extends Actor {
     this.idleT = this.w.rng.range(0.5, 2.5);
   }
 
+  private sidestepUntil=0;
+  canWarnRam(q:Run) {
+    return this.available && !this.busy && !this.hidden && this.frozenT<=0 && this.stunT<=0 &&
+      this.slugT<=0 && this.sleepwalkT<=0 && this.activity?.pose!=='sleep' && this.room()===q.room &&
+      this.angerUntil<=this.w.t && !this.isGuest;
+  }
+
+  ramSkill() {
+    return (this.memory.some(m=>m.kind==='ram') ? 3 : 0) +
+      (this.arch.role==='tecnico' || this.prof==='robot' ? 2 : 0) +
+      (this.gratefulUntil>this.w.t || this.relation>=65 ? 1 : 0);
+  }
+
+  warnRam(q:Run) {
+    const helper=this.ramSkill()>0;
+    this.bearing=Math.round(1000*Math.atan2(q.x-this.x,q.y-this.y));
+    this.reaction=Expression.Focus | Expression.Alert;
+    this.lookUntil=this.w.t+1.6;
+    this.coverUntil=this.w.t+1.2;
+    this.say(this.memory.some(m=>m.kind==='ram') ? '¡Como antes! Yo distraigo al Ariete.' :
+      helper ? '¡Voy a distraerlo! Fija la placa.' :
+      this.bravery>.55 ? 'A la pared. ¡Luego sal de su camino!' : '¡Va a embestir!',true);
+    return helper;
+  }
+
+  dodgeRam(q:Run) {
+    const w=this.w;
+    if (w.t<this.sidestepUntil || this.busy || this.hidden || this.frozenT>0 || this.stunT>0 ||
+        this.slugT>0 || this.activity?.pose==='sleep' || this.room()!==q.room) return;
+    this.sidestepUntil=w.t+.74;
+    const {ty}=this.tile(), sign=this.x<q.x?-1:1;
+    for (const delta of [sign,-sign,2*sign,-2*sign]) {
+      const tx=q.tx+delta;
+      if (!w.map.isWalkable(tx,ty) || w.emerg.fireAt(tx,ty) ||
+          w.map.roomAtPx(tx*TILE+8,ty*TILE+8)!==q.room || !this.goTo(tx,ty,true)) continue;
+      this.releaseSpot();
+      this.activity=null;
+      this.state='walk';
+      this.bearing=Math.round(1000*Math.atan2(q.x-this.x,q.y+q.length*TILE-this.y));
+      this.lookUntil=w.t+1;
+      this.reaction=Expression.Focus | Expression.Shield;
+      return;
+    }
+  }
+
+  survivedRam(q:Run) {
+    if (!this.available || this.hidden || this.room()!==q.room) return;
+    this.remember('ram');
+    this.fear*=.58;
+    this.relation=Math.min(100,this.relation+9);
+    this.gratefulUntil=this.w.t+52;
+    this.relievedUntil=this.w.t+4;
+    this.setEmote('heart',1.25);
+    this.say('¡La placa aguantó! Ya sé cómo hacerlo.',true);
+  }
+
   private noticeHull(room: RoomId | null, danger: number) {
     const w = this.w, hull = w.emerg.hull, q = hull.current;
     if (!q || room !== q.room || !this.available || this.hidden || this.busy || this.frozenT > 0 ||
@@ -613,6 +670,12 @@ export class Crew extends Actor {
     if (fires) { threat += 22 * fires; reason = 'fire'; }
     for (const c of w.creatures) {
       if (!c.alive || c.hidden || c.state==='escape') continue;
+      if (c.ramming) {
+        const q=w.ram.current, d=Math.hypot(c.x-this.x,c.y-this.y);
+        if (q && room===q.room && visible(w,this,c))
+          face(c.x,c.y,d,q.until-w.t<2 ? Expression.Shield : Expression.Brace);
+        continue;
+      }
       const d = Math.hypot(c.x - this.x, c.y - this.y);
       if (d < 100 && visible(w, this, c)) {
         if (c.aggressive) face(c.x,c.y,d,0);

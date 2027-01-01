@@ -66,6 +66,8 @@ const machines: Record<string, Palette> = {
   rey: { [Paint.Uniform]: 0xb02f44, [Paint.Accent]: 0xffd23f, [Paint.Skin]: 0x7a3a40, [Paint.Light]: 0xff4a24 },
 };
 const shells = ['invasor', 'coraza'];
+const crown = ['invasor','ariete'];
+const basalto: Palette = { [Paint.Uniform]: 0x401c29, [Paint.Skin]: 0x401c29, [Paint.Accent]: 0xb55234, [Paint.Light]: 0xffb52c };
 const closed: Palette = { [Paint.Uniform]: 0x452726, [Paint.Skin]: 0x452726, [Paint.Accent]: 0xd78130, [Paint.Light]: 0xff6811 };
 const exposed: Palette = { [Paint.Uniform]: 0x253349, [Paint.Skin]: 0x253349, [Paint.Accent]: 0x439bb9, [Paint.Light]: 0x48faff };
 const palettes = new Map<string, Palette>();
@@ -203,7 +205,9 @@ export function drawCreature(k: Parts, id: object, key: string, p: Pose, size: n
   if (!rig) return;
   const far = k.far(p.x, p.float + size * .4, p.z);
   const armored = key === 'invasor' && (flags & Hunt.Armored);
-  if (armored) rig.wear(k.finishes, flags & Hunt.Exposed ? exposed : closed, shells, [], far);
+  const ram = key==='invasor' && (flags & Hunt.Ram);
+  if (ram) rig.wear(k.finishes,basalto,crown,[],far);
+  else if (armored) rig.wear(k.finishes, flags & Hunt.Exposed ? exposed : closed, shells, [], far);
   else rig.wear(k.finishes, paletteOf(key, ship), kind.parts, [], far);
   let a = movement.get(p);
   if (!a) movement.set(p, (a = new Instinct(p)));
@@ -246,6 +250,16 @@ export function drawCreature(k: Parts, id: object, key: string, p: Pose, size: n
       rig.twist('queliceroR', -.08 * a.listen, -spread, 0);
       rig.twist('aguijon', .25 * a.coil, a.listen * .35 * Math.sin(a.t * 5), 0);
     }
+  }
+  if (ram && !(flags & (Hunt.Frozen | Hunt.Dead))) {
+    // Recoge las valvas antes del golpe y reparte la sacudida entre el cuello y las seis patas.
+    const impact=a.balance.impact, lean=a.coil+.75*a.leap, spread=(1-Math.min(1,lean))*.36;
+    rig.twist('cuello',.32*lean-.24*impact,0,0);
+    rig.twist('cabeza',-.17*lean+.15*impact,0,0);
+    rig.twist('valvaL',-.08,0,-spread);
+    rig.twist('valvaR',-.08,0,spread);
+    rig.twist('torax',.13*lean-.14*impact,0,0);
+    rig.twist('abdomen',-.20*lean+.16*impact,0,0);
   }
   if (armored) {
     // Bisagras independientes. La mandíbula se destensa al separar las placas.

@@ -355,6 +355,32 @@ def rasgador(coll):
                         0.05, 10, (g * 0.038, -0.072, 0.025), n=9), 'hueso', 'cabeza')
     B.put('coraza', shell, reach=0.3)
 
+    def ram(m):
+        # Los cuernos crecen alrededor de los ojos. La quilla y las branquias
+        # usan huesos distintos para comprimir el cuello antes de la carrera.
+        n = 'cabeza'
+        ridge = [(0, 0.12, 1.035), (0, -0.07, 1.068), (0, -0.24, 1.045),
+                 (0, -0.435, 1.005), (0, -0.595, 0.935), (0, -0.65, 0.905)]
+        m.add(tube(ridge, [0.01, 0.142, 0.171, 0.122, 0.074, 0.01], 14, flat=0.59), 'quitina2', n)
+        m.add(tube([(x,y,z+0.058) for x,y,z in ridge[1:-1]], [0.008,0.07,0.054,0.014], 9), 'hueso', n)
+        for side, g in LR:
+            arc = [mir(p,g) for p in ((0.09,-0.17,0.975),(0.233,-0.088,1.14),
+                   (0.385,-0.12,1.121),(0.434,-0.35,1.033),(0.354,-0.558,0.938),
+                   (0.213,-0.7,0.985),(0.164,-0.774,1.09))]
+            m.add(tube(curve(arc, 28),lambda t: 0.119*(1-t)**0.67+0.003,11), 'hueso', n, 1,
+                  lambda p: lerp(1.05, 0.38, smooth(-0.74, -0.2, p.y)))
+            for j in range(3):
+                z = 0.97 + j*0.044
+                arch = [mir(p,g) for p in ((0.07,-0.32,z), (0.17,-0.217,z+0.037), (0.25,-0.083,z+0.084))]
+                m.add(tube(arch,[0.009,0.054,0.024],8),'quitina2',n)
+                m.add(tube([p+Vector((g*0.021,-0.038,0.02)) for p in arch],[0.002,0.014,0.003],6),'brillo',n)
+            for i in range(4):
+                z = 0.65 + 0.062*i
+                v = [mir(p,g) for p in ((0.105,0.023,z),(0.286,0.12,z+0.164),(0.345,0.374,z+0.23))]
+                m.add(tube(v,[0.02,0.072,0.003],8,flat=0.61),'quitina2','valva'+side)
+                m.add(tube([p+Vector((g*0.031,0.001,0.018)) for p in v],[0.003,0.018,0.002],6),'brillo','valva'+side)
+    B.put('ariete', ram, reach=0.3)
+
     def set_legs(a, k, lift=0.13):
         for s, g in LR:
             for i in range(3):

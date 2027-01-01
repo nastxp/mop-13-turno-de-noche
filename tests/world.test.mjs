@@ -925,7 +925,7 @@ test('Beta 7.4 · las botas del GLB mantienen el apoyo y las placas tienen dos b
   for (const side of ['L','R']) {
     const bone = alien.getObjectByName('valva'+side);
     assert.equal(bone.parent.name, 'torax');
-    for (const key of ['coraza','coraza~']) {
+    for (const key of ['coraza','coraza~','ariete','ariete~']) {
       const mesh = alien.getObjectByName(key);
       const slot = mesh.skeleton.bones.indexOf(bone);
       assert.ok(slot >= 0);
@@ -1160,4 +1160,131 @@ test('Beta 7.5 · solo el desafío genera ratas y solo el anfitrión decide la c
   w.t+=2;
   w.cfg.mode='diaria';
   assert.equal(echo.strike(p),false);
+});
+
+const { RamAttack, chooseLane, inLane, ramY, RUSH }=await vite.ssrLoadModule('/src/systems/RamAttack.ts');
+function ramWorld(seed=9) {
+  const {w,p}=echoWorld(seed);
+  Object.assign(p,{hp:100,hurt(n){this.hp-=n}});
+  const hull={plates:[],current:null,protect(i){this.plates.push(i)},fracture(q){this.current=q}};
+  Object.assign(w,{crew:[],rules:new Set(['ariete']),emerg:{hull,breaches:[],fireAt(){},breachIn(){}},
+    ui:{message(){}},shake(){},fx:{sparks(){},debris(){},smoke(){}},
+    stats:{story:[],ramsBlocked:0,emergenciesResolved:0},
+    ship:{integrity:100,damage(n){this.integrity-=n}},
+    spawnCreature(species,x,y){const c={species,x,y,alive:true,retreat(){this.left=true}}; w.creatures.push(c);return c;}});
+  const ram=new RamAttack(w);
+  return {w,p,ram,hull};
+}
+
+test('Beta 7.6 · tres mamparos accesibles con salida y sin fuego en 128 naves',()=>{
+  for(let seed=0;seed<128;seed++) {
+    const {w,p,hull}=ramWorld(seed);
+    const visited=new Set();
+    for(let i=0;i<3;i++) {
+      const q=chooseLane(w,p,visited);
+      assert.ok(q,'semilla '+seed);
+      assert.ok(q.length>=4 && q.length<=6);
+      assert.equal(q.steps,w.nav.findPath(Math.floor(p.x/16),Math.floor(p.y/16),q.tx,q.ty+1).length);
+      assert.ok(!visited.has(q.room));
+      for(let j=1;j<=q.length;j++)assert.ok(w.map.isWalkable(q.tx,q.ty+j));
+      assert.ok([-1,1].some(dx=>w.map.isWalkable(q.tx+dx,q.ty+1)));
+      assert.ok(!hull.plates.includes(w.map.idx(q.tx,q.ty)));
+      hull.protect(w.map.idx(q.tx,q.ty));
+      visited.add(q.room);
+      Object.assign(p,{x:q.x,y:q.y+8});
+    }
+    w.emerg.fireAt=()=>true;
+    assert.equal(chooseLane(w,p),undefined);
+  }
+});
+
+test('Beta 7.6 · barrido sin atravesar personas, mismo impacto a 15, 30, 60 y 144 Hz',()=>{
+  for(const hz of [15,30,60,144]){
+    const {w,p,ram,hull}=ramWorld(22);
+    ram.update();
+    const q=ram.current, c=ram.actor;
+    assert.ok(q && c);
+    p.x=q.x;
+    p.y=q.y+36;
+    const side={...p,x:p.x+16};
+    w.players.push(side);
+    assert.ok(inLane(q,p) && !inLane(q,side));
+    assert.equal(c.y,ramY(q,w.t));
+    w.t=q.until;
+    while(w.t<q.until+RUSH+.18) {
+      ram.update();
+      w.t+=1/hz;
+    }
+    assert.equal(p.hp,86);
+    assert.equal(side.hp,100);
+    assert.equal(w.ship.integrity,96);
+    assert.equal(hull.current,q);
+    assert.equal(w.stats.ramsBlocked,0);
+    assert.equal(w.stats.story.length,1);
+    w.t+=.7;
+    ram.update();
+    assert.ok(c.left && !ram.current);
+  }
+});
+
+test('Beta 7.6 · solo una placa y una bonificación por oleada, incluso con dos personas',()=>{
+  const {w,p,ram,hull}=ramWorld();
+  ram.update();
+  const q=ram.current;
+  assert.equal(q.until,w.t+18);
+  ram.slow();ram.slow();
+  assert.equal(q.until,w.t+22);
+  assert.equal(ram.arm(q,p),false);
+  Object.assign(p,{x:q.x,y:q.y+8});
+  w.t=q.until-.1;
+  assert.equal(ram.arm(q,p),true);
+  assert.equal(ram.arm(q,{...p}),false);
+  ram.slow();
+  assert.equal(q.until,w.t+3);
+  assert.equal(w.stats.ramsBlocked,0);
+  p.x+=16;
+  w.t=q.until+RUSH+.02;
+  ram.update();ram.update();
+  assert.equal(w.stats.ramsBlocked,1);
+  assert.equal(w.stats.emergenciesResolved,1);
+  assert.equal(hull.plates.length,1);
+  assert.equal(p.hp,100);
+  assert.equal(hull.current,null);
+});
+
+test('Beta 7.6 · gravedad cero anula la carga, la réplica no puede armar y hay reintento',()=>{
+  const {w,p,ram}=ramWorld();
+  w.netRole='client';
+  ram.update();
+  assert.equal(ram.current,undefined);
+  w.netRole='host';
+  ram.update();
+  const first=ram.current;
+  Object.assign(p,{x:first.x,y:first.y+8});
+  w.netRole='client';
+  assert.equal(ram.arm(first,p),false);
+  w.netRole='host';
+  assert.ok(ram.arm(first,p));
+  w.ship.zeroG=true;
+  w.t=first.until+.3;
+  ram.update();
+  assert.ok(!ram.current);
+  w.ship.zeroG=false;
+  w.t+=5;
+  ram.update();
+  assert.ok(ram.current.id!==first.id);
+  assert.equal(ram.arm(first,p),false);
+  assert.equal(w.stats.ramsBlocked,0);
+  assert.equal(w.ship.integrity,100);
+});
+
+test('Beta 7.6 · no invade el modo Zen, la diaria o la primera noche',()=>{
+  for (const mode of ['zen','diaria','historia','desafio']) {
+    const {w,ram}=ramWorld();
+    w.rules.clear();
+    w.cfg={mode,night:1};
+    w.t=155;
+    ram.update();
+    assert.equal(ram.current,undefined);
+  }
 });

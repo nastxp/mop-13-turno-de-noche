@@ -223,6 +223,10 @@ async function boot() {
     open();
   }
 
+  // En un enlace directo el ejemplar ocupa el primer hueco de descarga del hangar.
+  const challenge=new URLSearchParams(location.search).get('reto');
+  if (!sala && challenge && ['ariete','coraza','cerco','ecos'].includes(challenge))
+    library.preview(challenge==='ecos' ? 'rata' : 'invasor').catch(()=>{});
   setTimeout(() => library.prefetch(saves.data.settings.ship), 400);
   (window as any).__mop = { game, ui, saves, scene: gameScene, mp };
 }

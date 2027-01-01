@@ -132,6 +132,8 @@ export class Creature extends Actor {
   private coverTarget: Crew | null = null;
   packRole:0|1|2 = 0;
   carapace = false;
+  rammer = false;
+  get ramming() { return this.rammer && this.w.ram?.actor===this; }
   get canJoinPack() { return this.w.t >= this.distractedUntil; }
   private distractedUntil = 0;
   private nextDistraction = 0;
@@ -190,7 +192,7 @@ export class Creature extends Actor {
   /** Guarda el eco, no la posición del jugador. La rata va directa y el Rasgador rodea el origen. */
   investigate(p: Player) {
     const w = this.w, rat = this.species === 'rata';
-    if (this.bait || (!rat && this.species !== 'invasor') || !this.alive || this.hidden || this.stunned || this.waryUntil > w.t ||
+    if (this.ramming || this.bait || (!rat && this.species !== 'invasor') || !this.alive || this.hidden || this.stunned || this.waryUntil > w.t ||
       this.windupT > 0 || this.lungeT > 0 || this.rageT > 0 || w.ship.zeroG || w.rules.has('zen') ||
       !['wander', 'seek', 'eat', 'chew'].includes(this.state)) return false;
     const dx = p.x - this.x, dy = p.y - this.y, d = Math.hypot(dx, dy);
@@ -272,7 +274,7 @@ export class Creature extends Actor {
     const hit = this.w.t < this.recoilUntil && this.alive && this.freezeT <= 0 ? Hunt.Impact | this.recoilSide : 0;
     const plating = this.carapace ? Hunt.Armored |
       (!this.packRole || (this.w.pack.active?.openUntil ?? 0) > this.w.t ? Hunt.Exposed : 0) : 0;
-    cues.set(this.sprite, ['hunt', Math.round(this.heading*1000), flags | hit | plating | (this.packRole && !this.stunned ? Hunt.Stalking : 0)]);
+    cues.set(this.sprite, ['hunt', Math.round(this.heading*1000), flags | hit | plating | (this.rammer ? Hunt.Ram : 0) | (this.packRole && !this.stunned ? Hunt.Stalking : 0)]);
   }
 
   private follow(dt: number, speed: number): boolean {
@@ -318,7 +320,7 @@ export class Creature extends Actor {
 
   /** daño genérico (fregona, disparos, ácido…) */
   damage(n: number, from: 'player' | 'crew' | 'other', kx = 0, ky = 0, by: Player | Crew | null = null) {
-    if (!this.alive || this.state === 'hiding' || this.state === 'emerge') return;
+    if (this.ramming || !this.alive || this.state === 'hiding' || this.state === 'emerge') return;
     this.hp -= n;
     this.lastHitBy = from;
     const dx = kx || ky ? kx : by ? this.x - by.x : 0;
@@ -372,6 +374,7 @@ export class Creature extends Actor {
 
   /** contraataque: quien le hace daño (o le rocía) pasa a ser su presa durante un rato */
   provoke(from: 'player' | 'crew', by: Player | Crew | null = null) {
+    if (this.ramming) return;
     if (!this.alive || this.state === 'escape') return;
     const w = this.w;
     let t: Player | Crew | null = by;
@@ -415,6 +418,7 @@ export class Creature extends Actor {
 
   foam(amount: number, byPlayer = false) {
     if (!this.alive || this.state === 'hiding') return;
+    if (this.ramming) { if(byPlayer) this.w.ram.slow(); return; }
     if (byPlayer && this.packRole && this.w.pack.stop(this,'espuma')) return;
     this.foamT = Math.min(6 * this.foamMul, this.foamT + amount * this.foamMul);
     if (this.species === 'insecto') { this.die(); return; }
@@ -423,6 +427,7 @@ export class Creature extends Actor {
 
   freeze(amount: number, byPlayer = false) {
     if (!this.alive || this.state === 'hiding') return;
+    if (this.ramming) { if(byPlayer) this.w.ram.slow(); return; }
     if (byPlayer && this.packRole && this.w.pack.stop(this,'hielo')) return;
     this.freezeT = Math.min(7, this.freezeT + amount);
     if (byPlayer) this.provoke('player');
@@ -522,6 +527,17 @@ export class Creature extends Actor {
   update(dt: number) {
     const w = this.w;
     if (this.state === 'gone' || this.state === 'captured') { this.coat.setVisible(false); return; }
+    if (this.ramming) {
+      const q=w.ram.current!;
+      const charging=w.t>=q.until && !q.hitAt;
+      this.moving=charging;
+      this.heading=Math.PI;
+      this.updateSprite(dt);
+      const flag=q.hitAt ? Hunt.Impact | Hunt.Stunned : charging ? Hunt.Pounce :
+        q.until-w.t<2.1 ? Hunt.Windup | Hunt.Threat : Hunt.Stalking | Hunt.Threat;
+      cues.set(this.sprite,['hunt',3142,Hunt.Ram | flag]);
+      return;
+    }
     this.thrustX = this.thrustY = 0;
     if (w.ship.zeroG) this.skidT = 0;
     this.stateT += dt;

@@ -103,4 +103,5 @@ export const Hunt = {
   Stalking: 4096,
   Armored: 8192,
   Exposed: 16384,
+  Ram: 32768,
 } as const;

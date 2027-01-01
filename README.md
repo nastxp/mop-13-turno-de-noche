@@ -4,7 +4,9 @@
 
 **Trabajo Fin de Máster · Máster de Desarrollo con IA**
 
-**[Beta 7.5 · Ecos de cubierta](docs/BETA-7.md)**
+**[Beta 7.6 · La embestida](docs/BETA-7.md)**
+
+[Jugar a La embestida](https://khaki-elk-914724.hostingersite.com/?reto=ariete). El Ariete repliega la cresta y carga contra un mamparo. Sigue la flecha, mantén **E** junto a la pared marcada y sal de la franja antes de que pasen tres segundos. Necesitas bloquear dos de los tres ataques y sobrevivir 150 segundos. En **Nave → Ariete** puedes girar el modelo y ver cómo se prepara para cargar.
 
 [Jugar a Ecos de cubierta](https://khaki-elk-914724.hostingersite.com/?reto=ecos). Coloca una trampa con el control derecho o con un clic. Corre junto a ella y aléjate cuando veas el aro azul. Necesitas dos capturas por eco y sobrevivir 150 segundos. Mantén E junto a la trampa para recuperarla. También puedes entrar desde **Más modos → Desafíos**.
 

@@ -313,6 +313,7 @@ export class EmergencySystem {
     const tiles = this.w.map.wallFaceTiles(room).filter(t =>
       !this.breaches.some(b => b.tx === t.tx && b.ty === t.ty) &&
       !this.hull.plates.includes(t.ty * MAP_W + t.tx) &&
+      !(this.w.ram?.current?.tx===t.tx && this.w.ram.current.ty===t.ty) &&
       !(this.hull.current?.tx === t.tx && this.hull.current?.ty === t.ty));
     if (!tiles.length) return null;
     const t = at ? tiles.find(p => p.tx === at.tx && p.ty === at.ty) : this.w.rng.pick(tiles);
@@ -475,6 +476,11 @@ export class EmergencySystem {
       out.push({ id: `fire:${room}`, icon: 'fire', title: `Incendio (${r.n} focos)`, room, x: r.x, y: r.y, sev: r.n > 6 ? 3 : 2,
         risk: oily ? 'Hay residuos inflamables: se propagará rápido.' : 'Puede extenderse por las puertas. Usa la espuma (2).' });
     }
+    const ram=w.ram?.current;
+    if (ram && !ram.hitAt) out.push({ id:'ariete:'+ram.id, icon:'breach', room:ram.room, x:ram.x, y:ram.y+8, sev:3,
+      title:ram.braced ? '¡Sal de la franja!' : 'Ariete · Fijar placa',
+      timer:Math.max(0,ram.until-w.t),timerLabel:'Carga en',
+      risk:ram.braced?'La placa está lista. Esquiva hacia un lado.':'Acércate a la pared y mantén E. La espuma frena al Ariete una vez.' });
     const q = this.hull.current;
     if (q) out.push({ id: 'fatiga:' + q.id, icon: 'breach', title: 'Fisura del casco', room: q.room, x: q.x, y: q.y,
       sev: q.left <= 12 ? 3 : 2, timer: q.left, timerLabel: 'Rotura en',

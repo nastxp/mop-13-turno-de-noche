@@ -1,5 +1,5 @@
 MOP-13 · TURNO DE NOCHE
-Windows x64 · Beta 7.5
+Windows x64 · Beta 7.6
 
 1. Extrae la carpeta completa. Abre MOP-13.exe en esa carpeta.
 2. En Nave, elige Aurora, Fragua o Nexo. Arrastra el modelo para inspeccionarlo.
@@ -25,6 +25,15 @@ Mantén E para el resto de interacciones.
 Q cambia de herramienta. C cambia de cámara. G o el reloj activan el radar.
 M abre el mapa. Tab muestra las tareas. Esc abre la pausa.
 F11 o Alt + Intro alternan la pantalla completa.
+
+Novedades de la Beta 7.6
+
+- Más modos → Desafíos → La embestida. Sigue la flecha hasta la pared
+  marcada. Mantén E para montar la placa y apártate de la franja en tres
+  segundos. Bloquea dos de los tres ataques y sobrevive al turno.
+- Un chorro de espuma retrasa cada ataque cuatro segundos, una sola vez.
+  Si el Ariete rompe el mamparo, aprieta los pernos de la fisura con E.
+- Puedes inspeccionar los cuernos y la cresta del Ariete en Nave.
 
 Novedades de la Beta 7.5
 
