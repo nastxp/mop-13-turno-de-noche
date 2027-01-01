@@ -1,10 +1,11 @@
 import { TILE } from '../../config';
-import type { Run } from '../../systems/RamAttack';
+import type { GameScene } from '../../scenes/GameScene';
+import { ramTileFree, type Run } from '../../systems/RamAttack';
 import { amber, cyan, dark, type Parts, trim } from './parts';
 
 /** El área marcada comparte eje, origen y anchura con la colisión del Ariete. */
-export function drawRam(k:Parts, q:Run, now:number, reduced:boolean) {
-  const x=q.x/TILE,z=q.y/TILE;
+export function drawRam(k:Parts, q:Run, w:GameScene, reduced:boolean) {
+  const x=q.x/TILE,z=q.y/TILE,now=w.t;
   const left=q.until-now;
   k.origin(x,0,z);
   if (q.hitAt) {
@@ -34,9 +35,22 @@ export function drawRam(k:Parts, q:Run, now:number, reduced:boolean) {
       const leading=reduced ? false : Math.floor((now*3+i)%(q.length-1))===0;
       k.part('box','light',leading?0xffefb8:stripe,s*.165,lift+.002,.78+i,.405,.013,.067,0,-s*.55);
     }
-    if(q.braced) {
-      k.part('box','light',cyan,1.08*s,.026,.55,.42,.015,.066);
-      for(const dir of [-1,1]) k.part('box','light',cyan,1.19*s,.029,.55+.082*dir,.26,.014,.066,0,s*dir*.77);
+  }
+  if (q.braced || left<=2) {
+    // Solo se marca la primera salida despejada desde la placa. Nunca sugerir
+    // un paso a través de una taquilla o de un incendio recién propagado.
+    for(let i=1;i<q.length;i++) {
+      const row=q.ty+i;
+      if(!ramTileFree(w,q.room,q.tx,row)) break;
+      let marked=false;
+      for(const s of [-1,1]) {
+        if(!ramTileFree(w,q.room,q.tx+s,row)) continue;
+        marked=true;
+        const at=i-.45;
+        k.part('box','light',cyan,1.08*s,.026,at,.42,.015,.066);
+        for(const dir of [-1,1]) k.part('box','light',cyan,1.19*s,.029,at+.082*dir,.26,.014,.066,0,s*dir*.77);
+      }
+      if(marked) break;
     }
   }
   // Pistones, topes y pestillos que se cierran cuando termina la interacción.

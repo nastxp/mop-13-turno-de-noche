@@ -31,7 +31,7 @@ export function drawHull(
   const ram=w.ram?.current;
   if (ram && near(ram.x/TILE,ram.y/TILE+ram.length/2) &&
       k.inView(ram.x/TILE,.7,ram.y/TILE+ram.length/2,ram.length/2+1.5))
-    drawRam(k,ram,w.t,reduced);
+    drawRam(k,ram,w,reduced);
   if (!q && !plates.length && !burns.length) return;
   k.origin();
   for (const tile of burns) {

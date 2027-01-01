@@ -39,6 +39,13 @@ export function ramY(q: Run, now: number) {
   return stand(q) - (stand(q)-wall(q)) * u * (.21 + .79*u);
 }
 
+// La misma prueba sirve para elegir una pared y para dibujar las salidas. El
+// fuego puede propagarse a una casilla después de seleccionar la trayectoria.
+export function ramTileFree(w: GameScene, room: RoomId, tx: number, ty: number) {
+  return w.map.isWalkable(tx,ty) && !w.emerg.fireAt(tx,ty) &&
+    w.map.roomAtPx((tx+.5)*TILE,(ty+.5)*TILE)===room;
+}
+
 /** Una recta transitable, sin cruzar puertas y con salida lateral junto al anclaje. */
 export function chooseLane(w: GameScene, p: Player, visited: ReadonlySet<RoomId> = new Set()) {
   const {map, emerg} = w;
@@ -47,8 +54,7 @@ export function chooseLane(w: GameScene, p: Player, visited: ReadonlySet<RoomId>
     if (room==='pasillo' || emerg.breachIn(room)) continue;
     for (const {tx,ty} of map.wallFaceTiles(room)) {
       if (emerg.hull.plates.includes(ty*MAP_W+tx) || emerg.breaches.some(b=>b.tx===tx && b.ty===ty)) continue;
-      const free = (a:number,b:number) => map.isWalkable(a,b) && !emerg.fireAt(a,b) &&
-        map.roomAtPx((a+.5)*TILE,(b+.5)*TILE)===room;
+      const free = (a:number,b:number) => ramTileFree(w,room,a,b);
       if (!free(tx-1,ty+1) && !free(tx+1,ty+1)) continue;
       let length=0;
       while (length<6 && free(tx,ty+length+1)) length++;
@@ -119,7 +125,6 @@ export class RamAttack {
     }
     w.soundAt('stalk',c.x,c.y,1.12,.8);
     w.logbook.shot('Ariete en '+ROOM_NAMES[q.room],'Mantén E en la pared marcada',q.x,q.y+8,true);
-    w.ui.message('Ariete · '+ROOM_NAMES[q.room]+' · Mantén E en la pared marcada',2);
     return true;
   }
 
@@ -132,8 +137,6 @@ export class RamAttack {
     // El ruido de los anclajes provoca la embestida. Aun en el último instante se puede esquivar.
     q.until=w.t+3;
     w.soundAt('repair',q.x,q.y+6,1,.85);
-    w.floatText(q.x,q.y-8,'¡Sal de la franja!','good');
-    w.ui.message('Placa fijada · ¡Apártate de la trayectoria!',2);
     return true;
   }
 

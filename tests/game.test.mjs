@@ -2838,11 +2838,40 @@ test('Beta 7.6 · La embestida, espuma, anclaje mantenido, fisura, esquiva y vic
       Object.assign(h,{x:q.x,y:q.y+8});
       if (i!==1) {
         w.interaction.update(dt,false);
+        if (!i) {
+          // Reproduce el cruce del aviso de radio y el casco en vertical sin depender de
+          // la sala aleatoria ni del número de fotogramas para estabilizar la cámara.
+          const l=w.ui.labels, previous=[l.projectHeight,l.helmet];
+          w.ui.message('Comprobando el mamparo y los equipos de esta sala');
+          w.ui.updateHud(w.hudState());
+          l.projectHeight=()=>({x:163,y:155});
+          const dock=[];
+          for (const x of [224,194,163]) {
+            l.helmet=()=>({x,y:162});
+            l.update(w.cameras.main.worldView,1);
+            const el=document.querySelector('.wl.prompt');
+            const b=el.getBoundingClientRect();
+            const bottom=selector=>document.querySelector(selector).getBoundingClientRect().bottom;
+            if (!el.textContent.includes('Fijar placa') || b.top<=Math.max(bottom('.hud-msg'),bottom('.hud-alerts')) ||
+                b.left<0 || b.right>innerWidth || b.bottom>bottom('.tb.e') ||
+                (b.left<x+25 && b.right>x-25)) throw Error('Se oculta la acción de la placa');
+            dock.push(el.dataset.dock);
+          }
+          if(dock.join()!=='left,left,right') throw Error('La indicación salta al cruzar el centro');
+          [l.projectHeight,l.helmet]=previous;
+        }
         for(let j=0;j<100 && !q.braced;j++){w.t+=dt;w.interaction.update(dt,true);}
         if (!q.braced || Math.abs(q.until-w.t-3)>.001 || r.arm(q,h)) throw Error('Anclaje inválido');
         if(!i) {
+          w.ui.toast('Pieza recogida');
+          for(const [delta,text] of [[0,'¡Sal de la franja!'],[16,'Fuera de la franja'],[0,'¡Sal de la franja!']]) {
+            h.x=q.x+delta;
+            w.ui.updateHud(w.hudState());
+            const el=document.querySelector('[data-k=dodge]');
+            if(el.textContent!==text || !el.checkVisibility({opacityProperty:true,visibilityProperty:true}))
+              throw Error('La radio o la recompensa tapa el aviso de esquiva');
+          }
           d.follow.set(q.x/16,(q.y+32)/16);
-          w.ui.updateHud(w.hudState());
           d.render();
         }
         const side=w.map.isWalkable(q.tx+1,q.ty+1)?1:-1;
@@ -2851,6 +2880,8 @@ test('Beta 7.6 · La embestida, espuma, anclaje mantenido, fisura, esquiva y vic
       jump(q.until+.10);
       jump(q.until+.75);
       jump(q.until+.89);
+      w.ui.updateHud(w.hudState());
+      if(document.querySelector('.hud-msg.evading')) throw Error('La alarma sigue activa tras el golpe');
       w.missions.update(1);
       const crack=w.emerg.hull.current;
       entries.push([w.stats.ramsBlocked,hp-h.hp,body-w.ship.integrity,!!crack,w.missions.challengeGoal().done]);
@@ -2913,10 +2944,12 @@ test('Beta 7.6 · el invitado fija el amortiguador y ambos reciben la misma plac
   await host.waitForFunction(()=>__mop.scene().ram.current?.braced);
   await guest.waitForFunction(()=>__mop.scene().ram.current?.braced);
   await guest.keyboard.up('e');
+  await guest.waitForFunction(()=>document.querySelector('[data-k=dodge]').textContent==='¡Sal de la franja!');
   await guest.evaluate(()=>{
     const w=__mop.scene(),q=w.ram.current;
     w.player.x=q.x+(w.map.isWalkable(q.tx+1,q.ty+1)?16:-16);
   });
+  await guest.waitForFunction(()=>document.querySelector('.clear-lane [data-k=dodge]')?.textContent==='Fuera de la franja');
   await host.waitForFunction(()=>__mop.scene().stats.ramsBlocked===1);
   await guest.waitForFunction(i=>{
     const w=__mop.scene();

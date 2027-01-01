@@ -529,7 +529,9 @@ export class DeckView {
         if (framing>wide) {
           wide=framing;
           center=clamp(across*.48,-1.15,1.15)*framing;
-          shift=clamp(along,-2.36,2.5)*framing;
+          // Reserva la parte superior para el reloj y la radio en móviles pequeños.
+          const limit = innerWidth <= 559 ? clamp((innerHeight-440)/115, .65, 2.5) : 2.5;
+          shift=clamp(along,-2.36,limit)*framing;
         }
       }
       const pull = fx && dt ? blend(5, dt) : 1;

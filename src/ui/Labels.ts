@@ -15,6 +15,21 @@ export class WorldLabels {
   private items = new Map<string, Item>();
   private seq = 0;
   private promptKey = '';
+  // El borde superior cambia al encuadrar al Ariete. Conserva el lateral mientras
+  // el personaje cruza el centro para que la indicación no salte entre lados.
+  private avoidHud(el: HTMLElement, y: number, headX: number) {
+    const portrait = innerWidth <= 559;
+    const compact = portrait || innerHeight <= 560;
+    const previous = el.dataset.dock;
+    const threshold = portrait ? 222 : 154;
+    if (!compact || headX < -500 || y > threshold + (previous ? 14 : 0)) {
+      if (previous) delete el.dataset.dock;
+      return;
+    }
+    const dx = headX - innerWidth / 2;
+    const side = previous && Math.abs(dx) < 14 ? previous : dx < 0 ? 'right' : 'left';
+    if (side !== previous) el.dataset.dock = side;
+  }
 
   constructor(private root: HTMLElement) {}
 
@@ -113,6 +128,7 @@ export class WorldLabels {
             if (head.y >= 72) p.y = Math.min(p.y, head.y - 14);
             else { p.x = head.x < innerWidth / 2 ? innerWidth - 105 : 105; p.y = 95; }
           }
+          this.avoidHud(it.el, p.y, head.x);
         }
         sx = Math.round(p.x);
         sy = Math.round(p.y - (this.projectHeight ? 0 : up * zoom));

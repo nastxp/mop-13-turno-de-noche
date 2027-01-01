@@ -517,7 +517,7 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
   .ship .row b { font-size: 10px; }
   #hud .hud-tasks, #hud .hud-alerts { width: calc(50% - 8px); top: 79px; padding: 5px; }
   #hud .hud-tasks { left: 5px; }
-  #hud .hud-alerts { right: 5px; padding: 0; }
+  #hud .hud-alerts, #hud:has(.hud-msg:not(.idle)) .hud-alerts { right: 5px; top: 79px; padding: 0; }
   #hud .hud-tasks:not(.collapsed) { width: min(250px, 85vw); z-index: 2; }
   #hud .hud-alerts:has(.alert) { width: min(220px, 85vw); z-index: 3; }
   #hud.touchmode .hud-msg, #hud .hud-msg, #hud .banner, #hud .bossbar { left: 5px; right: 5px; width: auto; max-width: none; transform: none; top: 129px; bottom: auto; }
@@ -884,7 +884,7 @@ button { font-weight: 700; font-size: 13px; letter-spacing: .06em; border-width:
   /* En la única franja disponible, primero las alarmas graves y después el aviso más reciente. */
   #hud .toasts { top:128px; width:calc(100vw - 12px); zoom:1; }
   #hud .toast:not(:last-child), #hud:has(.hud-msg.sev3:not(.idle)) .toasts,
-  #hud:has(.toast) .hud-msg:not(.sev3), #hud:has(.toast) .banner { display:none; }
+  #hud:has(.toast) .hud-msg:not(.sev3, .evading), #hud:has(.toast) .banner { display:none; }
   #hud .toast { font-size:14px; line-height:1.2; padding:5px 8px; }
   #hud .hud-tl .status.boost { font-size:12px; }
 }
@@ -970,3 +970,36 @@ body:not(.first-person) #labels:has(.prompt) ~ .emergency-cut {top:auto;bottom:2
 .night-finale small {color:#81dccc;letter-spacing:.13em}
 .night-finale h3,.night-finale p {margin:.3rem 0}
 @media (max-height:480px) { .emergency-cut {top:14%;padding:.2rem .7rem;} }
+
+/* La franja se comprueba por jugador. El aviso sustituye momentáneamente la radio. */
+.hud-msg .dodge, .hud-msg.evading > :not(.dodge) { display:none; }
+#hud .hud-msg.evading {
+  opacity:1; transition:none; justify-content:center; padding:6px 12px;
+  color:#fff1df; background:#3a0d0ff5; border-color:#ff675b;
+}
+#hud .hud-msg.evading.clear-lane { color:#b5ffe4; background:#092526f5; border-color:#55ebc7; }
+.hud-msg.evading .dodge { display:block; font:700 14px/1.2 var(--px); }
+#hud:has(.evading) :is(.banner, .toasts), body:has(#hud .evading) .emergency-cut { display:none; }
+@media (max-width:559px), (max-height:560px) {
+  body:not(.first-person) #labels .prompt[data-dock] {
+    top:clamp(182px,36dvh,242px); left:7px; transform:none !important; width:max-content;
+    max-width:calc(50vw - 54px); padding:5px 8px; white-space:normal;
+    overflow-wrap:anywhere; background:#061013f5; border-color:#ffc15e;
+  }
+  body:not(.first-person) #labels .prompt[data-dock=right] { left:auto; right:7px; }
+}
+@media (max-width:559px) {
+  body .emergency-cut {
+    top:128px; bottom:auto; max-width:96vw; padding:3px 12px; line-height:1;
+    background:#10191ff5;
+  }
+  body:not(.first-person) #labels:has(.prompt) ~ .emergency-cut { top:128px; bottom:auto; }
+  body:has(.emergency-cut:not([hidden])) #hud :is(.hud-msg:not(.sev3, .evading), .toasts) { visibility:hidden; }
+  body:has(#hud .hud-msg.sev3:not(.idle)) .emergency-cut { display:none; }
+  .first-person #labels .prompt { top:min(61%, calc(100dvh - 250px)); }
+}
+@media (max-height:560px) and (min-width:560px) {
+  body:not(.first-person) #labels .prompt[data-dock] {
+    top:116px; max-width:calc(36vw - 10px); padding:3px 7px;
+  }
+}

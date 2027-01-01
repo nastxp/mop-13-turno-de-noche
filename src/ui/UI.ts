@@ -22,6 +22,7 @@ import { esc, fmtTime } from '../core/util';
 import { TOOLS, TOOL_ORDER } from '../data/tools';
 import { UPGRADES, SPECIALIZATIONS, type SpecId } from '../data/upgrades';
 import { ROOM_NAMES } from '../data/rooms';
+import { inLane } from '../systems/RamAttack';
 import { UNIFORM_COLORS, type HatStyle } from '../data/crew';
 import { CHALLENGES, MISSIONS, STORY } from '../data/missions';
 import { CLORO } from '../data/lines';
@@ -201,7 +202,9 @@ export class UI {
           <div class="toolinfo"><div class="n" data-k="toolname"></div><div class="d" data-k="tooldesc"></div><div class="carry" data-k="carry"></div></div>
         </div>
         <div class="hud-minimap panel" data-k="mm" title="Mapa [M]"><canvas data-k="mmc"></canvas><div class="room-name" data-k="room"></div></div>
-        <div class="hud-msg idle" data-k="msg">${icon('cloro')}<div><div class="who">CL-0R0 · SUPERVISIÓN</div><div class="txt" data-k="msgtxt"></div></div></div>
+        <div class="hud-msg idle" data-k="msg">${icon('cloro')}<div><div class="who">CL-0R0 · SUPERVISIÓN</div><div class="txt" data-k="msgtxt"></div></div>
+          <div class="dodge" data-k="dodge" role="status" aria-atomic="true"></div>
+        </div>
         <div class="banner" data-k="banner"></div>
         <button class="rush hidden" data-k="rush"></button>
         <div class="toasts"></div>
@@ -277,6 +280,8 @@ export class UI {
     window.clearInterval(this.typing);
     this.msgBusy = false;
     this.$.msg.classList.add('idle');
+    this.$.msg.classList.remove('evading', 'clear-lane');
+    this.$.dodge.textContent = '';
     this.toastsEl.replaceChildren();
     this.msgQueue = [];
     this.lastAlertsKey = '';
@@ -372,7 +377,19 @@ export class UI {
     const lure = signal && scene ? Math.max(0, Math.ceil(signal.until-scene.t)) : 0;
     const ram=scene?.ram?.current;
     const impact=ram && scene ? Math.max(0,Math.ceil(ram.until-scene.t)) : 0;
-    this.$.sub.textContent = ram && !ram.hitAt ? (impact ? (ram.braced ? '¡Sal! · ' : 'Placa · ')+impact+' s' : '¡Carga!') : opening ? 'Cierre · ' + opening + ' s'
+    // Se usa la posición local, también en el invitado. El aviso no espera a la
+    // cola de radio y se retira al impactar o interrumpirse la embestida.
+    const active = scene && ram && !ram.hitAt && !scene.over && !scene.player.dead;
+    const exposed = !!(active && inLane(ram, scene.player));
+    const guide = active && (ram.braced || (exposed && impact <= 2))
+      ? exposed ? '¡Sal de la franja!' : 'Fuera de la franja' : '';
+    if (this.$.dodge.textContent !== guide) {
+      this.$.dodge.textContent = guide;
+      this.$.msg.classList.toggle('evading', !!guide);
+      this.$.msg.classList.toggle('clear-lane', !!guide && !exposed);
+    }
+    const phase = !ram?.braced ? 'Placa' : exposed ? '¡Sal!' : 'Carga';
+    this.$.sub.textContent = ram && !ram.hitAt ? (impact ? phase+' · '+impact+' s' : '¡Carga!') : opening ? 'Cierre · ' + opening + ' s'
       : countdown ? (hunt?.armored ? 'Coraza · ' : 'Cerco · ') + countdown + ' s' : lure ? 'Cebo · '+lure+' s' : s.subStr;
     (this.$.prog as HTMLElement).style.width = `${Math.round(s.progress * 100)}%`;
     this.$.zerog.classList.toggle('hidden', !s.zeroG);

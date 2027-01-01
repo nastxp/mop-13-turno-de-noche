@@ -1176,6 +1176,31 @@ function ramWorld(seed=9) {
   return {w,p,ram,hull};
 }
 
+test('Beta 7.6 · las flechas de esquiva siguen el fuego y nunca atraviesan obstáculos', async ()=>{
+  const {drawRam}=await vite.ssrLoadModule('/src/gfx/deck/ram.ts');
+  const {w}=ramWorld();
+  const q={x:168,y:176,tx:10,ty:10,room:'banos',length:5,braced:true,until:w.t+3};
+  const fire=new Set();
+  w.emerg.fireAt=(x,y)=>fire.has(x+','+y);
+  w.map.isWalkable=(x,y)=>!(x===9 && y===11);
+  w.map.roomAtPx=()=>'banos';
+  const marks=[];
+  const k={origin(){},halo(){},part(shape,material,tint,x,y,z){
+    if(shape==='box' && material==='light' && y===.026) marks.push([Math.sign(x),Math.floor(z)+1]);
+  }};
+  const exits=()=>{marks.length=0;drawRam(k,q,w,true);return marks.slice();};
+  assert.deepEqual(exits(),[[1,1]]);
+  fire.add('11,11');
+  assert.deepEqual(exits(),[[-1,2],[1,2]]);
+  fire.add('10,12');
+  assert.deepEqual(exits(),[]);
+  fire.clear();
+  q.braced=false;
+  assert.deepEqual(exits(),[]);
+  w.t+=1.2;
+  assert.deepEqual(exits(),[[1,1]]);
+});
+
 test('Beta 7.6 · tres mamparos accesibles con salida y sin fuego en 128 naves',()=>{
   for(let seed=0;seed<128;seed++) {
     const {w,p,hull}=ramWorld(seed);
