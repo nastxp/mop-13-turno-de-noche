@@ -1,5 +1,19 @@
 # Beta 7 · El coste de la noche
 
+## Beta 7.5 · Ecos de cubierta
+
+En **Más modos → Desafíos → Ecos de cubierta** tienes 150 segundos para capturar dos ratas por eco y sobrevivir al turno.
+
+1. Empiezas con tres trampas y una ya seleccionada. Usa el control derecho o haz clic para colocarla en una zona despejada.
+2. Mantén **CORRER** o Mayúsculas y pasa a dos casillas o menos de la trampa. El aro azul indica que una rata ha oído el señuelo. Aléjate mientras la trampa reproduce las pisadas. Si no responde ninguna, prueba en otra sala.
+3. Solo puntúa la rata que sigue el eco si cae en esa trampa antes de que pasen siete segundos. Si se corta el camino por fuego o se pierde la gravedad, el señuelo se desactiva. Acércate y mantén **E** para recuperar la trampa.
+
+En otros turnos con fauna y trampas, puedes atraer a una rata que ya esté cerca. El señuelo está desactivado en Zen y Guardia diaria. En cooperativo el anfitrión elige la ruta y valida la captura.
+
+El pecho y el casco acompañan la respiración al agotarte o quedarte sin oxígeno. Las herramientas de chorro producen un pequeño retroceso. Al agotar la resistencia vuelves a caminar hasta recuperar el 22 %. Las botas con agarre mantienen su impulso. La humedad de cada pisada se desvanece al caminar y desaparece en gravedad cero. Las huellas no ensucian la nave ni provocan resbalones.
+
+Los enlaces [Ecos de cubierta](https://khaki-elk-914724.hostingersite.com/?reto=ecos), [Coraza viva](https://khaki-elk-914724.hostingersite.com/?reto=coraza) y [Romper el cerco](https://khaki-elk-914724.hostingersite.com/?reto=cerco) abren la ficha del reto. Las invitaciones a una sala tienen prioridad.
+
 ## Beta 7.4 · Coraza viva
 
 En **Más modos → Desafíos → Coraza viva**, tres parejas de Centinelas intentan cercarte durante un turno de 150 segundos. Necesitas dispersar dos y sobrevivir. El primer cerco dura 16 segundos. Una retirada conseguida resta un segundo al margen siguiente y un ataque fallido te concede dos segundos más. El margen se mantiene entre 14 y 20 segundos.
@@ -102,7 +116,7 @@ En Cubierta 3D el cartel se aparta al cruzar el umbral y el aviso muestra la sal
 Las salas web aceptan hasta cuatro personas. Tras detectar un corte durante un turno, el servidor conserva el puesto durante 25 segundos. El cliente realiza hasta cuatro intentos automáticos, recupera el estado del anfitrión y descarta las pulsaciones antiguas. Mantén abierta la pestaña. Cerrar la partida, reiniciar el servidor o recargar la página puede interrumpir la sesión.
 
 - `npm run deploy:prepare` genera el paquete Node de la carpeta `deploy` y comprueba la entrada de Express. `npm run check:online` contrasta la versión publicada y el servidor de salas.
-- `npm run build:offline` crea `dist-offline/MOP-13-Beta7.4.html`. Ábrelo en un navegador de escritorio con WebGL 2. Incluye modelos, texturas, fuentes y motor. Solo permite jugar en solitario. El guardado depende del almacenamiento local que permita el navegador.
+- `npm run build:offline` crea `dist-offline/MOP-13-Beta7.5.html`. Ábrelo en un navegador de escritorio con WebGL 2. Incluye modelos, texturas, fuentes y motor. Solo permite jugar en solitario. El guardado depende del almacenamiento local que permita el navegador.
 - La [guía de Windows](../desktop/README.md) explica el paquete portátil y el ensayo de Steam. Para publicar en Steam hacen falta el App ID real y el Depot ID de Windows.
 
 ## Pruebas que conviene repetir antes del lanzamiento

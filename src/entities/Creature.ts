@@ -164,12 +164,33 @@ export class Creature extends Actor {
     w.soundAt(this.species==='rata'?'skitter':'alien',spot.x,spot.y,.7,.25);
     w.ui.message('Nido en ' + w.map.room(room).name + ' · Retira los restos para frenar la cría.',1);
   }
+  private bait?: { x: number; y: number };
+
+  lure(trap: { x:number; y:number }, path: {tx:number;ty:number}[], until: number) {
+    this.bait = trap;
+    this.listeningUntil = until;
+    this.eatTarget = this.chewTarget = this.hideProp = null;
+    this.state = 'wander';
+    this.thinkT = until - this.w.t;
+    this.path = path;
+    this.pathI = 0;
+    this.setEmote('alert',.75);
+  }
+
+  releaseLure() {
+    this.bait = undefined;
+    if (this.state !== 'wander') return;
+    this.listeningUntil = this.thinkT = 0;
+    this.path = [];
+    this.pathI = 0;
+  }
+
   get listening() { return this.listeningUntil > this.w.t && this.state === 'wander' && !this.stunned; }
 
   /** Guarda el eco, no la posición del jugador. La rata va directa y el Rasgador rodea el origen. */
   investigate(p: Player) {
     const w = this.w, rat = this.species === 'rata';
-    if ((!rat && this.species !== 'invasor') || !this.alive || this.hidden || this.stunned || this.waryUntil > w.t ||
+    if (this.bait || (!rat && this.species !== 'invasor') || !this.alive || this.hidden || this.stunned || this.waryUntil > w.t ||
       this.windupT > 0 || this.lungeT > 0 || this.rageT > 0 || w.ship.zeroG || w.rules.has('zen') ||
       !['wander', 'seek', 'eat', 'chew'].includes(this.state)) return false;
     const dx = p.x - this.x, dy = p.y - this.y, d = Math.hypot(dx, dy);
@@ -258,7 +279,9 @@ export class Creature extends Actor {
     if (this.pathI >= this.path.length) { this.moving = false; return true; }
     const n = this.path[this.pathI];
     if (!this.w.map.isWalkable(n.tx, n.ty)) { this.path = []; return true; }
-    const c = this.w.map.tileCenter(n.tx, n.ty);
+    // Llegar al punto donde se colocó la trampa, incluso si está en una esquina de la casilla.
+    const c = this.bait && this.listening && this.pathI === this.path.length - 1
+      ? this.bait : this.w.map.tileCenter(n.tx,n.ty);
     const d = norm(c.x - this.x, c.y - this.y);
     if (d.len < 2.5) { this.pathI++; return this.pathI >= this.path.length; }
     this.steer(d.x,d.y,speed,dt);

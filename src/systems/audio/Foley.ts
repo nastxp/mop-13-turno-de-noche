@@ -21,6 +21,7 @@ const mix: Record<LoopName, number> = {
 };
 const gaps: Record<string, number> = {
   step: 0.092,
+  respirator: 1.2,
   skitter: 0.13,
   stalk: 0.11,
   landing: 0.09,
@@ -301,6 +302,12 @@ export class Foley {
       }
     };
     switch (name) {
+      case 'respirator':
+        // Filtro de entrada y descarga de la válvula, siempre dentro del propio casco.
+        noise(510, 1420, .48, .099, 0, 1.3, .15);
+        noise(860, 290, .76, .115, .49, .85, .18);
+        noise(2380, 1370, .085, .039, .48, 1.65);
+        break;
       case 'step':
       case 'squelch':
         tone(148 * pitch, 0.18, 0.146, 52, 0, 'sine', 0.006);

@@ -571,7 +571,7 @@ export class DeckView {
     buildCast(k, w, this.pov ? cam.position.x : x, this.pov ? cam.position.z : z, span, this.pov, this.yaw, pose);
     this.atmosphere.update(k, w, room, x, z, this.pov, level, fx);
     k.finish();
-    if (!this.lightMode) this.reflection.update(w, fx ? t : 0);
+    if (!this.lightMode) this.reflection.update(w, fx ? t : 0, fx);
     if (mode === 'prepare') return;
     this.renderer.render(this.scene, cam);
     if (playing) this.pending = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);

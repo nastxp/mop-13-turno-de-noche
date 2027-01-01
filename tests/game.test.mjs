@@ -1240,7 +1240,7 @@ test('Desafío con jefe desde sala, intento fallido, revancha y victoria en el e
   assert.deepEqual(modes.sort(),[
     'sin_agua','oscuridad','expres','solo_fregona','m_invasion','m_inspeccion','m_plaga_bano',
     'm_banquete','m_gravedad_cero','m_reina_moho','m_ultima_descarga','m_rebelion','m_fiesta',
-    'm_fatiga','m_fusion','m_cerco','m_coraza',
+    'm_fatiga','m_fusion','m_cerco','m_coraza','m_ecos',
   ].sort());
   await click(p, 'back');
   await click(p, 'coopchallenge');
@@ -1993,6 +1993,32 @@ test('Cooperativo · un cuerpo, reconexión inicial y radar compartido sin dupli
   });
   assert.equal(scored,score+1);
   await guest.waitForFunction(()=>!__mop.scene().pack.echo);
+  // Un único contacto llega por sondeo HTTP aunque se repita su número en varias instantáneas.
+  await host.evaluate(()=>{
+    const w=__mop.scene(), target=w.players.find(p=>p.kind==='remote');
+    w.rules.add('ecos');
+    w.placeTrap(target.x,target.y);
+    window.stepCount=0;
+    const play=w.soundAt.bind(w);
+    w.soundAt=(name,...args)=>{
+      if ((name==='step'||name==='squelch') && args[2]===.8) window.stepCount++;
+      return play(name,...args);
+    };
+  });
+  await guest.evaluate(()=>{
+    const w=__mop.scene(),p=w.player, previous=p.netState.bind(p);
+    window.returnedSteps=0;
+    const play=w.soundAt.bind(w);
+    w.soundAt=(name,...args)=>{
+      if ((name==='step'||name==='squelch') && args[2]===.8) window.returnedSteps++;
+      return play(name,...args);
+    };
+    p.netState=()=>({...previous(),m:1,vx:70,vy:0,suit:[87,1,39,0]});
+  });
+  await guest.waitForFunction(()=>__mop.scene().echoes.pulse?.until>__mop.scene().t);
+  await host.waitForFunction(()=>__mop.scene().players.some(p=>p.kind==='remote' && p.suit.load>.4));
+  assert.equal(await host.evaluate(()=>window.stepCount),1);
+  assert.equal(await guest.evaluate(()=>window.returnedSteps),0);
   await cdp.detach();
 });
 
@@ -2687,4 +2713,89 @@ test('Beta 7.4 · Coraza viva en móvil, cambio a POV y retirada por impacto rea
     return [shots,w.view,!w.pack.packet()];
   });
   assert.deepEqual(end,[[[1,true,false],[2,true,true]],'pov',true]);
+});
+
+test('Beta 7.5 · enlace, botas mojadas, captura con carrera y reutilización de la trampa', {timeout:200000}, async t=>{
+  const p=await page(t,{touch:true,path:'/?reto=ecos',save:{settings:{view:'deck',viewSet:true,ship:'aurora',master:0,reduceFx:true}}});
+  p.setDefaultTimeout(105000);
+  const shaderErrors=[];
+  p.on('console',m=>{if(/SHADER ERROR|GL_INVALID|VALIDATE_STATUS/i.test(m.text()))shaderErrors.push(m.text().slice(0,200))});
+  await p.setViewportSize({width:390,height:644});
+  await p.locator('.encounter').waitFor();
+  assert.match(await p.innerText('.encounter'),/Ecos de cubierta/i);
+  await click(p,'play');
+  assert.match(await p.innerText('.brief'), /Atraer 2 ratas por eco/);
+  await click(p,'go');
+  await p.waitForFunction(()=>__mop.scene().started);
+  const result=await p.evaluate(()=>{
+    const w=__mop.scene(),h=w.player;
+    w.game.loop.sleep();
+    const dt=1/60;
+    const start={x:h.x,y:h.y};
+    const tool=h.tool, entries=[];
+    // El tramo inicial del pasillo es transitable en todas las distribuciones.
+    for(let i=0;i<2;i++){
+      Object.assign(h,{...start,vx:0,vy:0,fallT:0,gaitPhase:0});
+      Object.assign(w.touch,{active:true,dx:0,dy:0,aimActive:true,ax:1,ay:0,use:true,run:false});
+      w.t+=3;
+      h.update(dt);
+      const trap=w.traps.at(-1);
+      const quiet=!w.echoes.pulse;
+      Object.assign(w.touch,{dx:1,use:false,run:true});
+      w.cleaning.wet.push({x:start.x+10,y:start.y,t:2});
+      h.slipCheck=()=>false;
+      for(let j=0;j<36 && !w.echoes.pulse;j++){w.t+=dt; h.update(dt)}
+      const lure=w.echoes.lure;
+      if(!lure) throw Error('Sin eco tras la carrera '+JSON.stringify([h.x,h.y,h.gaitPhase,trap?.x,trap?.y]));
+      const rat=lure.rat;
+      const len=rat.path.length, before=h.tools.trampa.charge;
+      const from={x:rat.x,y:rat.y};
+      if(i===0) {
+        w.deck.render();
+        w.ui.updateHud(w.hudState());
+      }
+      Object.assign(w.touch,{dx:0,run:false});
+      for(let j=0;j<435 && !trap.caught;j++){
+        w.t+=dt;
+        w.echoes.update();
+        rat.update(dt);
+        w.updateGadgets(dt);
+      }
+      w.updateGadgets(dt);
+      w.missions.update(1);
+      const moved=Math.hypot(rat.x-from.x,rat.y-from.y);
+      const position={x:trap.x,y:trap.y};
+      Object.assign(h,position);
+      const collect=w.interactions.get(h).gather().find(v=>v.id==='trap:'+trap.id);
+      if(collect) collect.act();
+      entries.push([quiet,len>0,moved>8,trap.caught===rat,w.stats.echoCaught,w.stats.trapsCaught,
+        !w.echoes.pulse,w.missions.challengeGoal().done,before,h.tools.trampa.charge,w.traps.length]);
+    }
+    const marks=h.boots.prints.length;
+    w.ship.gravity=false;
+    h.update(dt);
+    w.deck.toggle();
+    w.deck.render();
+    return {tool,entries,marks,cleared:h.boots.prints.length,view:w.view};
+  });
+  assert.equal(result.tool,'trampa');
+  assert.deepEqual(result.entries,[
+    [true,true,true,true,1,1,true,false,2,3,0],
+    [true,true,true,true,2,2,true,true,2,3,0],
+  ]);
+  assert.ok(result.marks>=2);
+  assert.equal(result.cleared,0);
+  assert.equal(result.view,'pov');
+  assert.deepEqual(shaderErrors,[]);
+});
+
+test('Beta 7.5 · enlaces de fauna válidos y vuelta al menú con id desconocido', {timeout:105000}, async t=>{
+  const p=await page(t,{path:'/?reto=coraza',touch:true});
+  await p.locator('.encounter').waitFor();
+  assert.match(await p.innerText('h2'),/Coraza viva/i);
+  await click(p,'back');
+  await p.locator('[data-act=story]').waitFor();
+  await p.goto(origin+'/?reto=desconocido');
+  await p.locator('#boot').waitFor({state:'detached'});
+  assert.equal(await p.locator('[data-act=story]').count(),1);
 });

@@ -1,5 +1,5 @@
 MOP-13 · TURNO DE NOCHE
-Windows x64 · Beta 7.4
+Windows x64 · Beta 7.5
 
 1. Extrae la carpeta completa. Abre MOP-13.exe en esa carpeta.
 2. En Nave, elige Aurora, Fragua o Nexo. Arrastra el modelo para inspeccionarlo.
@@ -25,6 +25,16 @@ Mantén E para el resto de interacciones.
 Q cambia de herramienta. C cambia de cámara. G o el reloj activan el radar.
 M abre el mapa. Tab muestra las tareas. Esc abre la pausa.
 F11 o Alt + Intro alternan la pantalla completa.
+
+Novedades de la Beta 7.5
+
+- En Más modos → Desafíos → Ecos de cubierta tienes dos minutos y medio para
+  capturar dos ratas por eco y sobrevivir. Haz clic para dejar una trampa.
+  Corre junto a ella con Mayúsculas. Cuando se encienda el anillo azul,
+  aléjate. La trampa reproduce tus pasos durante siete segundos. Acércate y
+  mantén E para recuperarla. Si no responde ninguna rata, prueba en otra sala.
+- El traje acusa los golpes y el esfuerzo. Tras agotar la resistencia, recupera
+  el 22 % para volver a correr. Las botas dejan huellas en la cubierta mojada.
 
 Novedades de la Beta 7.4
 

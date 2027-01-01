@@ -6,6 +6,7 @@ import { bus } from '../core/EventBus';
 import { clamp, facingFromVec, facingVec, norm } from '../core/util';
 import { HD } from '../gfx/sprites';
 import { PLAYER_LINES } from '../data/lines';
+import { BootTrail, SuitMotion } from '../core/suitMotion';
 import { blend, integrateAxis, stepLength, stickStrength } from '../core/motion';
 import { TOOLS, TOOL_ORDER } from '../data/tools';
 import type { ToolId } from '../types';
@@ -32,6 +33,8 @@ export interface NetPlayerState {
   /** en el suelo (resbalón) */
   dn: 0 | 1;
   slip?: [number, number];
+  /** Número de pisada, intensidad de carrera, resistencia y golpe visible. */
+  suit?: [number, number, number, number];
   bed?: number;
   car?: 'bag' | 'body' | null;
   dead?: 0 | 1;
@@ -82,6 +85,11 @@ export class Player extends Actor {
   shockCd = 0;
   iframeT = 0;
   gaitPhase = 0;
+  suit = new SuitMotion();
+  readonly boots = new BootTrail();
+  private contact = 0;
+  private runningStep = false;
+  private lastContactAt = -1;
   trackT = 0;
   trackDist = 0;
   sayCd = 0;
@@ -218,6 +226,9 @@ export class Player extends Actor {
     this.stunT = 0;
     this.vx = 0; this.vy = 0;
     this.gaitPhase = 0;
+    this.suit = new SuitMotion();
+    this.boots.clear();
+    this.runningStep = false;
     this.restId = undefined;
     this.x = x; this.y = y;
     this.carrying = null;
@@ -244,6 +255,7 @@ export class Player extends Actor {
       if (al > 0.1) this.aim = { x: s.ax / al, y: s.ay / al };
       this.moving = !!s.m;
       this.readFall(s, dt);
+      this.readSuit(s);
       if (s.tool !== this.tool && this.available.includes(s.tool)) this.setTool(s.tool, true);
     }
     if (this.stunT > 0) this.stunT -= dt;
@@ -275,12 +287,54 @@ export class Player extends Actor {
     if (s.tool !== this.tool) this.setTool(s.tool, true);
     this.using = !!s.u && !this.dead;
     this.acting = this.using;
+    this.readSuit(s);
+    this.breathe(dt);
     this.updateSprite(dt);
     if (s.em !== undefined && s.em >= 0) this.emote.setFrame(s.em).setVisible(!this.hidden).setPosition(Math.round(this.x), Math.round(this.y - 17 - this.floatOff));
     else this.emote.setVisible(false);
     this.updateTool();
     this.reticle.setVisible(false);
     if (this.using) this.w.cleaning.use(this, dt);
+  }
+
+  private readSuit(s: NetPlayerState) {
+    const data = s.suit;
+    if (!Array.isArray(data) || data.length !== 4 || !data.every(Number.isFinite)) return;
+    this.stamina = clamp(data[2], 0, 100);
+    if (this.kind === 'replica') this.hurtFlash = data[3] ? .1 : 0;
+    if (this.contact === (data[0] & 255)) return;
+    this.contact = data[0] & 255;
+    if (this.dead || !this.active || !this.moving || this.isDown || this.w.ship.zeroG || this.w.t < this.lastContactAt + .095) return;
+    const speed = Math.hypot(this.vx,this.vy);
+    if (speed < 3 || speed > 170) return;
+    this.footfall(!!data[1] && speed > 52);
+  }
+
+  private breathe(dt: number) {
+    if (this.w.ship.zeroG) this.boots.clear();
+    const jet = this.using && ['espuma','crio','desinfectante','aspiradora'].includes(this.tool);
+    const inhale = this.suit.update(dt,this.stamina,this.o2,this.hurtFlash>0,jet);
+    if (inhale && this.isLocal && !this.dead) audio.sfx('respirator',0,this.suit.load);
+  }
+
+  private footfall(sprint: boolean) {
+    const w = this.w;
+    this.lastContactAt = w.t;
+    this.runningStep = sprint;
+    const surf = w.dirt.surfaceAt(this.x, this.y);
+    const wet = Math.max(surf.water, w.cleaning.wetAt(this.x, this.y));
+    this.boots.land(this.x/TILE, this.y/TILE, Math.atan2(this.vx,this.vy), !!(this.contact & 1), wet, w.t);
+    const sound = surf.slippery > .3 || surf.slow > .2 || wet > .18 ? 'squelch' : 'step';
+    if (this.isLocal) {
+      audio.sfx(sound, 0, sprint ? 1 : .75);
+      if (sprint && !(wet > .18)) w.fx.dust(this.x, this.y);
+    } else {
+      // Cada visor recibe el contacto del pie. Reenviar además el audio duplicaría la pisada.
+      const play = () => w.soundAt(sound, this.x, this.y, sprint ? .8 : .48, .05);
+      if (w.hostSync) w.hostSync.quiet(play);
+      else play();
+    }
+    if (sprint && w.netRole !== 'client') w.echoes.strike(this);
   }
 
   private lastFallSample = -1;
@@ -301,6 +355,7 @@ export class Player extends Actor {
       x: Math.round(this.x * 10) / 10, y: Math.round(this.y * 10) / 10, vx: Math.round(this.vx), vy: Math.round(this.vy),
       f: FACINGS.indexOf(this.facing), ax: Math.round(this.aim.x * 100) / 100, ay: Math.round(this.aim.y * 100) / 100,
       u: this.using ? 1 : 0, tool: this.tool, m: this.moving ? 1 : 0, dn: this.isDown && !this.dead ? 1 : 0,
+      suit: [this.contact, this.runningStep ? 1 : 0, Math.round(this.stamina), this.hurtFlash > 0 ? 1 : 0],
       slip: this.isDown && !this.dead ? [Math.round(this.fallPhase * 1000), Math.round(this.fallYaw * 1000)] : undefined,
       bed: this.restId,
       car: this.carrying, dead: this.dead ? 1 : 0, em: Number.isFinite(em) ? em : -1,
@@ -388,7 +443,8 @@ export class Player extends Actor {
     }
 
     const grip = w.pairs.active('grip', w.t);
-    const wantsRun = (k.SHIFT.isDown || w.analog.run) && inp.len > 0 && (grip || this.stamina > 3);
+    const wantsRun = this.suit.run(!zeroG && this.stunT <= 0 && (k.SHIFT.isDown || w.analog.run) && inp.len > 0,
+      this.stamina, grip);
     if (wantsRun && !grip) this.stamina = Math.max(0, this.stamina - 20 * this.staminaMul * dt);
     else this.stamina = Math.min(100, this.stamina + (inp.len > 0 ? 9 : 16) * dt);
 
@@ -447,8 +503,8 @@ export class Player extends Actor {
       this.gaitPhase += travel / stepLength(travel / dt);
       // El pie toca el suelo en cada extremo del arco de la pierna.
       if (this.moving && Math.floor(before + 0.5) !== Math.floor(this.gaitPhase + 0.5)) {
-        audio.sfx(surf.slippery > 0.3 || surf.slow > 0.2 || w.cleaning.wetAt(this.x, this.y) > 0.35 ? 'squelch' : 'step');
-        if (wantsRun) w.fx.dust(this.x, this.y);
+        this.contact = (this.contact + 1) & 255;
+        if (!this.isDown) this.footfall(wantsRun && sp > 52);
       }
     }
 
@@ -521,6 +577,7 @@ export class Player extends Actor {
       else if (surf.disgust > 0.6) { this.setEmote('disgust', 1.5); this.emoteCd = 5; if (Math.random() < 0.3) this.sayKey('disgust'); }
       else if (w.creatures.some((c) => c.alive && c.aggressive && Math.hypot(c.x - this.x, c.y - this.y) < 60)) { this.setEmote('fear', 1.2); this.emoteCd = 4; }
     }
+    this.breathe(dt);
     this.updateSprite(dt);
     if (this.hurtFlash > 0) { this.hurtFlash -= dt; this.sprite.setTint(0xff7070); } else this.sprite.clearTint();
     this.updateTool();

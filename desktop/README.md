@@ -1,6 +1,10 @@
 # MOP-13 · Preparación de Steam para Windows x64
 
-La beta portátil 0.7.4 se abre extrayendo la carpeta completa y ejecutando `MOP-13.exe`. Se puede jugar en solitario sin red. La edición de Steam tiene su propio perfil, salas privadas y enlaces nativos. Los comandos del proyecto construyen y revisan archivos locales. Ninguno inicia sesión, cobra, envía contenido a Valve ni cambia una rama pública.
+La beta portátil 0.7.5 se abre extrayendo la carpeta completa y ejecutando `MOP-13.exe`. Se puede jugar en solitario sin red. La edición de Steam tiene su propio perfil, salas privadas y enlaces nativos. Los comandos del proyecto construyen y revisan archivos locales. Ninguno inicia sesión, cobra, envía contenido a Valve ni cambia una rama pública.
+
+### Beta 7.5 · Ecos de cubierta
+
+Abre **Más modos → Desafíos → Ecos de cubierta**. Coloca una trampa con un clic y corre junto a ella con Mayúsculas. El aro azul indica que una rata ha oído el señuelo. Aléjate, espera la captura y mantén E junto a la trampa para recuperarla. Necesitas dos capturas por eco y sobrevivir 150 segundos. El traje refleja el esfuerzo al respirar y las suelas mojadas dejan huellas que desaparecen al secarse.
 
 ### Beta 7.4 · Coraza viva
 

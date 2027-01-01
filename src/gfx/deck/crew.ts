@@ -262,6 +262,42 @@ export function buildCast(
       k.motes.add(kind, x, base + height, z, size, size, go.tintTopLeft & 0xffffff, go.alpha, add);
     }
   }
+  // Marcas de talón y puntera ancladas a la cubierta. Las gotas siguen una parábola corta.
+  if (!w.ship.zeroG) {
+    const reduced = saves.data.settings.reduceFx;
+    for (const p of w.players) for (const mark of p.boots.prints) {
+      const dt = w.t - mark.time;
+      if (dt < 0 || dt > 2.45 || !near(mark.x,mark.z)) continue;
+      const strength = mark.wet * (1 - dt / 2.45);
+      k.origin(mark.x,.017,mark.z,mark.yaw);
+      k.part('plane','shadow',0x082339,0,0,-.074,.201*strength,.16*strength,1,-quarter);
+      k.part('plane','shadow',0x103953,0,0,.065,.252*strength,.219*strength,1,-quarter);
+      k.part('plane','glow',0x134564,-.032,0,.085,.11*strength,.145*strength,1,-quarter);
+      if (reduced || !mark.splash || dt>.45) continue;
+      const u = dt/.45;
+      if (w.deck?.lightMode) {
+        const diameter = (.18 + 1.06*u)*mark.wet;
+        k.part('ring','glow',0x27657f,0,.008,0,diameter,diameter,.025,quarter);
+      }
+      for (let j=0; j<5; ++j) {
+        const angle = mark.yaw + 2.4*j;
+        const radius = (.075 + .43*u)*mark.wet;
+        const y = .034 + (1.7 + (j%3)*.28)*dt - 5.2*dt*dt;
+        if (y>0) k.motes.add(Mote.Bubble,mark.x+Math.sin(angle)*radius,y,mark.z+Math.cos(angle)*radius,
+          .045,.058,0xacebff,(1-u)*mark.wet,.1);
+      }
+    }
+    const lure = w.echoes?.pulse;
+    if (lure && lure.until>w.t && near(lure.x/16,lure.y/16)) {
+      k.origin(lure.x/16,.069,lure.y/16);
+      k.part('ring','light',cyan,0,0,0,.86,.86,.05,quarter);
+      const u = reduced ? .46 : (7-(lure.until-w.t))/.57 % 1;
+      const radius = .94+u*1.72;
+      k.part('ring','glow',0x399bc2,0,.012,0,radius,radius,.045,quarter);
+      k.part('plane','glow',0x076677,0,.018,0,1.58,1.58,1,-quarter);
+    }
+    k.origin();
+  }
   for (const p of w.players) {
     if (p.hidden || !p.active || !near(p.x / 16, p.y / 16)) continue;
     const local = p === w.player,

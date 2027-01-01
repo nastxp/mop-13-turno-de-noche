@@ -31,7 +31,7 @@ import type { RoomId, ShiftConfig, ToolId } from '../types';
 
 type GO = any;
 const SNAP_DT = 1 / 12;
-const SKIP_SFX = new Set(['step', 'squelch', 'click', 'door', 'scan']);
+const SKIP_SFX = new Set(['step', 'squelch', 'respirator', 'click', 'door', 'scan']);
 const FX_NAMES = ['sparkle', 'splash', 'sparks', 'smoke', 'steamPuff', 'vomit', 'confetti', 'crumbs', 'debris', 'zap', 'foamPuff', 'gasPuff', 'dust', 'muzzle', 'iceBurst', 'explosion', 'drip', 'gasStream', 'suck'];
 const FX_CAP: Record<string, number> = { gasStream: 4, suck: 3, splash: 8, sparks: 8, smoke: 6 };
 
@@ -330,6 +330,7 @@ export class HostSync {
       stress: w.emerg.hull.snapshot(),
       logbook: w.logbook.packet(),
       pack: w.pack.packet(),
+      lure: w.echoes.pulse,
       fx: w.map.fixtures.map((f) => (f.broken ? 1 : 0) | (f.leaking ? 2 : 0)).join(''),
       pipe: w.map.fixtures.map(f => f.patched ? 1 : f.leaking && f.frozenT > w.t ? 2 : 0).join(''),
       dl: w.map.doors.map((d) => (d.locked ? 1 : 0)).join(''),
@@ -615,6 +616,7 @@ export class ClientSync {
     w.emerg.hull.sync(wd.stress);
     w.logbook.sync(wd.logbook);
     w.pack.remote = wd.pack;
+    w.echoes.remote = wd.lure;
     const fx = String(wd.fx ?? '');
     w.map.fixtures.forEach((f, i) => {
       const v = Number(fx[i] ?? 0);
@@ -801,7 +803,7 @@ export class ClientSync {
     else if (p.stunT > 0) status = 'Aturdido';
     else if (p.carrying === 'body') status = `Cargando a ${p.body?.name ?? 'alguien'} → enfermería`;
     else if (p.carrying) status = 'Cargando basura → vertedero';
-    else if (p.stamina < 15) status = 'Agotado';
+    else if (p.suit.recovering || p.stamina < 15) status = 'Agotado';
     const view = w.cameras.main.worldView;
     ui.updateArrows(this.alerts, { x: view.x, y: view.y, w: view.width, h: view.height }, w.cameras.main.zoom);
     return {

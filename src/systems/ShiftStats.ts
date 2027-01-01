@@ -28,6 +28,7 @@ export class ShiftStats {
   creaturesKilled = 0;
   creatureSlips = 0;
   trapsCaught = 0;
+  echoCaught = 0;
   fireCellsOut = 0;
   breachesSealed = 0;
   panelsRepaired = 0;

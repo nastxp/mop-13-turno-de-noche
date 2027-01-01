@@ -4,7 +4,11 @@
 
 **Trabajo Fin de Máster · Máster de Desarrollo con IA**
 
-**[Beta 7.4 · Coraza viva](docs/BETA-7.md)**
+**[Beta 7.5 · Ecos de cubierta](docs/BETA-7.md)**
+
+[Jugar a Ecos de cubierta](https://khaki-elk-914724.hostingersite.com/?reto=ecos). Coloca una trampa con el control derecho o con un clic. Corre junto a ella y aléjate cuando veas el aro azul. Necesitas dos capturas por eco y sobrevivir 150 segundos. Mantén E junto a la trampa para recuperarla. También puedes entrar desde **Más modos → Desafíos**.
+
+El traje reacciona al esfuerzo, a los impactos y al uso de herramientas. Las botas dejan huellas al pisar agua y el sonido de los pasos de tus compañeros llega desde su posición en la nave.
 
 En **Más modos → Desafíos → Coraza viva**, espera a que el reloj indique PULSO. Tócalo o pulsa G para abrir las placas de los Centinelas. Cuando veas el azul, toca ESPUMA en el reloj o pulsa 2 y rocía a uno. Dispersa dos de las tres parejas y sobrevive al turno.
 

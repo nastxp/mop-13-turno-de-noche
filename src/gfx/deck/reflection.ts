@@ -67,6 +67,7 @@ const shader = {
     color: { value: null },
     uWear: { value: null },
     uTime: { value: 0 },
+    uBoot: { value: [new T.Vector4(0,0,0,0), new T.Vector4(0,0,0,0), new T.Vector4(0,0,0,0)] },
     uWater: { value: null },
     uGrid: { value: new T.Vector2() },
   },
@@ -91,6 +92,7 @@ const shader = {
     uniform sampler2D uWater;
     uniform vec2 uGrid;
     uniform float uTime;
+    uniform vec4 uBoot[3];
     void main() {
       vec3 view = normalize(cameraPosition - vec3(vDeck.x, 0., vDeck.y));
       float fresnel = pow(1. - abs(view.y), 3.);
@@ -102,6 +104,15 @@ const shader = {
       vec2 slope = vec2(dFdx(film.g), dFdy(film.g));
       // El frente de la onda se aleja del surtidor. El gradiente está acotado también a ras del suelo.
       vec2 ripple = clamp(slope, vec2(-.04), vec2(.04)) * .34 * sin(film.g * 37. + uTime * 12.) * smoothstep(.05, .3, film.g);
+      // La onda altera el reflejo solo donde queda película de agua.
+      if (wet > .02) for (int i=0; i<3; ++i) {
+        vec4 drop = uBoot[i];
+        vec2 delta = vDeck - drop.xy;
+        float d = length(delta);
+        float front = d - drop.z;
+        float band = 1. - smoothstep(.015,.102,abs(front));
+        ripple += delta / max(.06,d) * (.009 * drop.w * wet * band * sin(29.*front));
+      }
       vec2 edge = abs(fract(vDeck) - .5);
       float plate = 1. - smoothstep(.461, .495, max(edge.x, edge.y));
       vec2 uv = vMirror.xy / vMirror.w;
@@ -163,7 +174,18 @@ export class DeckReflection {
     this.surface.getRenderTarget().setSize(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)));
   }
 
-  update(w: GameScene, time: number) {
+  update(w: GameScene, time: number, motion = true) {
+    const boots = this.uniforms.uBoot.value as T.Vector4[];
+    let active = 0;
+    if (motion && w.ship.gravity) {
+      const prints = w.player.boots?.prints;
+      if (prints) for (let i=prints.length-1;i>=0 && active<boots.length;--i) {
+        const mark = prints[i], age = w.t - mark.time;
+        if (age>.6) break;
+        if (mark.splash && age>=0) boots[active++].set(mark.x, mark.z, .08+age*1.48, (1-age/.6)*mark.wet);
+      }
+    }
+    while (active < boots.length) boots[active++].w = 0;
     this.uniforms.uTime.value = time;
     if (w.ship.gravity) {
       for (const f of w.map.fixtures)

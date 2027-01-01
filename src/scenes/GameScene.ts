@@ -28,6 +28,7 @@ import { ContaminationSystem, type Dirt } from '../systems/ContaminationSystem';
 import { CleaningSystem } from '../systems/CleaningSystem';
 import { EmergencySystem, type AlertInfo } from '../systems/EmergencySystem';
 import { EventDirector } from '../systems/EventDirector';
+import { EchoTraps } from '../systems/EchoTraps';
 import { PackHunt } from '../systems/PackHunt';
 import { MissionManager } from '../systems/MissionManager';
 import { HumorSystem } from '../systems/HumorSystem';
@@ -73,6 +74,7 @@ export class GameScene extends Phaser.Scene {
   stats!: ShiftStats;
   logbook!: ShipLog;
   pack!: PackHunt;
+  echoes!: EchoTraps;
   bonus = new ShiftBonus();
   watch!: Watch;
   pairs = new TwinDoors();
@@ -304,6 +306,8 @@ export class GameScene extends Phaser.Scene {
     this.watch = new Watch(this);
     this.logbook = new ShipLog(this);
     this.pack = new PackHunt(this);
+    this.echoes = new EchoTraps(this);
+    if (this.rules.has('ecos')) this.player.setTool('trampa', true);
     ui.attach(this);
     this.game.events.on(Phaser.Core.Events.POST_RENDER, this.onPostRender, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.cleanup());
@@ -709,7 +713,7 @@ export class GameScene extends Phaser.Scene {
     const out = new Set<ToolId>(['fregona', 'espuma', 'aspiradora']);
     if (lv >= TOOL_UNLOCK_LEVEL.desinfectante || this.rules.has('epidemia') || this.rules.has('moho') || this.spec === 'sanitario') out.add('desinfectante');
     if (lv >= TOOL_UNLOCK_LEVEL.crio || this.mission?.boss === 'glorp' || this.rules.has('inundacion')) out.add('crio');
-    if (lv >= TOOL_UNLOCK_LEVEL.trampa || this.rules.has('plaga') || this.spec === 'plagas') out.add('trampa');
+    if (lv >= TOOL_UNLOCK_LEVEL.trampa || this.rules.has('plaga') || this.rules.has('ecos') || this.spec === 'plagas') out.add('trampa');
     if (this.upg.dron) out.add('robot');
     return TOOL_ORDER.filter((t) => out.has(t));
   }
@@ -835,7 +839,7 @@ export class GameScene extends Phaser.Scene {
     const sprite = this.add.sprite(x, y, 'fx_trap', 0).setScale(HD).setDepth(DEPTH.floorProp + 0.5);
     this.traps.push({ id: this.gadgetId++, x, y, sprite, caught: null });
     audio.sfx('trap');
-    this.floatText(x, y - 10, 'Trampa colocada', 'info');
+    this.floatText(x, y - 10, this.rules.has('ecos') ? 'Corre junto a la trampa' : 'Trampa colocada', 'info');
   }
 
   trapAt(x: number, y: number): boolean {
@@ -843,6 +847,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   removeTrap(t: Trap) {
+    this.echoes.cancel(t);
     const i = this.traps.indexOf(t);
     if (i >= 0) this.traps.splice(i, 1);
     t.sprite.destroy();
@@ -868,6 +873,7 @@ export class GameScene extends Phaser.Scene {
       for (const c of this.creatures) {
         if (!c.alive || !c.sp.trap || c.hidden || c === this.bosses.glorp || c.size > 1.3) continue;
         if (Math.hypot(c.x - t.x, c.y - t.y) > 8) continue;
+        this.echoes.caught(t,c);
         t.caught = c;
         c.capture(t.x, t.y);
         t.sprite.setFrame(1);
@@ -1354,6 +1360,7 @@ export class GameScene extends Phaser.Scene {
     }
     for (const c of this.crew) c.update(dt);
     this.pack.update();
+    this.echoes.update();
     for (const c of this.creatures) c.update(dt);
     // limpieza de criaturas desaparecidas
     for (let i = this.creatures.length - 1; i >= 0; i--) {
@@ -1610,7 +1617,7 @@ export class GameScene extends Phaser.Scene {
     else if (p.stunT > 0) status = 'Aturdido';
     else if (p.carrying === 'body') status = `Cargando a ${p.body?.name ?? 'alguien'} → enfermería`;
     else if (p.carrying) status = 'Cargando basura → vertedero';
-    else if (p.stamina < 15) status = 'Agotado';
+    else if (p.suit.recovering || p.stamina < 15) status = 'Agotado';
     else if (this.emerg.pullAt(p.x, p.y).x !== 0) status = '¡La succión te arrastra!';
     if (p.dead && this.netRole === 'host') status = `Fuera de servicio · repuesto en ${Math.ceil(this.respawnLeft(p))} s`;
     const sh = this.sharedHud();

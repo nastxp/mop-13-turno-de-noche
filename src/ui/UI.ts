@@ -368,8 +368,10 @@ export class UI {
       ? remaining > 0 ? `${Math.ceil(remaining)}s` : this.touch.enabled ? 'ECO' : 'G · ECO'
       : remaining > 0 ? (remaining > 5.5 ? 'RASTREO' : `${Math.ceil(remaining)} s`)
       : this.touch.enabled ? 'RADAR' : 'G · RADAR';
+    const signal = scene?.echoes?.pulse;
+    const lure = signal && scene ? Math.max(0, Math.ceil(signal.until-scene.t)) : 0;
     this.$.sub.textContent = opening ? 'Cierre · ' + opening + ' s'
-      : countdown ? (hunt?.armored ? 'Coraza · ' : 'Cerco · ') + countdown + ' s' : s.subStr;
+      : countdown ? (hunt?.armored ? 'Coraza · ' : 'Cerco · ') + countdown + ' s' : lure ? 'Cebo · '+lure+' s' : s.subStr;
     (this.$.prog as HTMLElement).style.width = `${Math.round(s.progress * 100)}%`;
     this.$.zerog.classList.toggle('hidden', !s.zeroG);
     const col = (v: number) => (v >= 70 ? '#5dff9b' : v >= 40 ? '#ffd23f' : '#ff4d5a');
@@ -1013,6 +1015,38 @@ export class UI {
     return s.notes.length + (s.socks ? 1 : 0) + (s.prophecies ? 1 : 0) + s.conspiracy.length + (s.eternalCleans ? 1 : 0) + (s.lockers ? 1 : 0);
   }
 
+  /** Acceso a los desafíos de fauna. Solo se eligen fichas conocidas del juego. */
+  showSharedChallenge(id: string) {
+    const challenge = CHALLENGES.find(c => c.id === 'm_' + id);
+    if (!challenge || !['ecos','coraza','cerco'].includes(id)) return;
+    const profile = id === 'ecos' ? {
+      specimen: 'rata' as const, label: 'Roedor de chatarra',
+      tip: 'Coloca una trampa y corre junto a ella. Al ver el aro azul, deja libre el paso.',
+      goal: 'Atrae y captura dos ratas por eco.',
+    } : id === 'coraza' ? {
+      specimen: 'centinela' as const, label: 'Centinela',
+      tip: 'Toca PULSO en el reloj para abrir las placas. Cuando brillen en azul, usa la espuma.',
+      goal: 'Dispersa a dos de las tres parejas.',
+    } : {
+      specimen: 'invasor' as const, label: 'Rasgador',
+      tip: 'Acércate a uno de los dos y toca PULSO en el reloj. También sirve un impacto de espuma.',
+      goal: 'Rompe dos de los tres cercos.',
+    };
+    const model: Exhibit = { ship:saves.data.settings.ship, specimen:profile.specimen };
+    this.open('help', `<div class="card showroom encounter">
+      <div class="eyebrow">MOP-13 &nbsp; / &nbsp; Desafío de fauna</div><h2>${esc(challenge.name)}</h2>
+      <div class="wr"><div class="model-bay"><canvas class="preview" aria-label="${profile.label}"></canvas></div>
+        <section><h3>${profile.label}</h3><p>${profile.tip}</p>
+          <strong>${profile.goal}</strong>
+          <p class="limit">Sobrevive al turno de 2 min 30 s.</p>
+        </section></div>
+      <div class="row-btns"><button class="primary" data-act="play">Jugar</button>
+        <button data-act="back">Menú principal</button></div></div>`);
+    this.on('[data-act=play]', () => this.handlers.start('desafio', this.seed, { challenge:challenge.id }));
+    this.on('[data-act=back]', () => this.showMenu());
+    this.clearPreview = showroom(this.overlay.querySelector<HTMLCanvasElement>('.preview')!, model, saves.data.settings.reduceFx);
+  }
+
   showChallenges(seed = '', back: () => void = () => this.showModes()) {
     const done = new Set(saves.data.missionsDone);
     this.open('help', `<div class="card challenges"><h2>DESAFÍOS Y MISIONES</h2>
@@ -1236,6 +1270,7 @@ private clearPreview?: () => void;
       <p>Pulsa E, A en el mando o el botón de interacción junto a una avería para abrir su panel. Ajusta la presión del inodoro, gira los contactos, alinea las válvulas, fija el parche o equilibra el reactor. Puedes activar la guía para ver el siguiente paso. El turno sigue en marcha. Esc o B te permite salir.</p>
       <p>En gravedad cero flotan también la tripulación, los bichos y los drones. Frena con impulsos cortos en sentido contrario y aléjate de las brechas. Si falla el generador, repara el panel del puente. En la misión Gravedad cero dura todo el turno.</p>
       <p>Pulsa G, la derecha de la cruceta o el reloj para iluminar los residuos cercanos. El azul indica manchas, el ámbar con una barra indica sólidos y la cruz roja marca peligros eléctricos o corrosivos. Se recarga en nueve segundos.</p>
+      <p>Para atraer una rata, coloca una trampa y corre a dos casillas o menos. Al encenderse el aro azul, deja libre la trampa. El eco dura siete segundos. Recupera la trampa con E después de la captura. Sin gravedad no hay pisadas.</p>
       <p>Los Centinelas tienen placas ámbar. Usa el radar cerca de uno para abrirlas. Cuando veas el azul, rocía a uno con espuma antes de que termine la cuenta de cierre.</p>
       <p>En un cerco, los Rasgadores se separan. El reloj marca los segundos que quedan. Acércate a uno a menos de cuatro casillas con la línea de visión despejada. Cuando aparezca PULSO, toca el reloj o pulsa G. Si se está recargando, usa la espuma.</p>
       <p>Una sobrecarga en cadena calienta un equipo conectado a un panel averiado. Reparar el panel también salva el equipo. La espuma lo enfría y deja el panel para después.</p>

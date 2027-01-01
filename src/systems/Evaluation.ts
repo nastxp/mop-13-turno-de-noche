@@ -162,6 +162,7 @@ export function buildReport(w: GameScene, reason: EndReason): Report {
   const xp = Math.round(Math.max(10, score * 2) * share);
   const dailyScore = w.cfg.mode === 'diaria' && reason === 'time'
     ? s.residuesRemoved * 10 + w.bonus.best * 15 + w.bonus.completed * 120 + clean * 2 + s.tasksDone * 75 : undefined;
+  if (s.echoCaught) stats.push({ label:'Ratas atraídas por eco', value:String(s.echoCaught), cls:'good' });
   if (s.packsBroken) stats.push({ label: 'Cercos deshechos', value: String(s.packsBroken), cls: 'good' });
   if (s.covers) stats.push({ label: 'Intervenciones de la tripulación', value: String(s.covers), cls: 'good' });
   if (s.births) stats.push({ label: 'Crías nacidas en la nave', value: String(s.births) });

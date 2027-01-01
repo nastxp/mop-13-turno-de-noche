@@ -1037,3 +1037,127 @@ test('Beta 7.4 · placas cerradas, pulso compartido, cierre, compensación y hui
   assert.equal(hunt.round,2);
   assert.equal(w.stats.packsBroken,1);
 });
+
+const { SuitMotion, BootTrail } = await vite.ssrLoadModule('/src/core/suitMotion.ts');
+const { EchoTraps } = await vite.ssrLoadModule('/src/systems/EchoTraps.ts');
+
+test('Beta 7.5 · carrera mantenida a 30, 60 y 144 Hz, respiración y retroceso', () => {
+  for (const hz of [30,60,144]) {
+    const suit = new SuitMotion();
+    let stamina=100, last=true, breaths=0, transitions=[];
+    for (let frame=0;frame<11*hz;frame++) {
+      const on=suit.run(true,stamina,false);
+      if (last!==on) transitions.push(frame/hz);
+      if (on && !last) assert.ok(stamina>=22);
+      last=on;
+      stamina+=(on?-20:9)/hz;
+      if (suit.update(1/hz,stamina,100,false,false)) breaths++;
+    }
+    assert.equal(transitions.length,4);
+    assert.ok(transitions.every((sec,i)=>!i || sec-transitions[i-1]>.9));
+    assert.ok(breaths>=3 && breaths<7);
+    assert.equal(suit.run(true,1,false),false);
+    assert.equal(suit.run(true,1,true),true);
+    assert.equal(suit.run(false,1,true),false);
+    suit.update(1/hz,100,100,true,true);
+    assert.ok(suit.knock>.7 && suit.recoil>.1);
+    for(let i=0;i<4*hz;i++) suit.update(1/hz,100,100,true,false);
+    assert.ok(suit.load<.01 && suit.knock<.01 && suit.recoil<.01);
+    for(let i=0;i<hz;i++) suit.update(1/hz,100,8,false,false);
+    assert.ok(suit.load>.9);
+  }
+});
+
+test('Beta 7.5 · huellas alternas, secado, límite y retirada en gravedad cero', () => {
+  const b=new BootTrail();
+  b.land(2,2,0,false,0,0);
+  assert.equal(b.prints.length,0);
+  b.land(2,2,0,true,.8,1);
+  b.land(2,3,0,false,0,1.3);
+  const [wet,dry]=b.prints;
+  assert.ok(wet.splash && !dry.splash && wet.wet>dry.wet && wet.x>2 && dry.x<2);
+  b.land(2,4,0,true,0,10);
+  assert.equal(b.prints.length,2);
+  for(let i=0;i<20;i++) b.land(2,i,0,i%2===0,.9,11+i*.2);
+  assert.equal(b.prints.length,12);
+  b.clear();
+  b.land(2,2,0,false,0,16);
+  assert.equal(b.prints.length,0);
+});
+
+function echoWorld(seed) {
+  const rng=new Rng(seed),map=new ShipMap(rng,{secretLocker:seed%2===0}),nav=new Navigation(map);
+  const pos=map.tileCenter(map.spawn.tx,map.spawn.ty),p={...pos,active:true};
+  const w={map,nav,rng,started:true,ship:{zeroG:false},t:7,netRole:'host',players:[p],player:p,
+    creatures:[],rules:new Set(['ecos']),cfg:{mode:'desafio'},traps:[{...pos}],
+    emerg:{fireAt(){}},logbook:{shot(){}},soundAt(){},floatText(){},stats:{echoCaught:0,story:[]},
+    spawnCreature(species,x,y){
+      const c={x,y,species,alive:true,size:1,rageT:0,state:'wander',
+        lure(t,path){this.pathI=0;this.path=path;this.listening=true},
+        releaseLure(){this.listening=false}};
+      w.creatures.push(c);
+      return c;
+    }};
+  return {w,p,echo:new EchoTraps(w),trap:w.traps[0]};
+}
+
+test('Beta 7.5 · en 128 naves el señuelo propone una ruta transitable y solo suma una vez', () => {
+  for(let seed=0;seed<128;seed++) {
+    const {w,p,echo,trap}=echoWorld(seed);
+    assert.equal(echo.strike(p),true,'semilla '+seed);
+    assert.equal(echo.strike(p),false);
+    assert.equal(w.creatures.length,1);
+    const rat=w.creatures[0];
+    assert.ok(rat.path.length>0 && rat.path.length<=11);
+    assert.ok(rat.path.every(q=>w.map.isWalkable(q.tx,q.ty)));
+    assert.deepEqual(rat.path.at(-1),{tx:w.map.spawn.tx,ty:w.map.spawn.ty});
+    assert.equal(echo.pulse.until,w.t+7);
+    echo.caught(trap,rat);
+    echo.caught(trap,rat);
+    assert.equal(w.stats.echoCaught,1);
+    assert.equal(echo.pulse,undefined);
+    assert.equal(rat.listening,false);
+  }
+});
+
+test('Beta 7.5 · el eco se anula al perder la ruta, la gravedad, la presa o el plazo', () => {
+  for (const reason of ['fire','gravity','timeout','pickup','other','elsewhere','stunned','blocked']) {
+    const {w,p,echo,trap}=echoWorld(102);
+    assert.ok(echo.strike(p));
+    const rat=w.creatures[0];
+    if(reason==='fire') w.emerg.fireAt=()=>true;
+    if(reason==='blocked') w.map.isWalkable=()=>false;
+    if(reason==='gravity') w.ship.zeroG=true;
+    if(reason==='timeout') w.t+=7;
+    if(reason==='pickup') echo.cancel(trap);
+    if(reason==='other') echo.caught(trap,{});
+    if(reason==='elsewhere') echo.caught({},rat);
+    if(reason==='stunned') rat.listening=false;
+    echo.update();
+    assert.equal(echo.pulse,undefined,reason);
+    echo.caught(trap,rat);
+    assert.equal(w.stats.echoCaught,0);
+  }
+});
+
+test('Beta 7.5 · solo el desafío genera ratas y solo el anfitrión decide la captura', () => {
+  const {w,p,echo,trap}=echoWorld(13);
+  w.netRole='client';
+  assert.equal(echo.strike(p),false);
+  w.netRole='host';
+  w.rules.clear();
+  assert.equal(echo.strike(p),false);
+  assert.equal(w.creatures.length,0);
+  w.t+=2;
+  w.rules.add('ecos');
+  assert.ok(echo.strike(p));
+  echo.cancel(trap);
+  w.rules.clear();
+  w.t+=2;
+  assert.ok(echo.strike(p));
+  assert.equal(w.creatures.length,1);
+  echo.cancel(trap);
+  w.t+=2;
+  w.cfg.mode='diaria';
+  assert.equal(echo.strike(p),false);
+});

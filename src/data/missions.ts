@@ -1,7 +1,7 @@
 /** Misiones especiales, campaña y desafíos (Fase 3 y 4). */
 export type MissionRule =
   | 'plaga' | 'banquete' | 'gravedad_cero' | 'epidemia' | 'inspector' | 'moho' | 'rebelion' | 'inundacion'
-  | 'fiesta_total' | 'diplomaticos' | 'invasion' | 'sin_agua' | 'oscuridad' | 'expres' | 'solo_fregona' | 'zen' | 'caos' | 'fatiga' | 'fusion' | 'cerco' | 'coraza';
+  | 'fiesta_total' | 'diplomaticos' | 'invasion' | 'sin_agua' | 'oscuridad' | 'expres' | 'solo_fregona' | 'zen' | 'caos' | 'fatiga' | 'fusion' | 'cerco' | 'coraza' | 'ecos';
 
 export interface MissionDef {
   id: string;
@@ -60,6 +60,11 @@ export const MISSIONS: Record<string, MissionDef> = {
     id: 'fiesta', name: 'Fiesta intergaláctica', rules: ['fiesta_total', 'diplomaticos'], forced: ['fiesta', 'fiesta'],
     desc: 'Una celebración diplomática multiespecie. Lo que pueda salir mal, saldrá mal.',
     memo: 'Hoy se celebra la Fiesta de la Amistad Intergaláctica. Asisten tres especies con costumbres higiénicas incompatibles. Termina con la moral de la tripulación al 60 % o más.',
+  },
+  ecos: {
+    id: 'ecos', name: 'Ecos de cubierta', rules: ['ecos'], forced: [], duration: 150,
+    desc: 'Convierte el ruido de tus botas en un señuelo. Atrapa dos ratas por eco y sobrevive al turno.',
+    memo: 'Empiezas con tres trampas. Coloca una con el control derecho o con un clic. Mantén CORRER o Mayúsculas y pasa a dos casillas o menos. Cuando veas el anillo azul, aléjate. La trampa reproduce tus pasos durante siete segundos. Recupera la trampa con E. Solo cuenta la rata que sigue el eco.',
   },
   coraza: {
     id: 'coraza', name: 'Coraza viva', rules: ['coraza'], forced: [], duration: 150,

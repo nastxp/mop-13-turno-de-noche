@@ -6,6 +6,7 @@ import type { Prop } from '../../world/ShipMap';
 import { blend } from '../../core/motion';
 import type { Pose } from './motion';
 import type { Rig } from './rig';
+import { saves } from '../../systems/SaveManager';
 import { Footing } from './footing';
 import { library, Paint, type Palette } from './models';
 import { Mote } from './effects';
@@ -321,7 +322,7 @@ function strands(k: Parts, id: object, tool: string, at: T.Vector3, yaw: number,
   rig.place(at.x, at.y, at.z, yaw, scale);
 }
 
-type Holder = Pick<Player, 'tool' | 'toolState' | 'carrying' | 'using'>;
+type Holder = Pick<Player, 'tool' | 'toolState' | 'carrying' | 'using'> & Partial<Pick<Player,'suit'>>;
 const ARMS = /^(brazo|antebrazo|mano|dedos|yemas|pulgar)/;
 
 /** La primera alternancia de cámara ya encuentra las dos mallas y los dos programas de iluminación. */
@@ -371,7 +372,17 @@ export function janitor(k: Parts, id: object, pose: Pose, look: Look, p: Holder,
   const use = pose.use;
   const sw = Math.sin(pose.swing) * use;
   const sway = Math.sin(pose.stride) * pose.weight;
-  const breathe = Math.sin(t * 1.57 + rig.seed * 6) * 0.006 + pose.lift;
+  const suit = saves.data.settings.reduceFx ? undefined : p.suit;
+  const breath = suit?.breath ?? 0, load = suit?.load ?? 0, hit = suit?.knock ?? 0;
+  const kick = (suit?.recoil ?? 0) * (1 - fold);
+  const breathe = Math.sin(t * 1.57 + rig.seed * 6) * .006 + pose.lift
+    + breath * .016 - .024 * load - .036 * hit;
+  if (!pov && suit) {
+    // El torso recoge el impacto antes que las manos. El objetivo y la cámara siguen bajo control.
+    rig.twist('espalda', .115*load - .048*breath - .22*hit, .09*hit, -.095*hit);
+    rig.twist('pecho', -.034*breath - .072*kick, 0, .045*hit);
+    rig.twist('cabeza', -.074*load + .067*breath + .165*hit, 0, .095*hit);
+  }
   const grab = (side: 'L' | 'R', at: T.Vector3, axis: T.Vector3, fingers: T.Vector3) =>
     rig.grab(side, at.clone().sub(V(0, lift, ahead)), axis, fingers, pole[side]);
   const fist = () => {
@@ -440,9 +451,9 @@ export function janitor(k: Parts, id: object, pose: Pose, look: Look, p: Holder,
     for (const s of ['L', 'R'] as const) grab(s, at.clone().add(V(s === 'L' ? 0.2 : -0.2, 0.01, 0)), palms.under[s][0], palms.under[s][1]);
   } else {
     // Pistolas: empuñadura en la derecha, cañón en la izquierda y el pecho girado para que ambas alcancen.
-    const at = V(pov ? -0.09 : -0.075, (pov ? 0.97 : 0.9) + breathe + sway * 0.012, (pov ? 0.4 : 0.26) + use * 0.02 * Math.sin(t * 43));
+    const at = V(pov ? -0.09 : -0.075, (pov ? 0.97 : 0.9) + breathe + sway * 0.012, (pov ? 0.4 : 0.26) - .064*kick + .004*use*Math.sin(t*23));
     at.z += (0.08 - at.z) * fold;
-    const pitch = 0.1 - 0.16 * use + 1.18 * fold;
+    const pitch = .1 - .16 * use - .105*kick + 1.18 * fold;
     const turn = new T.Quaternion().setFromAxisAngle(V(1, 0, 0), pitch);
     const low = charge < 0.23;
     k.held(p.tool, 0xffffff, low ? red : p.tool === 'aspiradora' ? cyan : aerosol[p.tool as keyof typeof aerosol], at, turn);
